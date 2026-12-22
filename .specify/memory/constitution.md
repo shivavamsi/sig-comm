@@ -1,19 +1,17 @@
 <!--
 Sync Impact Report
-- Version change: 1.2.0 → 1.3.0 (MINOR: Sonar's Rust rules apply without a Sonar server)
+- Version change: 1.3.0 → 1.4.0 (MINOR: rules for short, clear documents)
 - Modified principles: none
-- Added principles: none
-- Expanded sections: Development Workflow and Quality Gates (After Every Code Change, step 4)
+- Added sections: Writing Documents, under Development Workflow and Quality Gates
 - Removed sections: none
-- Other changes: the requirements baseline moved to docs/requirements.md
 - Templates:
-  ✅ .specify/templates/tasks-template.md (Sonar rules)
-  ✅ .specify/templates/plan-template.md (reviewed, no change needed)
-  ✅ .specify/templates/spec-template.md (reviewed, no change needed)
+  ✅ .specify/templates/plan-template.md (writing note)
+  ✅ .specify/templates/spec-template.md (writing note)
+  ✅ .specify/templates/tasks-template.md (writing note, repeated rules removed)
+  ✅ .specify/templates/checklist-template.md (reviewed, no change needed)
 - Specs:
-  ✅ specs/001-setup-dev-env (Sonar decision)
-  ✅ specs/003-build-empty-project (rule coverage)
-  ✅ specs/README.md (baseline link)
+  ✅ specs/*/tasks.md (three repeated paragraphs replaced by one link)
+  ✅ specs/*/plan.md (constitution version number removed)
 - Deferred TODOs: none
 -->
 
@@ -243,6 +241,25 @@ the `rust-engineer` skill. Where a skill differs from this constitution or the b
 A false positive MAY be suppressed as narrowly as possible, with a written reason. A check that cannot run
 MUST be reported as skipped, with the cause.
 
+### Writing Documents
+
+These rules apply to every Markdown file written for this project, including this one. Installed skills are
+excluded.
+
+- A document MUST start with what its reader needs to know or do. Use plain words, short sentences and active
+  voice. Explain a technical term where it first appears.
+- State each rule, decision and limit in full in one document. Other documents MUST link to it or cite its ID.
+  A contract, requirement or test may repeat the exact value it needs.
+- Every sentence MUST help the reader decide, build, test or operate something. Remove filler, repeated points,
+  empty optional sections, sample text and template instructions.
+- Use a table, diagram or example only when it is clearer than a sentence.
+- Shortening MUST NOT remove or weaken a requirement, limit, denied case, reason or open question.
+- New or rewritten prose MUST be edited with the `no-ai-slop` skill before it is handed over. Commands, code, IDs,
+  contract formats and the words MUST and MUST NOT stay exact. If the skill is not available, apply the rules
+  above and report the edit as skipped.
+- An existing document MUST meet these rules when it is next changed. Fix the sections being changed, not the
+  whole file.
+
 ## Governance
 
 - **Precedence**: This constitution comes first, then the requirements baseline, feature specs, plans, tasks
@@ -258,4 +275,4 @@ MUST be reported as skipped, with the cause.
 - **Compliance**: Every plan and review MUST check compliance. The constitution MUST be reviewed at the end of
   each milestone and whenever the baseline changes.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21
+**Version**: 1.4.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-22

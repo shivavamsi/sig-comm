@@ -15,7 +15,7 @@
 
 - [ ] T003 Create temporary-copy fixtures in `scripts/tests/check-traceability-test.sh` for missing, duplicate and unknown owners. Run them against the unfinished traceability checker before writing the ownership tables.
 
-**Test first** — Observe each new test fail for the expected reason before implementing the behavior. Test refusals, each limit and one beyond it. Use property tests or fuzzing for untrusted parsers. Inject crashes before and after each durable commit. Keep CI tests deterministic and offline. Use controlled time and simulated transport for service tests. Record interoperability separately with official apps.
+**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
 **Focused checks** — Run `bash scripts/tests/check-traceability-test.sh`. Limit each run to implemented stories and the current failing case while developing.
 
@@ -92,7 +92,3 @@ The stories share one test file, so write their tests in order. Spec 001 can pro
 ## Implementation Strategy
 
 Start with US1 (Know which part owns what). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.
-
-Minimum code that solves the problem. Nothing speculative. Use the relevant installed skills.
-
-After each code change, apply the [quality checks](../../.specify/memory/constitution.md#after-every-code-change) including formatting, Clippy with warnings denied, connected JetBrains inspections, Sonar Rust rules and affected tests where applicable. Report skipped checks. Agents must leave Git operations to the owner and list changed files.

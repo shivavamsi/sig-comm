@@ -12,6 +12,11 @@
 work and get the project owner's approval first if it spans milestones, bundles separately deliverable
 capabilities or is too large to review in one sitting.]
 
+<!--
+  WRITING: Follow "Writing Documents" in .specify/memory/constitution.md. Link to rules instead of repeating
+  them. Delete these comments, sample text and unused optional sections from the finished file.
+-->
+
 ## User Scenarios & Testing *(mandatory)*
 
 <!--

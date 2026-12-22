@@ -34,7 +34,7 @@ owner's Mac. The target for this spec is below 15 ms at the 99th percentile
 
 ## Constitution Check
 
-Source: `.specify/memory/constitution.md`, version 1.3.0. PENDING means the design passes but coding must
+Source: `.specify/memory/constitution.md`. PENDING means the design passes but coding must
 wait for the stated evidence.
 
 | Gate | Question | Before research | After design |

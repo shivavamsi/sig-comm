@@ -32,7 +32,7 @@ prost and prost-build. Test only: proptest
 
 ## Constitution Check
 
-Source: `.specify/memory/constitution.md`, version 1.3.0. PENDING means the design passes but coding must
+Source: `.specify/memory/constitution.md`. PENDING means the design passes but coding must
 wait for the stated evidence.
 
 | Gate | Question | Before research | After design |
