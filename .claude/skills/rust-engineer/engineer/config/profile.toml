@@ -1,0 +1,11 @@
+# Append to the root Cargo.toml.
+[profile.release]
+# Off by default in release, where arithmetic would otherwise wrap silently.
+overflow-checks = true
+# "unwind" lets a server survive a panicking request. "abort" stops at once and
+# needs a supervisor; destructors and catch_unwind do not run.
+panic = "unwind"
+lto = "thin"
+codegen-units = 1
+# Remove this line if you need symbolised backtraces from production.
+strip = "debuginfo"

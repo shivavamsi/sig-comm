@@ -1,0 +1,44 @@
+# Append to Cargo.toml. In a workspace, rename to [workspace.lints.rust] and
+# [workspace.lints.clippy] and add `[lints] workspace = true` to each member.
+
+[lints.rust]
+unsafe_code = "forbid" # relax only in a crate with a documented need for unsafe
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+
+[lints.clippy]
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+
+# Security-relevant habits
+allow_attributes_without_reason = "warn"
+await_holding_lock = "deny"
+clone_on_ref_ptr = "warn"
+dbg_macro = "warn"
+let_underscore_must_use = "warn"
+map_err_ignore = "warn"
+mem_forget = "deny"
+panic = "warn"
+string_slice = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "warn"
+unused_result_ok = "warn"
+unwrap_used = "warn"
+
+# Strict tier: enable in crates that parse untrusted input or handle money.
+# arithmetic_side_effects = "warn"
+# as_conversions = "warn"
+# expect_used = "warn"
+# indexing_slicing = "warn"
+# print_stderr = "warn"
+# print_stdout = "warn"

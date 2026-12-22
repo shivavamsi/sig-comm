@@ -1,0 +1,6 @@
+# One toolchain for everyone and for CI. Move it forward deliberately and often:
+# toolchain releases carry security fixes.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
