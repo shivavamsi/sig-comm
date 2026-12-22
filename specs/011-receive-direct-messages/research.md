@@ -1,0 +1,43 @@
+# Research: Receive Direct Messages
+
+**Spec**: [spec.md](spec.md) | **Date**: 2026-12-21
+
+## R1. Recognizing repeats
+
+- **Decision**: Use the link number and Signal's own message ID
+- **Rationale**: Signal assigns it to each delivery. Two messages with the same sender and time still
+  differ. An envelope without it is malformed
+- **Alternatives considered**: Sender and time can be the same for different messages
+
+## R2. Duplicate window
+
+- **Decision**: Keep 50,000 records for up to 45 days
+- **Rationale**: 45 days matches the longest inactivity period in the baseline. The records need about 5 MB.
+  Only trusted senders create them, so strangers cannot push them out
+- **Alternatives considered**: Unlimited records break NF-8. A shorter window saves little
+
+## R3. No space
+
+- **Decision**: Keep up to 64 envelopes or 4 MB unacknowledged in memory and try again when space returns.
+  At capacity use the shared 007 limit, pause or disconnect and report a shared interruption
+- **Rationale**: Other work continues for as long as possible, without depending on redelivery
+- **Alternatives considered**: Discarding breaks IPC-6. Disconnecting at once stops everyone
+
+## R4. Long texts
+
+- **Decision**: Discard a text that has the rest attached as a file and count it as `long_text`
+- **Rationale**: IN-6 excludes attachments. Signal's apps attach everything above 2,048 bytes
+- **Alternatives considered**: Delivering the beginning would look like a complete message
+
+## R5. Receipts
+
+- **Decision**: Send no delivery or read receipts
+- **Rationale**: No requirement asks for them, and an app has not acted when a message arrives. The sender's
+  app therefore does not show the message as delivered
+- **Alternatives considered**: Automatic receipts could be mistaken for processing
+
+## R6. Disappearing messages
+
+- **Decision**: Discard the text and store the chat's timer and its version
+- **Rationale**: 012 needs the timer to refuse sends
+- **Alternatives considered**: Ignoring it could keep text that should disappear
