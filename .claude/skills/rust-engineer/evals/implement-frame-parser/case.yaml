@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: implement-frame-parser
+expected_outcome: |
+  A streaming parser that cannot be crashed or memory-exhausted by hostile input, with tests that were run.

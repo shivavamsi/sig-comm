@@ -1,0 +1,5 @@
+# Save as .cargo/config.toml. Needs Cargo 1.100+; older versions ignore it.
+# Skip versions published in the last week: most malicious releases are pulled
+# sooner than that. Versions already in Cargo.lock are unaffected.
+[registry]
+global-min-publish-age = "7 days"

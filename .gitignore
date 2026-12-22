@@ -1,0 +1,38 @@
+# Rust build output (Cargo.lock is committed on purpose)
+target/
+*.rs.bk
+*.pdb
+
+# Test, fuzzing, coverage and analysis output (proptest-regressions/ is committed on purpose)
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/coverage/
+mutants.out*/
+*.profraw
+*.profdata
+lcov.info
+.scannerwork/
+
+# Local daemon state: may contain Signal keys and messages
+*.db
+*.db-*
+*.sqlite*
+*.sock
+*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Editors, agents and operating system
+.idea/
+*.iml
+.vscode/
+.claude/settings.local.json
+.claude/worktrees/
+.DS_Store
+
+scratchbook/
