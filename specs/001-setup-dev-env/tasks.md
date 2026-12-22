@@ -8,12 +8,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Check `specs/001-setup-dev-env/spec.md` and `specs/001-setup-dev-env/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Check `specs/001-setup-dev-env/spec.md` and `specs/001-setup-dev-env/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Verify the R3 pins and ranges in `specs/001-setup-dev-env/research.md` on both targets. Report incompatible or unavailable versions before adopting the rules.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Start `scripts/tests/verify-tools-test.sh` with an isolated fake PATH, a nonresponding tool and a filesystem snapshot. Require missing rules, duplicate names and absent guide steps to fail before populating the version files.
+- [X] T003 Start `scripts/tests/verify-tools-test.sh` with an isolated fake PATH, a nonresponding tool and a filesystem snapshot. Require missing rules, duplicate names and absent guide steps to fail before populating the version files.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -29,14 +29,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [US1] Add behavior tests in `scripts/tests/verify-tools-test.sh`. Fake ready, missing, hidden and wrong-version commands including a newer pin. Assert required and actual versions, guide steps and exit codes. Check both endpoints and adjacent rejected versions for each range.
-- [ ] T005 [US1] Extend `scripts/tests/verify-tools-test.sh`. Simulate a hung check, absent toolchain and offline run. Assert no install, file change or background leak, a 5-second per-tool cutoff and a 60-second ceiling.
+- [X] T004 [US1] Add behavior tests in `scripts/tests/verify-tools-test.sh`. Fake ready, missing, hidden and wrong-version commands including a newer pin. Assert required and actual versions, guide steps and exit codes. Check both endpoints and adjacent rejected versions for each range.
+- [X] T005 [US1] Extend `scripts/tests/verify-tools-test.sh`. Simulate a hung check, absent toolchain and offline run. Assert no install, file change or background leak, a 5-second per-tool cutoff and a 60-second ceiling.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Pin stable 1.100.1 with rustfmt and Clippy in `rust-toolchain.toml` and complete `scripts/tool-versions.txt` with unique names, commands, exact or range rules and guide steps for cargo-deny, cargo-audit, clang/libclang, cmake, make and protoc.
-- [ ] T007 [US1] Implement Bash 3.2 verification in `scripts/verify-tools.sh` with RUSTUP_AUTO_INSTALL=0, bounded child cleanup, four outcomes and success only when every rule passes.
-- [ ] T008 [US1] Write consent, official sources, installation effects, resume and troubleshooting steps for both platforms in `docs/setup.md`.
+- [X] T006 [US1] Pin stable 1.100.1 with rustfmt and Clippy in `rust-toolchain.toml` and complete `scripts/tool-versions.txt` with unique names, commands, exact or range rules and guide steps for cargo-deny, cargo-audit, clang/libclang, cmake, make and protoc.
+- [X] T007 [US1] Implement Bash 3.2 verification in `scripts/verify-tools.sh` with RUSTUP_AUTO_INSTALL=0, bounded child cleanup, four outcomes and success only when every rule passes.
+- [X] T008 [US1] Write consent, official sources, installation effects, resume and troubleshooting steps for both platforms in `docs/setup.md`.
 - [ ] T009 [US1] Run the focused check and the independent test for US1 in `specs/001-setup-dev-env/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - See editor and code quality findings (Priority: P2)
@@ -49,12 +49,12 @@
 
 ### Implementation for User Story 2
 
-- [ ] T010 [US2] Add JetBrains inspection steps and the published Rust rule reference to `docs/setup.md`. Include the connected-agent route. Explain how to check each rule locally and where 003 will record coverage.
+- [X] T010 [US2] Add JetBrains inspection steps and the published Rust rule reference to `docs/setup.md`. Include the connected-agent route. Explain how to check each rule locally and where 003 will record coverage.
 - [ ] T011 [US2] Run the focused check and the independent test for US2 in `specs/001-setup-dev-env/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions. Have a reviewer reproduce the sample finding and locate its Sonar rule from the guide, without a server or account.
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [ ] T012 Check `docs/setup.md` against the refusal tests and update any changed trust boundaries. Prevent tool installation or updates during checks. Test a missing toolchain with an offline, read-only home.
+- [X] T012 Check `docs/setup.md` against the refusal tests and update any changed trust boundaries. Prevent tool installation or updates during checks. Test a missing toolchain with an offline, read-only home.
 - [ ] T013 Run `scripts/verify-tools.sh` on macOS and Linux. Follow `specs/001-setup-dev-env/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/001-setup-dev-env/spec.md`. List failures and skipped checks with reasons.
 - [ ] T014 Time a clean setup on Apple Silicon and Debian-based Linux using `docs/setup.md`. Exclude downloads, require readiness within 60 minutes and confirm a second offline verification writes nothing.
 

@@ -15,6 +15,8 @@
 - **Decision**: Require clang with libclang, cmake, make and protoc
 - **Rationale**: libsignal's README lists them. BoringSSL needs a C compiler and cmake, and the message
   definitions need protoc
+- **Open point**: The README also lists Python 3.11+ and git for building its repository. Neither is required
+  here. The first libsignal build in 004 decides whether this list changes
 - **Alternatives considered**: Prebuilt Signal libraries exist only for Java, Swift and Node
 
 ## R3. Version rules
