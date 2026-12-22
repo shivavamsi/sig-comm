@@ -6,6 +6,11 @@
 
 **Note**: This template is filled in by the `/speckit-plan` command; its definition describes the execution workflow.
 
+<!--
+  WRITING: Follow "Writing Documents" in .specify/memory/constitution.md. Link to rules instead of repeating
+  them. Delete these comments, sample text and unused optional sections from the finished file.
+-->
+
 ## Summary
 
 [Extract from feature spec: primary requirement + technical approach from research]

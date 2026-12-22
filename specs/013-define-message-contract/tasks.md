@@ -19,7 +19,7 @@
 
 - [ ] T003 Create synthetic positive and negative JSON lines in `crates/contract/examples/valid/hello.jsonl` and `crates/contract/examples/invalid/unknown-method.jsonl`. Test byte-preserving round trips and invalid shapes before extending the control line reader. Keep each exchange in its own file.
 
-**Test first** — Observe each new test fail for the expected reason before implementing the behavior. Test refusals, each limit and one beyond it. Use property tests or fuzzing for untrusted parsers. Inject crashes before and after each durable commit. Keep CI tests deterministic and offline. Use controlled time and simulated transport for service tests. Record interoperability separately with official apps.
+**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
 **Focused checks** — Run `cargo test --locked --workspace --test app_protocol` and `cargo test --locked --workspace --test malformed_input`. Limit each run to implemented stories and the current failing case while developing.
 
@@ -104,7 +104,3 @@ After the foundation, write each row’s two `[P]` tests in parallel. Run both b
 ## Implementation Strategy
 
 Start with US1 (Build an app from the contract). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.
-
-Minimum code that solves the problem. Nothing speculative. Use the relevant installed skills, including `rust-engineer` for Rust. Register modules, forbid unsafe code and release locks before awaiting. Test cancellation. Vet new dependencies and review `Cargo.lock` changes.
-
-After each code change, apply the [quality checks](../../.specify/memory/constitution.md#after-every-code-change) including formatting, Clippy with warnings denied, connected JetBrains inspections, Sonar Rust rules and affected tests where applicable. Report skipped checks. Agents must leave Git operations to the owner and list changed files.
