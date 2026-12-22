@@ -1,0 +1,28 @@
+# Upgrade
+
+`sudo sig-comm upgrade <folder> --sha256 <value>`
+
+The folder contains `sig-commd`, `sig-comm` and `release.json` with the version, supported data layouts and
+the checksum of each program. `<value>` is the checksum of `release.json`, printed by the release build.
+
+| Stage | Action | If it fails or is interrupted |
+| --- | --- | --- |
+| 1. Prepared | Copy to a root-owned folder, compare checksums, check system, layout and space | Delete the copy. The service never stopped |
+| 2. Stopped | Install the recovery start setting, create the hold marker, stop the service, copy the data | Remove the marker and start the old version |
+| 3. Installed | Replace both programs and keep the old ones | Restore programs and data, remove the marker, start the old version |
+| 4. Held | Start the new version without traffic. Wait up to 60 seconds for readiness | Restore programs and data, remove the marker, start the old version |
+| 5. Traffic allowed | Save this stage, delete the data copy, remove the marker, then send `enable_traffic` | Continue with the new version only |
+| 6. Finished | Delete the old programs and the recovery setting | Repeat this step |
+
+- The hold marker is the empty file `/Library/Application Support/sig-comm/hold`, owner root, group wheel, mode
+  0644. The daemon can see it but cannot create or remove it.
+- The daemon looks for the marker at every start, before anything else, and stays held while it exists or cannot
+  be checked. A restart by macOS during an upgrade therefore never starts traffic.
+- `enable_traffic` is refused while the marker exists.
+- A held daemon shows the blocked reason `upgrade_held` to root, with `sudo sig-comm upgrade --recover` as the
+  next step.
+- While held, the daemon opens its data and control socket only. It opens no Signal connection and admits no
+  app.
+- After a restart, the recovery setting continues from the recorded stage.
+- The command prints the old version, new version and one outcome: `upgraded`, `refused` or `returned`.
+- An unready account, such as an unlinked one, counts as ready if it was in the same state before.

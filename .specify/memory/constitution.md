@@ -1,23 +1,19 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 1.1.0 (MINOR: three principles added, workflow expanded)
-- Modified principles: none renamed or removed
-- Added principles:
-  VIII. Code That Reads Like Prose
-  IX. Clear Scope Before Code
-  X. The Project Owner Controls Git
-- Expanded sections: Development Workflow and Quality Gates (skills, checks after every code change);
-  Governance (which principles allow exceptions)
+- Version change: 1.2.0 → 1.3.0 (MINOR: Sonar's Rust rules apply without a Sonar server)
+- Modified principles: none
+- Added principles: none
+- Expanded sections: Development Workflow and Quality Gates (After Every Code Change, step 4)
 - Removed sections: none
-- Naming: sigcomm is now sig-comm. The macOS service account stays _sigcomm.
+- Other changes: the requirements baseline moved to docs/requirements.md
 - Templates:
-  ✅ .specify/templates/plan-template.md (gates VIII to X)
-  ✅ .specify/templates/spec-template.md (scope check, assumptions need confirmation)
-  ✅ .specify/templates/tasks-template.md (checks after each change, no commits by agents)
-  ✅ .specify/templates/checklist-template.md (reviewed, no change needed)
-- Commands: speckit-implement and speckit-taskstoissues contain git commands. Principle X overrides
-  them, so the installed command files stay unmodified.
-- Other documents: ✅ README.md and scratchbook/ (naming only)
+  ✅ .specify/templates/tasks-template.md (Sonar rules)
+  ✅ .specify/templates/plan-template.md (reviewed, no change needed)
+  ✅ .specify/templates/spec-template.md (reviewed, no change needed)
+- Specs:
+  ✅ specs/001-setup-dev-env (Sonar decision)
+  ✅ specs/003-build-empty-project (rule coverage)
+  ✅ specs/README.md (baseline link)
 - Deferred TODOs: none
 -->
 
@@ -27,7 +23,7 @@ sig-comm carries Signal messages between local apps and explicitly trusted conta
 **sig-comm decides who may talk. The app decides what a message may do.**
 
 MUST and MUST NOT are binding. IDs such as TR-1 refer to the
-[requirements baseline](../../scratchbook/requirements-v2.md), which holds the detailed behavior and
+[requirements baseline](../../docs/requirements.md), which holds the detailed behavior and
 numbers.
 
 ## Core Principles
@@ -215,7 +211,10 @@ the `rust-engineer` skill. Where a skill differs from this constitution or the b
 ### Delivery Stages
 
 1. **Specify**: Scope MUST be checked against Principle IX first. Each spec MUST cite the requirement IDs it
-   covers and state its trust boundaries, denied cases, limits and failure behavior.
+   covers and state its trust boundaries, denied cases, limits and failure behavior. Each spec MUST have
+   one branch named `feature/NNN-short-name`, matching its folder `specs/NNN-short-name`. For example,
+   `specs/001-link-account` uses `feature/001-link-account`. The agent states the name and the project owner
+   creates the branch.
 2. **Plan**: Each plan MUST pass the Constitution Check before research and again after design. A change to
    a trust boundary MUST update the threat model, with a verifying test for each mitigation. Decisions
    that are costly to reverse MUST be recorded with the rejected options.
@@ -237,7 +236,8 @@ the `rust-engineer` skill. Where a skill differs from this constitution or the b
    `cargo fmt` does not cover.
 2. Run Clippy and resolve every warning.
 3. When a JetBrains IDE is connected through MCP, inspect each changed file and resolve every warning.
-4. Resolve every Sonar issue in the changed files.
+4. Check the changed files against [Sonar's Rust rules](https://rules.sonarsource.com/rust/) and resolve every
+   violation. Lint MUST enforce each rule it can. The rest are checked in review. No Sonar server is used.
 5. Run the affected tests.
 
 A false positive MAY be suppressed as narrowly as possible, with a written reason. A check that cannot run
@@ -258,4 +258,4 @@ MUST be reported as skipped, with the cause.
 - **Compliance**: Every plan and review MUST check compliance. The constitution MUST be reviewed at the end of
   each milestone and whenever the baseline changes.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21
+**Version**: 1.3.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21
