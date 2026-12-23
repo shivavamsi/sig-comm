@@ -8,13 +8,13 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Check `specs/003-build-empty-project/spec.md` and `specs/003-build-empty-project/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Confirm the architecture and toolchain in `docs/architecture.md` and `rust-toolchain.toml`. Limit the initial workspace to core, daemon and CLI with no runtime dependencies.
+- [X] T001 Verify prerequisites in `specs/README.md`. Check `specs/003-build-empty-project/spec.md` and `specs/003-build-empty-project/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Confirm the architecture and toolchain in `docs/architecture.md` and `rust-toolchain.toml`. Limit the initial workspace to core, daemon and CLI with no runtime dependencies.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Write release overflow and forbidden unsafe probes in `scripts/tests/check-test.sh` using disposable copies.
-- [ ] T004 After observing failure set up `Cargo.toml` with edition 2024, rust-version 1.100.1, shared lints, unwind and overflow checks.
+- [X] T003 Write release overflow and forbidden unsafe probes in `scripts/tests/check-test.sh` using disposable copies.
+- [X] T004 After observing failure set up `Cargo.toml` with edition 2024, rust-version 1.100.1, shared lints, unwind and overflow checks.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -30,13 +30,13 @@
 
 ### Tests for User Story 1
 
-- [ ] T005 [P] [US1] Add behavior tests in `scripts/tests/check-test.sh`. Check product name, version and overflow behavior in debug and release. Reject unsafe code in each project crate.
-- [ ] T006 [P] [US1] Add scenario tests in `scripts/tests/workspace-test.sh`. Run both binaries with --version, invalid options and no privileges. Assert correct exits without files or network and a failed locked build on dependency drift.
+- [X] T005 [P] [US1] Add behavior tests in `scripts/tests/check-test.sh`. Check product name, version and overflow behavior in debug and release. Reject unsafe code in each project crate.
+- [X] T006 [P] [US1] Add scenario tests in `scripts/tests/workspace-test.sh`. Run both binaries with --version, invalid options and no privileges. Assert correct exits without files or network and a failed locked build on dependency drift.
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] Register `crates/core/Cargo.toml`, `crates/daemon/Cargo.toml` and `crates/cli/Cargo.toml` in `Cargo.toml` with package names `sig-comm-core`, `sig-comm-daemon` and `sig-comm-cli`, and generate `Cargo.lock`. Inherit workspace rules and forbid unsafe code at every crate root.
-- [ ] T008 [US1] Define product version in `crates/core/src/lib.rs` and put program behavior in `crates/daemon/src/lib.rs` and `crates/cli/src/lib.rs`. Keep `crates/daemon/src/main.rs` and `crates/cli/src/main.rs` to starting `sig-commd` and `sig-comm`. Support version reporting only.
+- [X] T007 [US1] Register `crates/core/Cargo.toml`, `crates/daemon/Cargo.toml` and `crates/cli/Cargo.toml` in `Cargo.toml` with package names `sig-comm-core`, `sig-comm-daemon` and `sig-comm-cli`, and generate `Cargo.lock`. Inherit workspace rules and forbid unsafe code at every crate root.
+- [X] T008 [US1] Define product version in `crates/core/src/lib.rs` and put program behavior in `crates/daemon/src/lib.rs` and `crates/cli/src/lib.rs`. Keep `crates/daemon/src/main.rs` and `crates/cli/src/main.rs` to starting `sig-commd` and `sig-comm`. Support version reporting only.
 - [ ] T009 [US1] Run both focused checks and the independent test for US1 in `specs/003-build-empty-project/spec.md`. Verify scenarios 1–2 in isolation.
 
 ## Phase 4: User Story 2 - Run every check with one command (Priority: P1)
@@ -49,15 +49,15 @@
 
 ### Tests for User Story 2
 
-- [ ] T010 [P] [US2] Add behavior tests in `scripts/tests/check-test.sh`. Inject formatting, lint, test, documentation and dependency faults separately. Each must fail the combined command.
-- [ ] T011 [P] [US2] Add scenario tests in `scripts/tests/workspace-test.sh`. Hide a required tool and simulate a crashed tool. Verify explicit skipped or failed outcomes with causes and a nonpassing aggregate.
+- [X] T010 [P] [US2] Add behavior tests in `scripts/tests/check-test.sh`. Inject formatting, lint, test, documentation and dependency faults separately. Each must fail the combined command.
+- [X] T011 [P] [US2] Add scenario tests in `scripts/tests/workspace-test.sh`. Hide a required tool and simulate a crashed tool. Verify explicit skipped or failed outcomes with causes and a nonpassing aggregate.
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Configure `rustfmt.toml`, `clippy.toml` and `Cargo.toml` with complexity 15, warnings denied and documented exceptions for the three documentation lints. Establish `deny.toml` boundary checks.
-- [ ] T013 [US2] Classify the 85 planned Sonar Rust rules in `docs/sonar-rules.md`. Enable all available matching lints and explain reviewed or inapplicable rules.
-- [ ] T014 [US2] Implement `scripts/check.sh` for formatting, Clippy, locked tests, docs, deny and audit. List each result including skipped checks and fail on any missing required check.
-- [ ] T015 [US2] Run both focused checks and the independent test for US2 in `specs/003-build-empty-project/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
+- [X] T012 [US2] Configure `rustfmt.toml`, `clippy.toml` and `Cargo.toml` with complexity 15, warnings denied and documented exceptions for the three documentation lints. Establish `deny.toml` boundary checks.
+- [X] T013 [US2] Classify the 85 planned Sonar Rust rules in `docs/sonar-rules.md`. Enable all available matching lints and explain reviewed or inapplicable rules.
+- [X] T014 [US2] Implement `scripts/check.sh` for formatting, Clippy, locked tests, docs, deny and audit. List each result including skipped checks and fail on any missing required check.
+- [X] T015 [US2] Run both focused checks and the independent test for US2 in `specs/003-build-empty-project/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Have every change checked automatically (Priority: P2)
 
@@ -69,17 +69,17 @@
 
 ### Tests for User Story 3
 
-- [ ] T016 [P] [US3] Add behavior tests in `scripts/tests/check-test.sh`. Validate the workflow matrix, pinned actions, weekly schedule, read-only permissions and 30-minute timeout.
-- [ ] T017 [P] [US3] Add scenario tests in `scripts/tests/workspace-test.sh`. Simulate a single-platform failure and a lockfile mismatch. Confirm neither can yield a passing overall result.
+- [X] T016 [P] [US3] Add behavior tests in `scripts/tests/check-test.sh`. Validate the workflow matrix, pinned actions, weekly schedule, read-only permissions and 30-minute timeout.
+- [X] T017 [P] [US3] Add scenario tests in `scripts/tests/workspace-test.sh`. Simulate a single-platform failure and a lockfile mismatch. Confirm neither can yield a passing overall result.
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] Run `scripts/check.sh` from `.github/workflows/checks.yml` on macOS and Linux for proposed changes. Pin actions, prohibit secrets and writes, enforce timeout and schedule weekly advisory checks.
-- [ ] T019 [US3] Run both focused checks and the independent test for US3 in `specs/003-build-empty-project/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T018 [US3] Run `scripts/check.sh` from `.github/workflows/checks.yml` on macOS and Linux for proposed changes. Pin actions, prohibit secrets and writes, enforce timeout and schedule weekly advisory checks.
+- [X] T019 [US3] Run both focused checks and the independent test for US3 in `specs/003-build-empty-project/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify read-only workflow permissions and pinned actions. Confirm an untrusted change cannot receive credentials or write access.
+- [X] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify read-only workflow permissions and pinned actions. Confirm an untrusted change cannot receive credentials or write access.
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/003-build-empty-project/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/003-build-empty-project/spec.md`. List failures and skipped checks with reasons.
 - [ ] T022 Time `scripts/check.sh` on a ready clean copy on both platforms. Require under ten minutes, a stable lockfile and evidence that every injected fault is detected.
 

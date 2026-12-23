@@ -1,13 +1,15 @@
 <!--
 Sync Impact Report
-- Version change: 1.4.0 → 1.4.1 (PATCH: dead link replaced)
-- Reason: Sonar took down its public rules website
-- Modified principles: none
+- Version change: 1.4.1 → 1.5.0 (MINOR: one narrow exception added to Principle X)
+- Reason: Signal's networking libraries depend on `boring-sys`, whose build script runs git. The project
+  owner allowed git for `boring-sys` only on 2026-12-22
+- Modified principles: X. The Project Owner Controls Git (same title)
 - Added sections: none
 - Removed sections: none
-- Changed: After Every Code Change, item 4, now links to step 8 of docs/setup.md
 - Templates and specs:
-  ✅ reviewed, no change needed
+  ✅ .specify/templates/plan-template.md, the row for Principle X
+  ✅ specs/004-setup-dependencies/plan.md, the row for Principle X
+  ✅ spec and tasks templates reviewed, no change needed
 - Deferred TODOs: none
 -->
 
@@ -168,14 +170,23 @@ those questions while they are cheap to answer.
 
 ### X. The Project Owner Controls Git
 
-- Agents MUST NOT run git commands, including read-only ones.
+- Agents MUST NOT run git commands, including read-only ones. The one exception is below.
 - Agents MUST NOT create branches, commits, tags, pushes, merges or pull requests by any other route, such
   as scripts, IDE tools or hosting APIs.
 - When a skill, script or template calls for git, the agent MUST skip that step, say so and ask the project
   owner for anything it needs.
 - Agents MUST list the files they changed and MAY suggest a commit message.
+- **Exception for `boring-sys`**: the build script of Signal's `boring-sys` MAY run git, and agents MAY
+  run the Cargo builds that start it. Today that build uses git to patch its own copy of BoringSSL in the
+  build folder, and BoringSSL's CMake files ask git for a version. Agents MUST NOT call git themselves.
+  Before running a build in which any other package calls git, an agent MUST ask the project owner.
+- Some tools run git on their own, and agents MUST run them offline. For the checks that is
+  `bash scripts/check.sh --offline`, because online `cargo deny` updates its database with git. To fetch new
+  advisories, agents MAY run `GIT_CONFIG_NOSYSTEM=1 cargo audit`. The project owner and CI run the checks
+  online.
 
-**Rationale**: The project owner decides what enters the history and when.
+**Rationale**: The project owner decides what enters the history and when. Signal's build of BoringSSL
+needs git on a private copy, which leaves the project's history alone.
 
 ## Technical and Operational Constraints
 
@@ -272,4 +283,4 @@ excluded.
 - **Compliance**: Every plan and review MUST check compliance. The constitution MUST be reviewed at the end of
   each milestone and whenever the baseline changes.
 
-**Version**: 1.4.1 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-22
+**Version**: 1.5.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-22

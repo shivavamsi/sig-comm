@@ -60,7 +60,7 @@ exception to Principle VII or VIII goes in Complexity Tracking.
 | VII. Lightweight, minimal | Is this the smallest design that works, with each new dependency justified and budget impact estimated? | [status] | [status] |
 | VIII. Reads like prose | Do domain rules stay free of I/O, with dependencies pointing inward and names that explain themselves? | [status] | [status] |
 | IX. Clear scope | Is every requirement unambiguous, every key assumption confirmed, and the spec small enough to review in one sitting? | [status] | [status] |
-| X. Owner controls git | Does the plan leave every git step to the project owner? | [status] | [status] |
+| X. Owner controls git | Does the plan leave every git step to the project owner, apart from the `boring-sys` build? | [status] | [status] |
 | Constraints | Are platform, toolchain, upgrade and licensing constraints met, and the prior milestone's evidence complete? | [status] | [status] |
 
 **Requirements covered**: [requirement IDs from the baseline, e.g., TR-1, SP-2]

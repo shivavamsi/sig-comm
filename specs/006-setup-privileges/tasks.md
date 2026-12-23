@@ -13,11 +13,11 @@
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Test queue capacity 64, dropped replies and cancellation in `crates/daemon/tests/state_thread.rs` before implementing `crates/daemon/src/state_thread.rs`. Give it sole store ownership and finish each admitted transaction independently of its waiter. Under a stalled consumer, refuse excess requests immediately, withhold inbound acknowledgement and reserve completion slots before dispatch.
+- [ ] T003 Test queue capacity 64, dropped replies and cancellation in `crates/daemon/tests/state_thread.rs` before implementing `crates/daemon/src/state_thread.rs`. Give it sole store ownership and finish each admitted transaction independently of its waiter. Under a stalled consumer, refuse excess requests immediately, withhold inbound acknowledgement and reserve completion slots before dispatch. Also test in `crates/daemon/tests/panics.rs` that a panic in a spawned task and in a second thread each end a child process with nothing on standard error, then install the abort hook from `docs/decisions/0003-faults.md` in `crates/daemon/src/panic_hook.rs`.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test admin_control` and `cargo test --locked --workspace --test privileges`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** — Run `cargo test --locked --workspace --test admin_control`, then repeat with `--test privileges` and `--test panics`. Limit each run to implemented stories and the current failing case while developing.
 
 ## Phase 3: User Story 1 - Control the daemon as administrator (Priority: P1) — MVP
 
@@ -67,7 +67,7 @@
 
 ### Tests for User Story 3
 
-- [ ] T014 [P] [US3] Add contract tests for `specs/006-setup-privileges/contracts/settings-file.md` in `crates/daemon/tests/admin_control.rs`. Test the settings contract with a 256 KiB boundary, ownership, parent protection, unknown and duplicate fields, app conflicts, sender ranges and minimum budget.
+- [ ] T014 [P] [US3] Add contract tests for `specs/006-setup-privileges/contracts/settings-file.md` in `crates/daemon/tests/admin_control.rs`. Test the settings contract with a 256 KiB boundary, ownership, parent protection, unknown and duplicate fields, app conflicts, sender ranges and minimum budget. Check the status default of 4, accept 1 and 16, and reject 0 and 17.
 - [ ] T015 [P] [US3] Add integration tests in `crates/daemon/tests/privileges.rs`. Interrupt 100 reloads and inject invalid entries among valid ones. Require all-old or all-new state and one safe diagnostic.
 
 ### Implementation for User Story 3

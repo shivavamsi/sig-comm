@@ -21,6 +21,9 @@ configured users, administrators and the service account can enter it, and only 
 
 | Limit | Value | When reached |
 | --- | --- | --- |
+| Status connections | [Root setting](../../006-setup-privileges/contracts/settings-file.md) | Close extra callers. A lower limit applies to new connections immediately |
+| Status response | 1 second | Close |
+| Pending output per connection | 1 frame | Pause the producer until it drains |
 | Connections before `hello` | 8 | New ones are closed |
 | Time until `hello` | 5 seconds | Closed |
 | Time to complete a started line | 30 seconds | Closed |

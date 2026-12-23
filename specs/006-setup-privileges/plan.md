@@ -84,6 +84,7 @@ crates/core/src/
 crates/platform/src/caller.rs  # Caller identity from the operating system
 crates/daemon/src/
 ├── control_socket.rs
+├── panic_hook.rs              # Aborts on a panic outside envelope handling
 ├── settings_file.rs
 └── state_thread.rs            # Owns the store and all decisions
 crates/cli/src/commands/       # status.rs and reload.rs

@@ -31,9 +31,11 @@
 ## R4. Internal faults
 
 - **Decision**: Build with `panic = "unwind"`. A panic while processing one envelope rolls back, records
-  that envelope as discarded and continues. Any other panic ends the process so that macOS restarts it
+  that envelope as discarded and continues. A panic hook aborts the process on any other panic so that
+  macOS restarts it
 - **Rationale**: libsignal contains assertions. If a hostile message caused a panic and an exit, Signal
-  could deliver it again and cause an endless restart loop
+  could deliver it again and cause an endless restart loop. Without the hook, a panic in a Tokio 1.55.0
+  task or a second thread left the process running (tested with Rust 1.100.1)
 - **Alternatives considered**: `panic = "abort"` everywhere is simpler but allows that loop. Catching every
   panic could continue with broken state
 

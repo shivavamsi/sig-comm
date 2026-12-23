@@ -1,0 +1,7 @@
+# A release must be seven days old before Cargo may choose it. A version already in Cargo.lock is kept,
+# so crates/signal/tests also check the recorded age of every direct dependency.
+[registry]
+global-min-publish-age = "7 days"
+
+[resolver]
+incompatible-publish-age = "deny"

@@ -14,7 +14,7 @@ anything outside the rules. Prove both with a local encryption test and a text r
 **Language/Version**: Rust 1.100.1, edition 2024
 
 **Primary Dependencies**: libsignal-protocol, libsignal-net and libsignal-net-chat (git, exact commit),
-prost and prost-build. Test only: proptest
+prost and prost-build. Test only: proptest and rand
 
 **Storage**: None. Release details are recorded in the source tree
 
@@ -43,10 +43,10 @@ wait for the stated evidence.
 | IV. Commit first, never guess | Are commit points before acknowledgements identified, with crash, cancellation and `unknown` outcomes defined? | PASS | N/A: nothing is stored |
 | V. Least privilege, private | Do the right OS users own each part, and do logs, errors and stored data exclude prohibited content? | PASS | PASS: Tests use generated sample data only |
 | VI. Test first | Is there a failing-first test for each behavior, refusal, limit and crash point, runnable without a live account? | PASS | PASS: Each refusal rule has a prepared dependency that must fail |
-| VII. Lightweight, minimal | Is this the smallest design that works, with each new dependency justified and budget impact estimated? | PASS | PASS: Six direct dependencies, each with a vetting record. Memory is first measured in 012 |
+| VII. Lightweight, minimal | Is this the smallest design that works, with each new dependency justified and budget impact estimated? | PASS | PASS: Seven direct dependencies, each with a vetting record. Memory is first measured in 012 |
 | VIII. Reads like prose | Do domain rules stay free of I/O, with dependencies pointing inward and names that explain themselves? | PASS | PASS: Only `signal` may depend on libsignal |
 | IX. Clear scope | Is every requirement unambiguous, every key assumption confirmed, and the spec small enough to review in one sitting? | PASS | PASS: License, waiting period and exception rules are confirmed |
-| X. Owner controls git | Does the plan leave every git step to the project owner? | PASS | PASS: The owner reviews and commits lock file changes |
+| X. Owner controls git | Does the plan leave every git step to the project owner? | PASS | PASS: The owner reviews and commits lock file changes. Only the `boring-sys` build runs git (constitution 1.5.0) |
 | Constraints | Are platform, toolchain, upgrade and licensing constraints met, and the prior milestone's evidence complete? | PASS | PASS: AGPL-3.0-only and its full text are added. A monthly review procedure is written |
 
 **Requirements covered**: SP-5, baseline section 2

@@ -30,13 +30,13 @@
 ### Tests for User Story 1
 
 - [ ] T004 [P] [US1] Add behavior tests in `crates/store/tests/duplicates.rs`. Check equal sender and timestamp with distinct server IDs, duplicates across restarts and links, a missing ID, 50,000 records and the 45-day age cutoff. At 50,001 records replay the evicted ID while its event is still waiting. Require no second event.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Run 1,000 forced stops around commit and acknowledgement. Inject storage failure, trust loss and an envelope panic. Require no premature acknowledgement or second event and a working next message. Relink and require the old waiting events, duplicate records and timers to be gone.
+- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Run 1,000 forced stops around commit and acknowledgement. Inject storage failure, trust loss and an envelope panic. Require no premature acknowledgement or second event and a working next message. Relink and require the old waiting events, duplicate records and timers to be gone. Require a panic outside the envelope boundary, on the same thread after a contained one, to end a child process.
 
 ### Implementation for User Story 1
 
 - [ ] T006 [US1] Define link plus server ID in `crates/core/src/delivery_identity.rs` and eligible text in `crates/core/src/text_message.rs`. Give each saved event an immutable random ID and chat-local order.
 - [ ] T007 [US1] Persist content-free duplicate records in `crates/store/src/duplicates.rs`. Commit trusted session changes and an event or counted discard together in `crates/store/src/incoming.rs`. Protect pending event identity even under record eviction. Retire events, duplicate records and timers with their link in `crates/store/src/account.rs`.
-- [ ] T008 [US1] Implement `crates/daemon/src/receiving.rs` with state-thread rechecks, rollback and counted per-envelope fault handling. Acknowledge Signal only after commit. Leave outbound commit testing to 012 T012.
+- [ ] T008 [US1] Implement `crates/daemon/src/receiving.rs` with state-thread rechecks, rollback and counted per-envelope fault handling. Acknowledge Signal only after commit. Leave outbound commit testing to 012 T012. Mark the envelope boundary so the 006 panic hook lets only that panic unwind, and clear the mark on return.
 - [ ] T009 [US1] Run the focused checks and the independent test for US1 in `specs/011-receive-direct-messages/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Limit floods (Priority: P1)

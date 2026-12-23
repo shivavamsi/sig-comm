@@ -70,6 +70,8 @@ brew install cmake protobuf
 sudo apt-get install cmake protobuf-compiler libprotobuf-dev
 ```
 
+Building BoringSSL also runs git, which you have if you cloned the project.
+
 ## Step 6: Verify
 
 ```bash
@@ -122,13 +124,9 @@ has closed its public rules website, so read the rules in its analyzer's reposit
 - [The Clippy mapping](https://github.com/SonarSource/sonar-rust/blob/master/sonar-rust-plugin/src/main/resources/org/sonar/l10n/rust/rules/clippy/rules.json).
   It names the lint (`lintId`) that covers a rule key (`ruleKey`).
 
-Each rule is checked in one of two ways:
-
-- **Clippy**, if the mapping names a lint for it. Some of those lints are off by default, so plain
-  `cargo clippy` doesn't check them. Spec 003 turns them on.
-- **Review**, for every other rule.
-
-`docs/sonar-rules.md` doesn't exist yet. Spec 003 creates it to record how each rule is checked.
+[docs/sonar-rules.md](sonar-rules.md) lists how each rule is checked. Nearly all are Clippy lints, some of
+them off by default until `Cargo.toml` turns them on, so `scripts/check.sh` covers them. Cognitive complexity
+(S3776) also needs review.
 
 **Try it:** make a throwaway project outside the sig-comm folder. `--vcs none` stops Cargo from creating a git
 repository.
