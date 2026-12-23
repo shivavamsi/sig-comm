@@ -22,11 +22,13 @@ cover code inspections and Sonar rules.
 xcode-select --install
 ```
 
+macOS already has `sqlite3`, which one test runs.
+
 **Linux.** Installs system packages with administrator rights:
 
 ```bash
 sudo apt-get update
-sudo apt-get install build-essential clang libclang-dev make curl
+sudo apt-get install build-essential clang libclang-dev make curl sqlite3
 ```
 
 ## Step 3: Rust

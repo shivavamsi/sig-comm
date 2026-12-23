@@ -80,6 +80,11 @@ section 10 is recorded.
 - Review the remaining specs after M1. What it shows about Signal may change M2 to M4.
 - Resolve every [NEEDS CLARIFICATION] before planning and every UNCONFIRMED assumption before coding.
 
+## Ideas Without a Spec
+
+- **Rename a trusted contact** (noted 2026-12-23). Today it takes `untrust` and a new approval, which discards
+  the contact's waiting and unsent messages and the encryption session. It needs a spec before any code.
+
 ## Plans
 
 Every spec folder has a `plan.md` with its research, validation steps and, where needed, a data model and

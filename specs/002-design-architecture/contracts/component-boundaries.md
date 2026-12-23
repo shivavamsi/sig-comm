@@ -9,7 +9,7 @@ These boundaries apply to every later plan. The compiler and `cargo deny` enforc
 | `core` | Decide: trust, admission, limits, delays, send outcomes, formatting, health | Standard library, `unicode-segmentation` (017) |
 | `contract` | Define and check the app, control and status message formats | `core`, `serde`, `serde_json` |
 | `store` | Save and load state in transactions, within the budget | `core`, `rusqlite` |
-| `signal` | Talk to Signal and run protocol steps | `core`, libsignal, `prost`, `tokio` |
+| `signal` | Talk to Signal and run protocol steps | `core`, libsignal, `prost`, `tokio`, `http`, `serde_json`, `base64`, `rand`, `async-trait` |
 | `platform` | Everything specific to an operating system | `core`, `nix` |
 | `daemon` | Connect the parts, own threads, tasks and shutdown. Builds `sig-commd` | All crates except `cli`, plus `tokio`, `toml` and `log` |
 | `cli` | Terminal and administrator commands. Builds `sig-comm` | `core`, `contract`, `platform`, `clap`, `qrcode`, `sha2` |
@@ -29,12 +29,12 @@ Not allowed: `core` using any other part, `store` and `signal` using each other,
 
 The core defines these traits. Production code and simulations both implement them.
 
-| Trait | Purpose | Simulation can |
-| --- | --- | --- |
-| `SignalService` | Connect, receive, acknowledge, submit, manage keys, link | Delay, drop, reorder, fail and lose answers |
-| `ProtocolRecords` | Load and save opaque protocol records inside the current transaction | Fail at any call |
-| `Clock` | Current time, awake time and clock validity | Jump, sleep and become uncertain |
-| `HostSystem` | Caller identity, disk encryption, file protection, network presence | Return any answer, including unknown |
+| Trait | Purpose | Simulation can | In production | In tests |
+| --- | --- | --- | --- | --- |
+| `SignalService` | Connect, receive, acknowledge, submit, manage keys, link | Delay, drop, reorder, fail and lose answers | `signal::connection` | `signal::simulation`, behind the `simulation` feature |
+| `ProtocolRecords` | Load and save opaque protocol records inside the current transaction | Fail at any call | `store` | Test records |
+| `Clock` | Current time and time awake. The core judges whether to trust it | Jump, sleep and be set wrong | `platform::awake_time` | A clock the test moves |
+| `HostSystem` | Caller identity, disk encryption, file protection, network presence | Return any answer, including unknown | `platform` | A computer the test describes |
 
 ## Threads
 

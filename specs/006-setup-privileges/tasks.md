@@ -8,12 +8,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/006-setup-privileges/spec.md` and `specs/006-setup-privileges/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Compare `specs/006-setup-privileges/contracts/admin-control.md` and `specs/006-setup-privileges/contracts/settings-file.md` with `docs/architecture.md`. Vet tokio, nix, serde, serde_json, toml and clap in `docs/dependencies.md` and register the contract crate in `Cargo.toml` and `crates/contract/Cargo.toml`.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/006-setup-privileges/spec.md` and `specs/006-setup-privileges/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Compare `specs/006-setup-privileges/contracts/admin-control.md` and `specs/006-setup-privileges/contracts/settings-file.md` with `docs/architecture.md`. Vet tokio, nix, serde, serde_json, toml and clap in `docs/dependencies.md` and register the contract crate in `Cargo.toml` and `crates/contract/Cargo.toml`.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Test queue capacity 64, dropped replies and cancellation in `crates/daemon/tests/state_thread.rs` before implementing `crates/daemon/src/state_thread.rs`. Give it sole store ownership and finish each admitted transaction independently of its waiter. Under a stalled consumer, refuse excess requests immediately, withhold inbound acknowledgement and reserve completion slots before dispatch. Also test in `crates/daemon/tests/panics.rs` that a panic in a spawned task and in a second thread each end a child process with nothing on standard error, then install the abort hook from `docs/decisions/0003-faults.md` in `crates/daemon/src/panic_hook.rs`.
+- [X] T003 Test queue capacity 64, dropped replies and cancellation in `crates/daemon/tests/state_thread.rs` before implementing `crates/daemon/src/state_thread.rs`. Give it sole store ownership and finish each admitted transaction independently of its waiter. Under a stalled consumer, refuse excess requests immediately, withhold inbound acknowledgement and reserve completion slots before dispatch. Also test in `crates/daemon/tests/panics.rs` that a panic in a spawned task and in a second thread each end a child process with nothing on standard error, then install the abort hook from `docs/decisions/0003-faults.md` in `crates/daemon/src/panic_hook.rs`.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -29,13 +29,13 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/daemon/tests/admin_control.rs`. Check control.sock mode 0600, root peer credentials, refuse other or unknown peers before reading, and reject a false daemon.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/privileges.rs`. Test 4 versus 5 connections, 65,536 versus 65,537 bytes, 5-second request and 5-minute confirmation deadlines, repeated fields and stale or reused tokens.
+- [X] T004 [P] [US1] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/daemon/tests/admin_control.rs`. Check control.sock mode 0600, root peer credentials, refuse other or unknown peers before reading, and reject a false daemon.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/privileges.rs`. Test 4 versus 5 connections, 65,536 versus 65,537 bytes, 5-second request and 5-minute confirmation deadlines, repeated fields and stale or reused tokens.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Read effective UID through safe platform calls in `crates/platform/src/caller.rs`. Implement bounded JSON lines and typed ok, refused and single-use confirm exchanges in `crates/contract/src/lines.rs` and `crates/contract/src/control.rs`.
-- [ ] T007 [US1] Open `crates/daemon/src/control_socket.rs` before loading state. Reject non-root callers, remote access and app requests. Verify the server before sending in `crates/contract/src/client.rs`, using the core `HostSystem` trait for the peer identity. Use it from `crates/cli/src/main.rs` and map control exit codes.
+- [X] T006 [US1] Read effective UID through safe platform calls in `crates/platform/src/caller.rs`. Implement bounded JSON lines and typed ok, refused and single-use confirm exchanges in `crates/contract/src/lines.rs` and `crates/contract/src/control.rs`.
+- [X] T007 [US1] Open `crates/daemon/src/control_socket.rs` before loading state. Reject non-root callers, remote access and app requests. Verify the server before sending in `crates/contract/src/client.rs`, using the core `HostSystem` trait for the peer identity. Use it from `crates/cli/src/main.rs` and map control exit codes.
 - [ ] T008 [US1] Run both focused checks and the independent test for US1 in `specs/006-setup-privileges/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Understand why it is not working (Priority: P1)
@@ -48,14 +48,14 @@
 
 ### Tests for User Story 2
 
-- [ ] T009 [P] [US2] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/daemon/tests/admin_control.rs`. Verify a status response for each blocked cause with only reasons, warnings and recovery steps. Check denied diagnostics for unverified callers.
-- [ ] T010 [P] [US2] Add integration tests in `crates/daemon/tests/privileges.rs`. Simulate missing or weak settings, unreadable state and no link. Require a live process with messaging stopped, then recover on valid repair.
+- [X] T009 [P] [US2] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/daemon/tests/admin_control.rs`. Verify a status response for each blocked cause with only reasons, warnings and recovery steps. Check denied diagnostics for unverified callers.
+- [X] T010 [P] [US2] Add integration tests in `crates/daemon/tests/privileges.rs`. Simulate missing or weak settings, unreadable state and no link. Require a live process with messaging stopped, then recover on valid repair.
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] Define readiness in `crates/core/src/readiness.rs` and sanitized fields in `crates/contract/src/status.rs`. Revalidate on repair and never initialize over unreadable state.
-- [ ] T012 [US2] Expose root status in `crates/daemon/src/control_socket.rs` and `crates/cli/src/commands/status.rs`. Keep customer data and identities out of all failure responses.
-- [ ] T013 [US2] Run both focused checks and the independent test for US2 in `specs/006-setup-privileges/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T011 [US2] Define readiness in `crates/core/src/readiness.rs` and sanitized fields in `crates/contract/src/status.rs`. Revalidate on repair and never initialize over unreadable state.
+- [X] T012 [US2] Expose root status in `crates/daemon/src/control_socket.rs` and `crates/cli/src/commands/status.rs`. Keep customer data and identities out of all failure responses.
+- [X] T013 [US2] Run both focused checks and the independent test for US2 in `specs/006-setup-privileges/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Change settings safely (Priority: P2)
 
@@ -67,18 +67,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T014 [P] [US3] Add contract tests for `specs/006-setup-privileges/contracts/settings-file.md` in `crates/daemon/tests/admin_control.rs`. Test the settings contract with a 256 KiB boundary, ownership, parent protection, unknown and duplicate fields, app conflicts, sender ranges and minimum budget. Check the status default of 4, accept 1 and 16, and reject 0 and 17.
-- [ ] T015 [P] [US3] Add integration tests in `crates/daemon/tests/privileges.rs`. Interrupt 100 reloads and inject invalid entries among valid ones. Require all-old or all-new state and one safe diagnostic.
+- [X] T014 [P] [US3] Add contract tests for `specs/006-setup-privileges/contracts/settings-file.md` in `crates/daemon/tests/admin_control.rs`. Test the settings contract with a 256 KiB boundary, ownership, parent protection, unknown and duplicate fields, app conflicts, sender ranges and minimum budget. Check the status default of 4, accept 1 and 16, and reject 0 and 17.
+- [X] T015 [P] [US3] Add integration tests in `crates/daemon/tests/privileges.rs`. Interrupt 100 reloads and inject invalid entries among valid ones. Require all-old or all-new state and one safe diagnostic.
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] Implement typed settings in `crates/core/src/settings.rs` and protected root-owned 0640 TOML reads in `crates/daemon/src/settings_file.rs`. Apply contract defaults and validate app declarations without activating routes until 014.
-- [ ] T017 [US3] Connect `crates/cli/src/commands/reload.rs` through `crates/daemon/src/control_socket.rs` to one state transaction. Preserve the full previous configuration on refusal.
-- [ ] T018 [US3] Run both focused checks and the independent test for US3 in `specs/006-setup-privileges/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T016 [US3] Implement typed settings in `crates/core/src/settings.rs` and protected root-owned 0640 TOML reads in `crates/daemon/src/settings_file.rs`. Apply contract defaults and validate app declarations without activating routes until 014.
+- [X] T017 [US3] Connect `crates/cli/src/commands/reload.rs` through `crates/daemon/src/control_socket.rs` to one state transaction. Preserve the full previous configuration on refusal.
+- [X] T018 [US3] Run both focused checks and the independent test for US3 in `specs/006-setup-privileges/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Trace every administrator command to the root peer check and verify malformed settings cannot replace a valid state.
+- [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Trace every administrator command to the root peer check and verify malformed settings cannot replace a valid state.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/006-setup-privileges/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/006-setup-privileges/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Use `specs/006-setup-privileges/quickstart.md` with separate root, administrator-group and ordinary callers. Measure one-second status, verify 100 interrupted reloads and inspect diagnostics for private fields.
 

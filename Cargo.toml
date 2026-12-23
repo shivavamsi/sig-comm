@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/daemon", "crates/cli", "crates/signal"]
+members = ["crates/core", "crates/daemon", "crates/cli", "crates/signal", "crates/store", "crates/platform", "crates/contract"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,16 +10,33 @@ license = "AGPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
+sig-comm-contract = { path = "crates/contract" }
 sig-comm-core = { path = "crates/core" }
+sig-comm-platform = { path = "crates/platform" }
+sig-comm-store = { path = "crates/store" }
+sig-comm-signal = { path = "crates/signal" }
 # Signal's own code at the commit of its v0.108.8 release. Every version is recorded in docs/dependencies.md.
+async-trait = "=0.1.89"
+http = "=1.4.2"
 libsignal-net = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
 libsignal-net-chat = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
 libsignal-protocol = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
+libsignal-provisioning = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
+base64 = "=0.22.1"
+log = { version = "=0.4.33", features = ["std"] }
+nix = { version = "=0.32.0", default-features = false, features = ["fs", "net", "socket", "user"] }
 proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
 prost = "=0.14.4"
 prost-build = "=0.14.4"
+clap = { version = "=4.6.1", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 rand = "=0.9.4"
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.157"
+qrcode = { version = "=0.15.0", default-features = false, features = ["std"] }
+tokio = { version = "=1.54.1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+toml = { version = "=1.1.2", default-features = false, features = ["parse", "serde", "std"] }
 toml_edit = { version = "=0.25.12", default-features = false, features = ["parse"] }
 
 [workspace.lints.rust]
@@ -68,6 +85,13 @@ while_float = "warn"
 [profile.release]
 overflow-checks = true
 panic = "unwind"
+
+# Unoptimized, these make the tests that renew keys over 90 simulated days take minutes.
+[profile.dev.package]
+curve25519-dalek.opt-level = 2
+libcrux-ml-kem.opt-level = 3
+libcrux-sha3.opt-level = 3
+libsqlite3-sys.opt-level = 2
 
 # Signal's own replacements for BoringSSL's bindings. No crate asks for the crates.io packages today, and
 # these keep a second copy of BoringSSL out if one ever does. Spell the tag as libsignal does, because Cargo

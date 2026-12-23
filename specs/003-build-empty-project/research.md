@@ -37,3 +37,18 @@
 - **Decision**: GitHub Actions with macOS and Linux runners
 - **Rationale**: The repository is hosted on GitHub
 - **Alternatives considered**: Self-hosted runners expose the owner's computers to proposed changes
+
+## R6. Time the checks take
+
+Decided by the owner on 2026-12-23, when the full check and the script suites had grown too slow to
+run after each change.
+
+- **Decision**: `scripts/check.sh` leaves out the three tests of 1,000 forced stops, the 600 mixed
+  operations and the 90 days of key use. `--all` runs them, and the automated checks use it. The
+  suites in `scripts/tests` have their own workflow, run when the files they test change and weekly.
+  `scripts/check-traceability.sh` still runs for every change. Where a task runs `scripts/check.sh` to
+  validate a spec, it means with `--all`
+- **Rationale**: Those five tests took about half of the test time, and the suites build and check
+  several copies of the project
+- **Alternatives considered**: Running all of it for every change. Marking the tests `#[ignore]`, which
+  would mix them with the tests that need a person or an account

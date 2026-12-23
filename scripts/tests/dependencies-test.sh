@@ -169,18 +169,37 @@ test_missing_records_fail() {
     expect_refused_by test every_direct_dependency_has_a_complete_record
 }
 
+test_a_daemon_with_the_simulated_signal_fails() {
+    fresh_copy
+    change crates/daemon/Cargo.toml \
+        's/^sig-comm-signal\.workspace = true$/sig-comm-signal = { workspace = true, features = ["simulation"] }/'
+    expect_refused_by features "sig-commd would be built with the simulated Signal"
+}
+
 test_boundary_violations_fail() {
-    local manifest
-    for manifest in cli core; do
-        fresh_copy
-        [[ $manifest == core ]] && printf '\n[dependencies]\n' >> crates/core/Cargo.toml
-        add_line_to_dependencies "crates/$manifest/Cargo.toml" 'sig-comm-signal = { path = "../signal" }'
-        update_lockfile
-        expect_refused_by deny "crate 'sig-comm-signal = 0.1.0' is explicitly banned"
-    done
+    fresh_copy
+    add_line_to_dependencies crates/cli/Cargo.toml 'sig-comm-signal = { path = "../signal" }'
+    update_lockfile
+    expect_refused_by deny "crate 'sig-comm-signal = 0.1.0' is explicitly banned"
+
+    # Cargo refuses core any package that itself uses core, so its rule is tried with one that does not.
+    fresh_copy
+    printf '\n[dependencies]\nlibsignal-protocol.workspace = true\n' >> crates/core/Cargo.toml
+    update_lockfile
+    expect_refused_by deny "crate 'libsignal-protocol = 0.1.0' is explicitly banned"
+
+    fresh_copy
+    add_line_to_dependencies crates/cli/Cargo.toml 'sig-comm-store = { path = "../store" }'
+    update_lockfile
+    expect_refused_by deny "crate 'sig-comm-store = 0.1.0' is explicitly banned"
+
+    fresh_copy
+    add_line_to_dependencies crates/signal/Cargo.toml 'sig-comm-contract = { path = "../contract" }'
+    update_lockfile
+    expect_refused_by deny "crate 'sig-comm-contract = 0.1.0' is explicitly banned"
 
     local library
-    for library in libsignal-protocol libsignal-net libsignal-net-chat; do
+    for library in libsignal-protocol libsignal-net libsignal-net-chat libsignal-provisioning; do
         fresh_copy
         add_line_to_dependencies crates/daemon/Cargo.toml "$library.workspace = true"
         update_lockfile
@@ -255,6 +274,7 @@ if [[ $rules_only != --rules-only ]]; then
     test_young_releases_need_a_current_exception
     test_overlooked_findings_need_a_current_exception
     test_the_latest_signal_review_is_complete
+    test_a_daemon_with_the_simulated_signal_fails
 fi
 test_unknown_sources_fail
 test_third_party_signal_libraries_fail

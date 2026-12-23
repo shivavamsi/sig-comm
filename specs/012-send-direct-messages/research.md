@@ -10,6 +10,12 @@
 - **Rationale**: libsignal reports the first groups only when Signal refused the message. The last group
   cannot exclude acceptance
 - **Alternatives considered**: Retrying after a server error could send twice
+- **As pinned**: An authenticated send has no "not authorized" answer. libsignal reports 401 and 403
+  as unexpected, so sig-comm treats them as uncertain. The classes are listed in
+  [M1 evidence](../../docs/evidence/m1.md#sending-012)
+- **Channel**: libsignal would send this request over gRPC on the connection's HTTP/2 transport unless
+  told otherwise. sig-comm sends it over the websocket, as every other request, so there is one path with
+  one set of answers
 
 ## R2. Several devices
 

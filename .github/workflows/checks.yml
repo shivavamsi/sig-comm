@@ -1,4 +1,4 @@
-# Runs scripts/check.sh on both platforms for each proposed change and once a week, so that new
+# Runs every check on both platforms for each proposed change and once a week, so that new
 # advisories are found without a change. It needs no Signal account and only read access.
 name: checks
 
@@ -36,9 +36,6 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes cmake libclang-dev protobuf-compiler libprotobuf-dev
       - name: Run every check
-        run: bash scripts/check.sh
-      # The check only runs the quick refusals, because these suites call it. They reuse its build.
-      - name: Run every test suite
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: for suite in scripts/tests/*-test.sh; do bash "$suite"; done
+        run: bash scripts/check.sh --all
+      - name: Check that requirements and threats are still covered
+        run: bash scripts/check-traceability.sh

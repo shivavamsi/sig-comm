@@ -2,32 +2,90 @@
 set -eu
 source "$(dirname "$0")/lib.sh"
 
-test_workflow_checks_both_platforms_with_read_access_only() {
-    local file="$root/.github/workflows/checks.yml" workflow line
+# Comments are removed, so that a setting they merely mention does not count.
+settings_of() {
+    local file="$root/.github/workflows/$1.yml"
     [[ -f $file ]] || fail "there is no $file"
-    workflow=$(sed 's/ *#.*//' "$file")
-    for line in 'pull_request:' 'os: [macos-26, ubuntu-26.04]' 'runs-on: ${{ matrix.os }}' \
-        'fail-fast: false' 'timeout-minutes: 30' 'persist-credentials: false' \
-        'cargo install --locked cargo-deny@' \
-        'run: brew install cmake protobuf' \
-        'sudo apt-get install --yes cmake libclang-dev protobuf-compiler libprotobuf-dev'; do
-        grep -Fq -- "$line" <<< "$workflow" || fail "the workflow lacks '$line'"
+    sed 's/ *#.*//' "$file"
+}
+
+expect_lines() {
+    local line
+    for line in "$@"; do
+        grep -Fq -- "$line" <<< "$workflow" || fail "$name lacks '$line'"
     done
-    grep -Eq 'run: bash scripts/check\.sh$' <<< "$workflow" || fail "the workflow does not run the full check"
-    grep -Eq "^ +- cron: '[0-9]+ [0-9]+ \* \* [0-6]'$" <<< "$workflow" || fail "there is no weekly run"
-    [[ $(sed -n '/^permissions:$/,/^$/p' <<< "$workflow") == $'permissions:\n  contents: read' ]] ||
-        fail "the workflow may do more than read"
-    [[ $(grep -c 'permissions:' <<< "$workflow") == 1 ]] || fail "a job sets its own permissions"
-    if grep -En 'write|secrets|pull_request_target|continue-on-error|\|\|' <<< "$workflow"; then
-        fail "the workflow could receive credentials or hide a failure"
+}
+
+test_workflows_check_both_platforms_with_read_access_only() {
+    local name workflow
+    for name in checks check-suites; do
+        workflow=$(settings_of "$name")
+        expect_lines 'pull_request:' 'os: [macos-26, ubuntu-26.04]' 'runs-on: ${{ matrix.os }}' \
+            'fail-fast: false' 'persist-credentials: false' 'cargo install --locked cargo-deny@' \
+            'run: brew install cmake protobuf' \
+            'sudo apt-get install --yes cmake libclang-dev protobuf-compiler libprotobuf-dev'
+        grep -Eq "^ +- cron: '[0-9]+ [0-9]+ \* \* [0-6]'$" <<< "$workflow" || fail "$name has no weekly run"
+        [[ $(sed -n '/^permissions:$/,/^$/p' <<< "$workflow") == $'permissions:\n  contents: read' ]] ||
+            fail "$name may do more than read"
+        [[ $(grep -c 'permissions:' <<< "$workflow") == 1 ]] || fail "a job of $name sets its own permissions"
+        if grep -En 'write|secrets|pull_request_target|continue-on-error|\|\|' <<< "$workflow"; then
+            fail "$name could receive credentials or hide a failure"
+        fi
+        if grep -E 'uses:' <<< "$workflow" | grep -Ev '@[0-9a-f]{40}$'; then
+            fail "an action of $name is not pinned to a commit"
+        fi
+    done
+}
+
+test_every_change_gets_the_whole_check() {
+    local name=checks workflow
+    workflow=$(settings_of "$name")
+    expect_lines 'timeout-minutes: 30' 'run: bash scripts/check-traceability.sh'
+    grep -Eq 'run: bash scripts/check\.sh --all$' <<< "$workflow" || fail "$name does not run the full check"
+    if grep -Fq 'paths' <<< "$workflow"; then
+        fail "$name leaves some changes unchecked"
     fi
-    if grep -E 'uses:' <<< "$workflow" | grep -Ev '@[0-9a-f]{40}$'; then
-        fail "an action is not pinned to a commit"
-    fi
-    # The suites run after the check, which downloads what they use offline.
-    sed -n '/run: bash scripts\/check\.sh$/,$p' <<< "$workflow" |
+}
+
+test_the_suites_run_when_what_they_test_changes() {
+    local name=check-suites workflow path
+    workflow=$(settings_of "$name")
+    expect_lines 'timeout-minutes: 60'
+    for path in '.github/workflows/**' 'scripts/**' '**/Cargo.toml' Cargo.lock deny.toml clippy.toml \
+        rustfmt.toml rust-toolchain.toml '.cargo/**' 'crates/signal/protos/**' docs/dependencies.md \
+        docs/setup.md; do
+        [[ $(grep -Fxc -- "      - '$path'" <<< "$workflow") == 2 ]] ||
+            fail "$name does not run for both pull requests and main when $path changes"
+    done
+    # The suites work offline, so what they need is downloaded first.
+    sed -n '/run: bash scripts\/check\.sh deny audit$/,$p' <<< "$workflow" |
         grep -Fq 'run: for suite in scripts/tests/*-test.sh; do bash "$suite"; done' ||
-        fail "the workflow does not run every test suite after the check"
+        fail "$name does not run every test suite after downloading"
+}
+
+# A stand-in for Cargo records what it was asked to run. Each test left out must still exist.
+test_the_longest_tests_run_only_with_all() {
+    local tools="$temp/recording" calls="$temp/calls" name names
+    cd "$root"
+    mkdir -p "$tools"
+    printf '#!/bin/sh\necho "$@" >> "%s"\n' "$calls" > "$tools/cargo"
+    chmod +x "$tools/cargo"
+    names=$(sed -n 's/^ *--skip \([a-z0-9_]*\)$/\1/p' scripts/check.sh)
+    [[ -n $names ]] || fail "no test is left out"
+
+    PATH="$tools:$PATH" run_check test || fail "the test check did not pass: $output"
+    for name in $names; do
+        grep -Fq -- "--skip $name" "$calls" || fail "$name was not left out"
+        grep -rqE "^(async )?fn $name\(\)" crates/*/tests || fail "no test is called $name"
+    done
+    grep -Fq -- '--all runs them' <<< "$output" || fail "nothing says that tests were left out: $output"
+
+    : > "$calls"
+    PATH="$tools:$PATH" run_check --all test || fail "--all did not pass: $output"
+    grep -q '^test ' "$calls" || fail "--all ran no test"
+    if grep -Fq -- --skip "$calls" || grep -Fq -- '--all runs them' <<< "$output"; then
+        fail "--all left a test out: $output"
+    fi
 }
 
 test_named_checks_run_alone() {
@@ -66,7 +124,7 @@ PROBE
 test_unsafe_code_is_refused_at_every_crate_root() {
     local source package
     for source in core/src/lib.rs daemon/src/lib.rs daemon/src/main.rs cli/src/lib.rs cli/src/main.rs \
-        signal/src/lib.rs; do
+        signal/src/lib.rs store/src/lib.rs platform/src/lib.rs contract/src/lib.rs; do
         package=sig-comm-${source%%/*}
         fresh_copy
         printf '\n#[allow(unsafe_code)]\npub fn unsafe_probe() {\n    unsafe {}\n}\n' >> "crates/$source"
@@ -107,7 +165,7 @@ test_clean_copy_passes_every_check() {
     fresh_copy
     run_check || fail "a clean copy did not pass: $output"
     local check
-    for check in format lint test age definitions docs deny audit refusals; do
+    for check in format lint test age definitions features docs deny audit refusals; do
         expect_result passed "$check"
     done
 }
@@ -233,7 +291,10 @@ PROBE
     done
 }
 
-test_workflow_checks_both_platforms_with_read_access_only
+test_workflows_check_both_platforms_with_read_access_only
+test_every_change_gets_the_whole_check
+test_the_suites_run_when_what_they_test_changes
+test_the_longest_tests_run_only_with_all
 test_named_checks_run_alone
 test_programs_name_the_product_and_its_release
 test_overflow_panics_in_every_profile

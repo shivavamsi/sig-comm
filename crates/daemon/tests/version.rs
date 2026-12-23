@@ -22,18 +22,32 @@ fn reports_its_version() {
 #[test]
 fn refuses_everything_else() {
     let not_text = OsStr::from_bytes(&[0xff, 0xfe]);
-    let refused: [&[&OsStr]; 4] = [
-        &[],
+    let refused: [&[&OsStr]; 6] = [
         &["--help".as_ref()],
         &["--version".as_ref(), "extra".as_ref()],
+        &["--base-folder".as_ref()],
+        &["--base-folder".as_ref(), "relative/folder".as_ref()],
+        &["--base-folder".as_ref(), "/tmp".as_ref(), "extra".as_ref()],
         &[not_text],
     ];
     for arguments in refused {
         let output = run(arguments);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert_eq!(output.stdout, b"", "{arguments:?}");
-        assert_eq!(output.stderr, b"usage: sig-commd --version\n");
+        assert_eq!(
+            output.stderr,
+            b"usage: sig-commd [--base-folder <absolute path>] | --version\n"
+        );
     }
+}
+
+#[test]
+fn says_why_it_cannot_start_in_a_folder_it_cannot_use() {
+    let missing = std::env::temp_dir().join(format!("sc-none{}/base", std::process::id()));
+    let output = run(&["--base-folder".as_ref(), missing.as_os_str()]);
+    assert_eq!(output.status.code(), Some(1));
+    let error = String::from_utf8(output.stderr).expect("text");
+    assert!(error.starts_with("sig-commd: the run folder"), "{error}");
 }
 
 #[test]

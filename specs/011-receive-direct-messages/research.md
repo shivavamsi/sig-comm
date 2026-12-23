@@ -12,8 +12,10 @@
 ## R2. Duplicate window
 
 - **Decision**: Keep 50,000 records for up to 45 days
-- **Rationale**: 45 days matches the longest inactivity period in the baseline. The records need about 5 MB.
-  Only trusted senders create them, so strangers cannot push them out
+- **Rationale**: 45 days matches the longest inactivity period in the baseline. The records take
+  8.7 MB, measured 2026-12-23. Only trusted senders create them, so strangers cannot push them out.
+  A message discarded unread, from a stranger or a suspended contact, leaves its own marker in a set
+  of 1,000, so that approving or verifying the sender does not bring it back
 - **Alternatives considered**: Unlimited records break NF-8. A shorter window saves little
 
 ## R3. No space
@@ -33,7 +35,8 @@
 
 - **Decision**: Send no delivery or read receipts
 - **Rationale**: No requirement asks for them, and an app has not acted when a message arrives. The sender's
-  app therefore does not show the message as delivered
+  app therefore does not show the message as delivered when the sender hid who they are. Signal's server
+  itself marks any other message delivered once it is acknowledged
 - **Alternatives considered**: Automatic receipts could be mistaken for processing
 
 ## R6. Disappearing messages

@@ -14,12 +14,30 @@
 3. The daemon answers with `ok`, `refused` or `confirm`.
 4. For `confirm`, the client shows the details and returns the received `token` with `accepted: true` or
    `false`. The token works once and only if the shown facts are still current.
+5. A command with several steps (`link`, from 008) may send `show` and several `confirm` answers before it
+   ends with `ok` or `refused`. The client sends only confirmations. Anything else, or closing the
+   connection, ends the command, except where 008 says a confirmed step runs to its end. The command keeps
+   its connection slot until then.
 
 | Answer | Fields |
 | --- | --- |
 | `ok` | `result` |
 | `refused` | `reason`, `next_step` |
 | `confirm` | `token`, `details` |
+| `show` | `details`. Nothing is sent in return |
+
+Each answer names itself in `answer`, and answers are one line of at most 65,536 bytes:
+
+```json
+{"answer":"ok","result":null}
+{"answer":"refused","reason":"The daemon is busy.","next_step":"Try again in a moment."}
+{"answer":"confirm","token":"0123456789abcdef0123456789abcdef","details":{}}
+{"token":"0123456789abcdef0123456789abcdef","accepted":true}
+{"answer":"show","details":{"stage":"registering"}}
+```
+
+The `status` result has `ready`, `blocked` (each with `reason` and `next_step`) and `warnings`. The `reload`
+result is `null`. A caller that takes too long is disconnected without an answer.
 
 From 016, a reload during a challenge may offer a separate confirmation to resume one eligible
 send. A normal reload, refusal or missing terminal leaves the hold in place.

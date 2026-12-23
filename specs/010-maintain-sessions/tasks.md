@@ -8,13 +8,13 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/010-maintain-sessions/spec.md` and `specs/010-maintain-sessions/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Compare `specs/010-maintain-sessions/research.md` thresholds and the ProtocolRecords boundary in `specs/002-design-architecture/contracts/component-boundaries.md` against the official pins recorded in `docs/dependencies.md`. Record any mismatch before enabling maintenance.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/010-maintain-sessions/spec.md` and `specs/010-maintain-sessions/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Compare `specs/010-maintain-sessions/research.md` thresholds and the ProtocolRecords boundary in `specs/002-design-architecture/contracts/component-boundaries.md` against the official pins recorded in `docs/dependencies.md`. Record any mismatch before enabling maintenance.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Test rollback on a failed record write and a dropped reply in `crates/store/tests/protocol.rs`.
-- [ ] T004 Define `crates/core/src/protocol_records.rs` and implement opaque link and device scoped operations in `crates/store/src/protocol.rs` inside the current state transaction.
+- [X] T003 Test rollback on a failed record write and a dropped reply in `crates/store/tests/protocol.rs`.
+- [X] T004 Define `crates/core/src/protocol_records.rs` and implement opaque link and device scoped operations in `crates/store/src/protocol.rs` inside the current state transaction.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -30,14 +30,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T005 [P] [US1] Add behavior tests in `crates/core/tests/maintenance.rs`. Use a controlled clock and both identities to test 9 versus 10 keys, reconnect, six-hour checks, 36-hour renewal, 14-day overdue reporting and 90-day cleanup.
-- [ ] T006 [P] [US1] Add integration tests in `crates/daemon/tests/mixed_operations.rs`. Run 10,000 mixed operations with shared sessions, interrupt uploads and simulate 90 days. Assert no concurrent mutation, premature key loss or lost progress.
+- [X] T005 [P] [US1] Add behavior tests in `crates/core/tests/maintenance.rs`. Use a controlled clock and both identities to test 9 versus 10 keys, reconnect, six-hour checks, 36-hour renewal, 14-day overdue reporting and 90-day cleanup.
+- [X] T006 [P] [US1] Add integration tests in `crates/daemon/tests/mixed_operations.rs`. Run 10,000 mixed operations with shared sessions, interrupt uploads and simulate 90 days. Assert no concurrent mutation, premature key loss or lost progress.
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] Implement inventory and signed-key policy in `crates/core/src/key_supply.rs`. Upload 100 of each depleted kind, retain at least five signed keys and persist maintenance progress in `crates/store/src/protocol.rs`.
-- [ ] T008 [US1] Serialize libsignal session mutations in `crates/signal/src/sessions.rs` via `crates/daemon/src/state_thread.rs`. Save private keys before public upload in `crates/signal/src/key_upload.rs`. Resume interrupted work and report overdue maintenance.
-- [ ] T009 [US1] Run both focused checks and the independent test for US1 in `specs/010-maintain-sessions/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T007 [US1] Implement inventory and signed-key policy in `crates/core/src/key_supply.rs`. Upload 100 of each depleted kind, retain at least five signed keys and persist maintenance progress in `crates/store/src/protocol.rs`.
+- [X] T008 [US1] Serialize libsignal session mutations in `crates/signal/src/sessions.rs` via `crates/daemon/src/state_thread.rs`. Save private keys before public upload in `crates/signal/src/key_upload.rs`. Resume interrupted work and report overdue maintenance.
+- [X] T009 [US1] Run both focused checks and the independent test for US1 in `specs/010-maintain-sessions/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Recover from a broken session (Priority: P1)
 
@@ -49,14 +49,14 @@
 
 ### Tests for User Story 2
 
-- [ ] T010 [P] [US2] Add behavior tests in `crates/core/tests/maintenance.rs`. Generate malformed, duplicate, changed-identity and repairable failures. Reject arbitrary resets and all recovery traffic to untrusted senders.
-- [ ] T011 [P] [US2] Add integration tests in `crates/daemon/tests/mixed_operations.rs`. Test one repair per device per hour and five per contact per day, exhaustion, restart and an unrelated healthy contact.
+- [X] T010 [P] [US2] Add behavior tests in `crates/core/tests/maintenance.rs`. Generate malformed, duplicate, changed-identity and repairable failures. Reject arbitrary resets and all recovery traffic to untrusted senders.
+- [X] T011 [P] [US2] Add integration tests in `crates/daemon/tests/mixed_operations.rs`. Test one repair per device per hour and five per contact per day, exhaustion, restart and an unrelated healthy contact.
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Classify errors in `crates/core/src/protocol_error.rs` and apply bounded persistent allowances in `crates/core/src/repair.rs` and `crates/store/src/protocol.rs`. Route identity changes to suspension.
-- [ ] T013 [US2] Use libsignal recovery only for authorized repairable failures in `crates/signal/src/sessions.rs`. Count discarded unreadable input without retaining text or claiming recovery.
-- [ ] T014 [US2] Run both focused checks and the independent test for US2 in `specs/010-maintain-sessions/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
+- [X] T012 [US2] Classify errors in `crates/core/src/protocol_error.rs` and apply bounded persistent allowances in `crates/core/src/repair.rs` and `crates/store/src/protocol.rs`. Route identity changes to suspension.
+- [X] T013 [US2] Use libsignal recovery only for authorized repairable failures in `crates/signal/src/sessions.rs`. Count discarded unreadable input without retaining text or claiming recovery.
+- [X] T014 [US2] Run both focused checks and the independent test for US2 in `specs/010-maintain-sessions/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Follow device changes (Priority: P2)
 
@@ -68,20 +68,31 @@
 
 ### Tests for User Story 3
 
-- [ ] T015 [P] [US3] Add behavior tests in `crates/core/tests/maintenance.rs`. Check added and removed peer and own devices, including removal during a refresh and stale session records.
-- [ ] T016 [P] [US3] Add integration tests in `crates/daemon/tests/mixed_operations.rs`. Fail every sync after acceptance, then restart. Confirm no additional recipient submission and an unchanged recipient result. Rotate through six sessions and retain the current and four newest previous sessions. Check expiry, capacity, retirement and interrupted sync. Require cleanup and no duplicate attempts.
+- [X] T015 [P] [US3] Add behavior tests in `crates/core/tests/maintenance.rs`. Check added and removed peer and own devices, including removal during a refresh and stale session records.
+- [X] T016 [P] [US3] Add integration tests in `crates/daemon/tests/mixed_operations.rs`. Fail every sync after acceptance, then restart. Confirm no additional recipient submission and an unchanged recipient result. Rotate through six sessions and retain the current and four newest previous sessions. Check expiry, capacity, retirement and interrupted sync. Require cleanup and no duplicate attempts.
 
 ### Implementation for User Story 3
 
-- [ ] T017 [US3] Refresh device sets and bound saved session history in `crates/signal/src/devices.rs` and `crates/store/src/protocol.rs`. Preserve the link boundary on replacement.
-- [ ] T018 [US3] Prepare one encrypted own-device copy per accepted part in `crates/signal/src/sync.rs` after recipient acceptance and track failures separately in `crates/store/src/protocol.rs`.
-- [ ] T019 [US3] Run both focused checks and the independent test for US3 in `specs/010-maintain-sessions/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
+- [X] T017 [US3] Refresh device sets and bound saved session history in `crates/signal/src/devices.rs` and `crates/store/src/protocol.rs`. Preserve the link boundary on replacement.
+- [X] T018 [US3] Prepare one encrypted own-device copy per accepted part in `crates/signal/src/sync.rs` after recipient acceptance and track failures separately in `crates/store/src/protocol.rs`.
+- [X] T019 [US3] Run both focused checks and the independent test for US3 in `specs/010-maintain-sessions/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Ensure hostile input cannot trigger unbounded repair, lose uploaded keys or mutate shared records concurrently.
+- [X] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Ensure hostile input cannot trigger unbounded repair, lose uploaded keys or mutate shared records concurrently.
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/010-maintain-sessions/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/010-maintain-sessions/spec.md`. List failures and skipped checks with reasons.
-- [ ] T022 Benchmark 10,000 mixed operations under `specs/010-maintain-sessions/quickstart.md` and record the key schedule, session retention and protocol time excluding disk against the 10 ms target in `docs/evidence/m1.md`. Measure session, sender key and prekey record sizes with the pinned libsignal, update R7 in `specs/005-setup-storage/research.md` and report to the project owner, before 024 starts, how much of the 50 MB remains at the contact and group limits.
+- [X] T022 Benchmark 10,000 mixed operations under `specs/010-maintain-sessions/quickstart.md` and record the key schedule, session retention and protocol time excluding disk against the 10 ms target in `docs/evidence/m1.md`. Measure session, sender key and prekey record sizes with the pinned libsignal, update R7 in `specs/005-setup-storage/research.md` and report to the project owner, before 024 starts, how much of the 50 MB remains at the contact and group limits.
+
+## Still open
+
+- T021: Linux not run.
+
+## As built
+
+- T015 and T017: the handling of device changes is in `crates/daemon/src/state/sending.rs`, so its tests
+  are in `crates/daemon/tests`. There is no `crates/signal/src/devices.rs`.
+- T016: libsignal keeps the current session and three older ones, not four. A session over 160 KiB is
+  dropped ([005 research R7](../005-setup-storage/research.md#r7-estimate-at-the-limits)).
 
 ## Dependencies & Execution Order
 
