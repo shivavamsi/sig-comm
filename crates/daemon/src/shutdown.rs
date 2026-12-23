@@ -16,11 +16,15 @@ use crate::serve::{Surroundings, serve};
 
 /// Leaves a margin within the five seconds a stop may take.
 const STOP_TIME_LIMIT: Duration = Duration::from_secs(4);
+/// What the log gets to record that the stop was forced.
+const LAST_LOG_TIME: Duration = Duration::from_millis(200);
 
 fn end_the_process_after(limit: Duration) {
     let limited = thread::Builder::new().spawn(move || {
         thread::sleep(limit);
-        record(LogEvent::StopForced);
+        // The log may be what is stuck, so it is written aside and not waited for.
+        let _unrecorded = thread::Builder::new().spawn(|| record(LogEvent::StopForced));
+        thread::sleep(LAST_LOG_TIME);
         #[expect(clippy::exit, reason = "something is stuck and cannot be waited for")]
         std::process::exit(1);
     });

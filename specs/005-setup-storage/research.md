@@ -61,6 +61,7 @@ where the basis says otherwise.
 | 50,000 client keys with 128-byte IDs (6.5 MB with 36-byte IDs) | 17 MB | Sample layout |
 | 500 outgoing parts and their own-device copies | 4 MB | Sample layout |
 | 50,000 duplicate records | 8.7 MB | Final schema, measured 2026-12-23 |
+| 1,000 markers of discarded deliveries | under 0.2 MB | Scaled from the duplicate records |
 | 100 member states for each of 500 parts | 2 MB | Sample layout |
 | 10,000 acknowledged IDs, 1,000 results, 2,500 contacts and members | 1 MB | Sample layout |
 | Sessions of 2,500 contacts and members, one device each | 2.4 MB | Record sizes below |

@@ -21,6 +21,23 @@ const CHILD_FOLDER: &str = "SIG_COMM_STOPPING_FOLDER";
 const REACHED: &str = "reached";
 const HOUR: Duration = Duration::from_hours(1);
 
+/// A log writer that never returns from recording that the stop was forced.
+struct StalledLog;
+
+impl log::Log for StalledLog {
+    fn enabled(&self, _metadata: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        while record.args().to_string() == "stop-forced" {
+            thread::park();
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 /// A state that is never reached ends the child, so that the parent fails rather than waits.
 fn until(condition: impl Fn() -> bool) {
     let started = Instant::now();
@@ -39,7 +56,7 @@ fn lead_into(state: String, base: PathBuf, host: Arc<FakeHost>, signal: Simulate
         match state.as_str() {
             "idle" => {}
             "connected" => until(|| signal.is_connected()),
-            "stuck" => {
+            "stuck" | "stuck-log" => {
                 until(|| signal.is_connected());
                 set(&host.is_stuck, true);
                 // Never answered, because the state thread is now stuck reading the settings.
@@ -73,6 +90,10 @@ fn serve_as_child() -> bool {
     let against = surroundings(Arc::clone(&host));
     let signal = against.signal.clone();
     match state.as_str() {
+        "stuck-log" => {
+            log::set_logger(&StalledLog).expect("no other logger");
+            log::set_max_level(log::LevelFilter::Info);
+        }
         "waiting" => signal.refuse(ConnectFailure::DelayRequested(HOUR)),
         "connecting" => signal.delay_connections(HOUR),
         _ => {}
@@ -106,7 +127,11 @@ fn start_child(state: &str, base: &Base) -> Child {
 
 /// How the child ended after `signal`, and how long that took.
 fn stop(mut child: Child, state: &str, signal: &str) -> (ExitStatus, Duration) {
-    let awaited = if state == "stuck" { STUCK } else { REACHED };
+    let awaited = if state.starts_with("stuck") {
+        STUCK
+    } else {
+        REACHED
+    };
     let output = BufReader::new(child.stdout.take().expect("piped"));
     let mut lines = output.lines();
     let arrived = lines
@@ -146,6 +171,7 @@ fn stops_within_five_seconds_in_every_state() {
         "connected",
         "linking",
         "stuck",
+        "stuck-log",
     ] {
         for signal in ["TERM", "INT"] {
             let base = Base::new();
@@ -160,7 +186,7 @@ fn stops_within_five_seconds_in_every_state() {
             // Only a daemon that could not finish is ended by force.
             assert_eq!(
                 status.success(),
-                state != "stuck",
+                !state.starts_with("stuck"),
                 "{state} {signal}: {status}"
             );
         }

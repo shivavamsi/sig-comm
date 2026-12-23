@@ -1030,3 +1030,87 @@ async fn keeps_every_session_usable_through_10_000_mixed_operations() {
     keeps_every_session_usable(10_000).await;
     report(&format!("10,000 operations took {:?}", started.elapsed()));
 }
+
+#[tokio::test(start_paused = true)]
+async fn leaves_the_keys_alone_while_the_time_is_in_doubt() {
+    let (computer, daemon) = started().await;
+
+    computer.clock.set(40 * DAY, Duration::ZERO);
+    sleep(A_WHILE).await;
+
+    assert_eq!(computer.signal.uploads(), 2);
+    computer.clock.set(Duration::ZERO, Duration::ZERO);
+    sleep(A_WHILE).await;
+    daemon.stop().await;
+    let (store, link) = data(&computer);
+    let done = store.upkeep(link, ACCOUNT).expect("read").expect("noted");
+    assert!(done.last_done <= computer.clock.true_time());
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_as_long_as_signal_asks_from_when_it_asked() {
+    let computer = Computer::new();
+    computer.signal.delay_key_counts(Duration::from_secs(20));
+    let wait = RequestFailure::DelayRequested(Duration::from_secs(30));
+    computer.signal.fail_next_request(wait);
+    let daemon = computer.start_daemon();
+    within(A_WHILE, || computer.signal.key_counts_asked() == 1).await;
+
+    // The answer comes after 20 seconds, so the wait ends after 50.
+    sleep(Duration::from_secs(42)).await;
+    assert_eq!(computer.signal.key_counts_asked(), 1);
+
+    computer.signal.delay_key_counts(Duration::ZERO);
+    supplied(&computer).await;
+    daemon.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_as_long_as_signal_asks_across_a_restart() {
+    let computer = Computer::new();
+    let wait = RequestFailure::DelayRequested(12 * HOUR);
+    computer.signal.fail_next_request(wait);
+    let daemon = computer.start_daemon();
+    computer.connects().await;
+    sleep(A_WHILE).await;
+    daemon.stop().await;
+
+    let daemon = computer.start_daemon();
+    computer.connects().await;
+    sleep(A_WHILE).await;
+    assert_eq!(computer.signal.key_counts_asked(), 1);
+    passes(&computer, 13 * HOUR).await;
+
+    supplied(&computer).await;
+    daemon.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn keeps_no_more_requests_waiting_for_a_contact_than_a_day_allows() {
+    let mut gateway = Gateway::new().await;
+    let wait = SubmissionAnswer::WaitRequested(50 * HOUR);
+    gateway.signal().answer_next_submission(wait);
+    gateway.send("held up");
+    settled().await;
+
+    for _ in 0..8 {
+        gateway.alex_writes_damaged().await;
+        passes(&gateway.computer, 6 * HOUR).await;
+    }
+    assert_eq!(gateway.asked_of_alex().len(), 0);
+    passes(&gateway.computer, 3 * HOUR).await;
+
+    assert_eq!(gateway.asked_of_alex().len(), 5);
+}
+
+#[tokio::test(start_paused = true)]
+async fn leaves_the_keys_alone_when_it_starts_with_a_clock_signal_disagrees_with() {
+    let computer = Computer::new();
+    computer.clock.set(40 * DAY, Duration::ZERO);
+    let daemon = computer.start_daemon();
+    computer.connects().await;
+    sleep(A_WHILE).await;
+
+    assert_eq!(computer.signal.key_counts_asked(), 0);
+    daemon.stop().await;
+}

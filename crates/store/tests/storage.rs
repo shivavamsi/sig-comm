@@ -221,7 +221,11 @@ fn removes_deleted_content_from_the_files() {
 fn every_collection_stops_at_its_limit() {
     let folder = Folder::new("limits");
     let mut store = open(&folder);
-    for collection in Collection::ALL {
+    // The store keeps the one record of the data budget itself.
+    let filled_by_others = Collection::ALL
+        .into_iter()
+        .filter(|&collection| collection != Collection::DataBudget);
+    for collection in filled_by_others {
         let limit = u32::try_from(collection.limit()).expect("a small limit");
         for batch in (0..limit)
             .collect::<Vec<_>>()
@@ -276,6 +280,34 @@ fn refuses_new_work_at_the_budget_and_finishes_accepted_work() {
         transaction.put_record(Collection::ClientIds, &next.to_be_bytes(), b"")
     });
     assert_eq!(refused, Err(StoreError::Full));
+}
+
+#[test]
+fn opens_again_after_accepted_work_has_used_part_of_the_reserve() {
+    let folder = Folder::new("reserve-used");
+    let mut store = open(&folder);
+    let next = fill(&mut store, 0);
+    store
+        .write(Purpose::Completion, |transaction| {
+            transaction.put_record(Collection::Results, b"result", &vec![1; 100_000])
+        })
+        .expect("completed");
+    drop(store);
+
+    let mut store = open(&folder);
+
+    store
+        .set_budget(DEFAULT_DATA_BUDGET_BYTES)
+        .expect("the same budget still applies");
+    let refused = store.write(Purpose::NewWork, |transaction| {
+        transaction.put_record(Collection::ClientIds, &next.to_be_bytes(), b"")
+    });
+    assert_eq!(refused, Err(StoreError::Full));
+    assert_eq!(
+        store.set_budget(DEFAULT_DATA_BUDGET_BYTES - 1),
+        Err(StoreError::BudgetTooSmall),
+        "a smaller budget must still leave the reserve free"
+    );
 }
 
 #[test]
@@ -352,6 +384,30 @@ fn does_not_open_with_a_budget_below_use_and_reserve() {
         matches!(outcome, Err(OpenError::BudgetTooSmall)),
         "{outcome:?}"
     );
+}
+
+/// What is in use fits under the smaller budget, and the reserve does not fit beside it.
+#[test]
+fn does_not_open_with_a_smaller_budget_that_leaves_less_than_the_reserve() {
+    let folder = Folder::new("lowered-while-stopped");
+    let mut store = Store::open(folder.path(), 20_000_000).expect("opens");
+    for key in 0..16_u32 {
+        store
+            .write(Purpose::NewWork, |transaction| {
+                let value = vec![7; MAXIMUM_STORED_VALUE_BYTES];
+                transaction.put_record(Collection::ClientIds, &key.to_be_bytes(), &value)
+            })
+            .expect("stored");
+    }
+    drop(store);
+
+    let outcome = Store::open(folder.path(), 9_000_000);
+
+    assert!(
+        matches!(outcome, Err(OpenError::BudgetTooSmall)),
+        "{outcome:?}"
+    );
+    Store::open(folder.path(), 20_000_000).expect("the old budget still opens it");
 }
 
 #[test]

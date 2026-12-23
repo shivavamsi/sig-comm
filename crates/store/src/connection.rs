@@ -10,6 +10,7 @@ use crate::{Purpose, Store, StoreError, unavailable};
 
 const REQUESTED_DELAY: &[u8] = b"requested-delay";
 const LATEST_TRUSTED_TIME: &[u8] = b"trusted-time";
+const REQUESTED_KEY_DELAY: &[u8] = b"requested-key-delay";
 
 /// Times are stored as milliseconds, in eight bytes each.
 fn milliseconds(duration: Duration) -> [u8; 8] {
@@ -35,17 +36,12 @@ fn read_time(bytes: &[u8]) -> Result<SystemTime, StoreError> {
 }
 
 impl Store {
+    /// The wait Signal asked for before another connection.
+    ///
     /// # Errors
     /// Fails when the data cannot be read or is not a delay.
     pub fn requested_delay(&self) -> Result<Option<RequestedDelay>, StoreError> {
-        let Some(value) = self.connection_record(REQUESTED_DELAY)? else {
-            return Ok(None);
-        };
-        let (until, length) = value.split_at_checked(8).ok_or(StoreError::Unavailable)?;
-        Ok(Some(RequestedDelay::saved(
-            read_time(until)?,
-            read_duration(length)?,
-        )))
+        self.delay_under(REQUESTED_DELAY)
     }
 
     /// Saves the delay, or forgets it once it has passed.
@@ -56,13 +52,49 @@ impl Store {
         &mut self,
         delay: Option<RequestedDelay>,
     ) -> Result<(), StoreError> {
+        self.save_delay_under(REQUESTED_DELAY, delay)
+    }
+
+    /// The wait Signal asked for before another request about keys.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or is not a delay.
+    pub fn requested_key_delay(&self) -> Result<Option<RequestedDelay>, StoreError> {
+        self.delay_under(REQUESTED_KEY_DELAY)
+    }
+
+    /// # Errors
+    /// Fails when the data cannot be written.
+    pub fn save_requested_key_delay(
+        &mut self,
+        delay: Option<RequestedDelay>,
+    ) -> Result<(), StoreError> {
+        self.save_delay_under(REQUESTED_KEY_DELAY, delay)
+    }
+
+    fn delay_under(&self, key: &[u8]) -> Result<Option<RequestedDelay>, StoreError> {
+        let Some(value) = self.connection_record(key)? else {
+            return Ok(None);
+        };
+        let (until, length) = value.split_at_checked(8).ok_or(StoreError::Unavailable)?;
+        Ok(Some(RequestedDelay::saved(
+            read_time(until)?,
+            read_duration(length)?,
+        )))
+    }
+
+    fn save_delay_under(
+        &mut self,
+        key: &[u8],
+        delay: Option<RequestedDelay>,
+    ) -> Result<(), StoreError> {
         self.write(Purpose::Completion, |transaction| {
             let Some(delay) = delay else {
-                return transaction.delete_record(Collection::ConnectionState, REQUESTED_DELAY);
+                return transaction.delete_record(Collection::ConnectionState, key);
             };
             let until = milliseconds(since_epoch(delay.until()));
             let value = [until, milliseconds(delay.length())].concat();
-            transaction.put_record(Collection::ConnectionState, REQUESTED_DELAY, &value)
+            transaction.put_record(Collection::ConnectionState, key, &value)
         })
     }
 

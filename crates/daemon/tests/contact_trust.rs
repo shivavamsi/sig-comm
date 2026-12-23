@@ -996,3 +996,74 @@ async fn denies_both_directions_at_once_when_trust_is_removed_during_traffic() {
     assert!(result(at_signal).is_some(), "settled one way or the other");
     assert_eq!(store.waiting_events(link).expect("read"), []);
 }
+
+fn waiting_events(store: &Store) -> usize {
+    store.waiting_events(link_of(store)).expect("read").len()
+}
+
+/// A stranger whose messages could be read, had they been approved.
+fn stranger_with_a_session(gateway: &Messaging, number: u16) -> SimulatedContact {
+    let mut stranger = gateway.computer.signal.contact(account(number));
+    stranger.start_session(FIRST_ACCOUNT, OurIdentity::Account);
+    stranger
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_take_a_strangers_message_again_once_they_are_approved() {
+    let mut gateway = Messaging::quiet().await;
+    let mut sam = stranger_with_a_session(&gateway, 1);
+    let message = sam.writes(&Written::text("let me in"));
+    gateway.delivers(&message).await;
+    gateway
+        .approve(sam.account(), sam.identity(), "sam")
+        .expect("approved");
+    gateway.restart().await;
+
+    gateway.delivers(&message).await;
+
+    assert_eq!(waiting_events(&gateway.stop().await), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_take_it_again_either_when_the_stranger_was_over_the_limit() {
+    let mut gateway = Messaging::quiet().await;
+    let mut sam = stranger_with_a_session(&gateway, 1);
+    gateway
+        .delivers(&sam.writes(&Written::text("listed")))
+        .await;
+    for number in 100..159 {
+        let other = gateway.computer.signal.contact(account(number));
+        gateway.delivers(&other.first_message()).await;
+    }
+    let unlooked_at = sam.writes(&Written::text("one too many"));
+    gateway.delivers(&unlooked_at).await;
+    gateway
+        .approve(sam.account(), sam.identity(), "sam")
+        .expect("approved");
+
+    gateway.delivers(&unlooked_at).await;
+
+    assert_eq!(waiting_events(&gateway.stop().await), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_take_a_suspended_contacts_message_again_once_verified() {
+    let mut gateway = Messaging::new().await;
+    gateway.alex.change_identity();
+    gateway
+        .alex
+        .start_session(FIRST_ACCOUNT, OurIdentity::Account);
+    let message = gateway.alex.writes(&Written::text("who is this"));
+    gateway.delivers(&message).await;
+    gateway
+        .verify("alex", gateway.alex.identity())
+        .expect("verified");
+
+    gateway.delivers(&message).await;
+
+    let store = gateway.stop().await;
+    let events = store.waiting_events(link_of(&store)).expect("read");
+    let texts: Vec<_> = events.iter().map(|event| event.text.as_str()).collect();
+    // Suspending discards what already waited, so nothing at all is left.
+    assert_eq!(texts, [""; 0]);
+}

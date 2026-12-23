@@ -70,8 +70,10 @@ fn gives_up_on_a_command_that_does_not_answer() {
     }
 }
 
+/// Unknown is a supported answer, so this is for a computer known to report its status.
 #[cfg(target_os = "macos")]
 #[test]
+#[ignore = "needs a Mac whose FileVault status can be read"]
 fn gets_an_answer_from_this_computer() {
     use sig_comm_core::host::HostSystem;
 

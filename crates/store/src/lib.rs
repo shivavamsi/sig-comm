@@ -33,6 +33,7 @@ pub use crate::transaction::Transaction;
 
 pub const DATABASE_FILE: &str = "sig-comm.db";
 const LOCK_FILE: &str = "owner.lock";
+const APPLIED_BUDGET: &[u8] = b"applied";
 
 /// Whether a change takes on new work, or finishes work that was already accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +111,31 @@ fn unopenable<Cause>(_cause: Cause) -> OpenError {
     OpenError::Unavailable
 }
 
+fn applied_budget(connection: &Connection) -> Result<Option<u64>, StoreError> {
+    Transaction::new(connection)
+        .record(Collection::DataBudget, APPLIED_BUDGET)?
+        .map(|value| {
+            value
+                .try_into()
+                .map(u64::from_be_bytes)
+                .map_err(unavailable)
+        })
+        .transpose()
+}
+
+/// Only a smaller budget has to leave the reserve free, since accepted work may be using it.
+fn refuse_without_reserve(
+    connection: &Connection,
+    budget: u64,
+    applied: Option<u64>,
+) -> Result<(), StoreError> {
+    let is_smaller = applied.is_some_and(|applied| budget < applied);
+    if is_smaller && !budget::has_room_for_reserve(connection, budget)? {
+        return Err(StoreError::BudgetTooSmall);
+    }
+    Ok(())
+}
+
 pub struct Store {
     connection: Connection,
     write_ahead_log: PathBuf,
@@ -142,17 +168,22 @@ impl Store {
         let write_ahead_log = sibling(&database, "-wal");
         create_when_absent(&folder, &database, &write_ahead_log)?;
         let connection = schema::open_existing(&database, &write_ahead_log)?;
-        budget::apply(&connection, budget).map_err(|error| match error {
+        let refusal = |error| match error {
             StoreError::BudgetTooSmall => OpenError::BudgetTooSmall,
             _ => OpenError::Unavailable,
-        })?;
-        Ok(Self {
+        };
+        let applied = applied_budget(&connection).map_err(refusal)?;
+        refuse_without_reserve(&connection, budget, applied).map_err(refusal)?;
+        budget::apply(&connection, budget).map_err(refusal)?;
+        let mut store = Self {
             connection,
             write_ahead_log,
             budget,
             has_failed: false,
             _owner: owner,
-        })
+        };
+        store.keep_budget().map_err(refusal)?;
+        Ok(store)
     }
 
     /// Applies all of `change` or none of it, and returns only after it is synced to the disk.
@@ -212,9 +243,32 @@ impl Store {
     /// Keeps the old budget when the new one cannot hold the data in use and the reserve.
     pub fn set_budget(&mut self, budget: u64) -> Result<(), StoreError> {
         self.ensure_usable()?;
+        refuse_without_reserve(&self.connection, budget, Some(self.budget))?;
         budget::apply(&self.connection, budget)?;
         self.budget = budget;
-        Ok(())
+        self.keep_budget()
+    }
+
+    fn keep_budget(&mut self) -> Result<(), StoreError> {
+        let budget = self.budget;
+        if applied_budget(&self.connection)? == Some(budget) {
+            return Ok(());
+        }
+        let saved = self.write(Purpose::Completion, |transaction| {
+            let value = budget.to_be_bytes();
+            transaction.put_record(Collection::DataBudget, APPLIED_BUDGET, &value)
+        });
+        // With no page left the older one stays, which only makes the next check stricter.
+        match saved {
+            Err(StoreError::Full) => Ok(()),
+            saved => saved,
+        }
+    }
+
+    /// Set once a change failed on the storage itself, after which only opening anew helps.
+    #[must_use]
+    pub const fn has_failed(&self) -> bool {
+        self.has_failed
     }
 
     fn ensure_usable(&self) -> Result<(), StoreError> {

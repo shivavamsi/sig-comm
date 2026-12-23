@@ -10,7 +10,6 @@ use sig_comm_core::key_supply::UPKEEP_CHECK_INTERVAL;
 use sig_comm_core::link::LinkNumber;
 use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::protocol_records::OurIdentity;
-use sig_comm_core::reconnect::RequestedDelay;
 use sig_comm_core::signal_service::{RequestFailure, SignalRequests};
 use tokio::sync::oneshot;
 use tokio::time::{MissedTickBehavior, interval};
@@ -54,13 +53,20 @@ async fn supply(
     outcome
 }
 
+/// Whether the state allows the keys to be seen to now.
+async fn may_maintain(decisions: &impl Decisions, link: LinkNumber) -> bool {
+    let (reply, answer) = oneshot::channel();
+    let asked = UpkeepCommand::MayMaintain { link, reply };
+    decisions.tell(StateCommand::Upkeep(asked)).await;
+    answer.await.unwrap_or(false)
+}
+
 /// Sees to the keys at once and then every six hours of calendar time, so that sleep counts.
 pub(crate) async fn keep_keys_supplied(
     decisions: &impl Decisions,
     requests: impl SignalRequests,
     clock: Arc<dyn Clock>,
     link: LinkNumber,
-    asked_to_wait: &mut Option<RequestedDelay>,
 ) -> Infallible {
     let mut ticks = interval(CONNECTION_CHECK_INTERVAL);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -72,8 +78,7 @@ pub(crate) async fn keep_keys_supplied(
             now.duration_since(last)
                 .is_ok_and(|since| since < UPKEEP_CHECK_INTERVAL)
         });
-        let must_wait = asked_to_wait.is_some_and(|delay| !delay.remaining(now).is_zero());
-        if is_recent || must_wait {
+        if is_recent || !may_maintain(decisions, link).await {
             continue;
         }
         last_look = Some(now);
@@ -83,11 +88,15 @@ pub(crate) async fn keep_keys_supplied(
             };
             record(LogEvent::KeyRequestFailed(failure));
             if let RequestFailure::DelayRequested(length) = failure {
-                *asked_to_wait = Some(RequestedDelay::starting(now, length));
-                // Looks again as soon as the delay is over.
-                last_look = None;
+                let asked = UpkeepCommand::AskedToWait(length);
+                decisions.tell(StateCommand::Upkeep(asked)).await;
                 break;
             }
+        }
+        // A wait, or doubt about the time, may have begun meanwhile. It then looks again as
+        // soon as that is over.
+        if !may_maintain(decisions, link).await {
+            last_look = None;
         }
     }
 }

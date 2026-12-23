@@ -7,9 +7,9 @@ mod support;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write as _};
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -1399,4 +1399,112 @@ async fn times_a_thousand_sends() {
             "{name}: median {median:?}, 95th {high:?}, 99th {higher:?}, longest {longest:?}"
         ));
     }
+}
+
+/// The state asks for the next step only after it was told the last answer. A part still marked as
+/// attempting at that point has an answer that could not be saved.
+#[tokio::test(start_paused = true)]
+async fn gives_a_result_to_a_send_whose_answer_could_not_be_saved() {
+    let mut gateway = Gateway::new().await;
+    gateway.computer.set_network(false);
+    sleep(A_WHILE).await;
+    let send = gateway.send("once");
+    if let SendStep::LookUp(account) = gateway.step() {
+        gateway.handle(StateCommand::Send(SendCommand::Devices {
+            link: LinkNumber::saved(1),
+            account,
+            looked_up: Err(DeviceLookupFailure::Unavailable),
+        }));
+    }
+    let SendStep::Submit { .. } = gateway.step() else {
+        panic!("the part is submitted");
+    };
+
+    let step = gateway.step();
+
+    assert!(matches!(step, SendStep::Wait(_)), "{step:?}");
+    let [result] = gateway.results([send]).await;
+    assert_eq!(result, Some(UNKNOWN));
+}
+
+#[tokio::test(start_paused = true)]
+async fn copies_a_text_with_the_timer_version_it_was_sent_with() {
+    let mut gateway = Gateway::new().await;
+    gateway
+        .computer
+        .signal
+        .delay_submission_answers(Duration::from_secs(20));
+    gateway.send("before the timer");
+    within(A_WHILE, || gateway.computer.signal.submissions() == 1).await;
+
+    gateway
+        .alex_writes(&Written::text("timer on").timer(3_600, 2))
+        .await;
+    sleep(Duration::from_secs(60)).await;
+
+    let sent = gateway.alex.reads()[0].timer_version;
+    let copied: Vec<_> = gateway
+        .phone
+        .reads()
+        .into_iter()
+        .map(|copy| copy.timer_version)
+        .collect();
+    assert_eq!(copied, [sent]);
+}
+
+/// Another process holding the database's write lock, so that the daemon's writes fail for as long
+/// as this lasts.
+struct WriteLock(Child);
+
+impl WriteLock {
+    fn hold(base: &Base) -> Self {
+        let database = base.layout().data_folder().join("sig-comm.db");
+        let mut holder = Command::new("sqlite3")
+            .arg(database)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("sqlite3 runs");
+        holder
+            .stdin
+            .as_mut()
+            .expect("piped")
+            .write_all(b"BEGIN IMMEDIATE;\n.print held\n")
+            .expect("asked");
+        let mut line = String::new();
+        BufReader::new(holder.stdout.as_mut().expect("piped"))
+            .read_line(&mut line)
+            .expect("answered");
+        assert_eq!(line, "held\n");
+        Self(holder)
+    }
+}
+
+impl Drop for WriteLock {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        let _ended = self.0.wait();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn is_blocked_once_its_data_cannot_be_written_until_a_reload_opens_it_again() {
+    let mut gateway = Gateway::new().await;
+    let report = || gateway.daemon.as_ref().expect("running").state.report();
+    let fault = WriteLock::hold(&gateway.computer.base);
+
+    assert!(gateway.try_send(ALEX, "not saved").is_err());
+
+    let blocked = report();
+    assert!(!blocked.ready);
+    assert_eq!(blocked.blocked.len(), 1);
+    drop(fault);
+    let (reply, mut reloaded) = oneshot::channel();
+    gateway.handle(StateCommand::Reload(reply));
+    assert_eq!(reloaded.try_recv(), Ok(Ok(())));
+    assert!(report().ready);
+    let send = gateway.send("saved");
+    sleep(A_WHILE).await;
+    let [result] = gateway.results([send]).await;
+    assert_eq!(result, Some(sent(1)));
 }

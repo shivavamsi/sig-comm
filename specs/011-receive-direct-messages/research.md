@@ -13,7 +13,9 @@
 
 - **Decision**: Keep 50,000 records for up to 45 days
 - **Rationale**: 45 days matches the longest inactivity period in the baseline. The records take
-  8.7 MB, measured 2026-12-23. Only trusted senders create them, so strangers cannot push them out
+  8.7 MB, measured 2026-12-23. Only trusted senders create them, so strangers cannot push them out.
+  A message discarded unread, from a stranger or a suspended contact, leaves its own marker in a set
+  of 1,000, so that approving or verifying the sender does not bring it back
 - **Alternatives considered**: Unlimited records break NF-8. A shorter window saves little
 
 ## R3. No space

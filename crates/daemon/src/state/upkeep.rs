@@ -1,7 +1,7 @@
 //! What the state does about the keys others need to write to us: it decides what to make, saves
 //! the private halves before anything is uploaded and notes how far it has come.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use sig_comm_core::health::Warning;
 use sig_comm_core::key_supply::{KeyCounts, KeyUpload, Needs, UpkeepProgress, is_overdue};
@@ -9,6 +9,7 @@ use sig_comm_core::limits::MAXIMUM_TRANSACTION_CHANGES;
 use sig_comm_core::link::LinkNumber;
 use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::protocol_records::{KeyKind, OurIdentity, ProtocolRecords};
+use sig_comm_core::reconnect::RequestedDelay;
 use sig_comm_signal::key_upload;
 use sig_comm_store::{LinkChange, Store};
 use tokio::sync::oneshot;
@@ -18,6 +19,13 @@ use crate::log_files::record;
 
 #[derive(Debug)]
 pub enum UpkeepCommand {
+    /// Whether the keys may be seen to now: the time is confirmed and no wait is running.
+    MayMaintain {
+        link: LinkNumber,
+        reply: oneshot::Sender<bool>,
+    },
+    /// Signal asked for this wait before another request about keys.
+    AskedToWait(Duration),
     /// What to upload for `identity`, given what Signal holds. Nothing when nothing is needed.
     Plan {
         link: LinkNumber,
@@ -169,17 +177,47 @@ impl DaemonState {
         }
     }
 
+    fn keep_key_delay(&mut self, delay: Option<RequestedDelay>) {
+        self.requested_key_delay = delay;
+        if let Operation::Running { store, .. } = &mut self.operation {
+            // Should saving fail, the delay still holds until the daemon stops.
+            let _kept_in_memory = store.save_requested_key_delay(delay);
+        }
+    }
+
+    fn may_maintain_keys(&mut self, link: LinkNumber, now: SystemTime) -> bool {
+        if let Some(delay) = self.requested_key_delay {
+            if !delay.remaining(now).is_zero() {
+                return false;
+            }
+            self.keep_key_delay(None);
+        }
+        self.is_time_confirmed() && self.serving(link).is_some()
+    }
+
     pub(super) fn handle_upkeep(&mut self, command: UpkeepCommand) {
         let now = self.clock.now();
         let saved = match command {
+            UpkeepCommand::MayMaintain { link, reply } => {
+                let _nobody_waits = reply.send(self.may_maintain_keys(link, now));
+                Ok(())
+            }
+            UpkeepCommand::AskedToWait(length) => {
+                self.keep_key_delay(Some(RequestedDelay::starting(now, length)));
+                Ok(())
+            }
             UpkeepCommand::Plan {
                 link,
                 identity,
                 counts,
                 reply,
             } => {
+                // What is made and what is dropped goes by the time, which may have changed
+                // while Signal was answering.
+                let is_time_confirmed = self.is_time_confirmed();
                 let planned = self
                     .serving(link)
+                    .filter(|_serving| is_time_confirmed)
                     .map(|(store, linked_at)| plan(store, link, linked_at, identity, counts, now));
                 let (upload, saved) = match planned {
                     Some(Ok(upload)) => (upload, Ok(())),
@@ -189,9 +227,15 @@ impl DaemonState {
                 let _nobody_waits = reply.send(upload);
                 saved
             }
-            UpkeepCommand::Uploaded { link, identity } => self
-                .serving(link)
-                .map_or(Ok(()), |(store, _)| uploaded(store, link, identity, now)),
+            // Left pending while the time is in doubt, so that the same keys are offered again.
+            UpkeepCommand::Uploaded { link, identity } => {
+                if self.is_time_confirmed() {
+                    self.serving(link)
+                        .map_or(Ok(()), |(store, _)| uploaded(store, link, identity, now))
+                } else {
+                    Ok(())
+                }
+            }
             UpkeepCommand::Refused { link, identity } => self
                 .serving(link)
                 .map_or(Ok(()), |(store, _)| refused(store, link, identity)),

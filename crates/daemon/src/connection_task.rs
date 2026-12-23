@@ -10,7 +10,7 @@ use sig_comm_core::clock::{Clock, Passage, Stopwatch};
 use sig_comm_core::host::HostSystem;
 use sig_comm_core::link::LinkNumber;
 use sig_comm_core::log_event::LogEvent;
-use sig_comm_core::reconnect::{Backoff, RequestedDelay, STABLE_CONNECTION_TIME};
+use sig_comm_core::reconnect::{Backoff, STABLE_CONNECTION_TIME};
 use sig_comm_core::signal_service::{
     ConnectFailure, ConnectionEvent, SignalConnection, SignalRequests, SignalService,
 };
@@ -140,10 +140,9 @@ async fn work_over(
     requests: impl SignalRequests,
     clock: Arc<dyn Clock>,
     link: LinkNumber,
-    keys_delay: &mut Option<RequestedDelay>,
     send_changes: watch::Receiver<()>,
 ) -> Infallible {
-    let supplying = keep_keys_supplied(decisions, requests.clone(), clock, link, keys_delay);
+    let supplying = keep_keys_supplied(decisions, requests.clone(), clock, link);
     let sending = send_waiting(decisions, requests, link, send_changes);
     tokio::join!(supplying, sending).0
 }
@@ -156,8 +155,6 @@ struct Connector<Signal, Decider> {
     link_changes: watch::Receiver<()>,
     send_changes: watch::Receiver<()>,
     stopped: watch::Receiver<bool>,
-    /// A delay Signal asked for before more requests about keys, which outlives a connection.
-    keys_delay: Option<RequestedDelay>,
 }
 
 impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
@@ -243,7 +240,6 @@ impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
             connection.requests(),
             Arc::clone(&self.lookout.clock),
             link,
-            &mut self.keys_delay,
             self.send_changes.clone(),
         );
         tokio::pin!(work);
@@ -355,7 +351,6 @@ pub async fn keep_connected<Signal: SignalService>(
         link_changes,
         send_changes,
         stopped,
-        keys_delay: None,
     };
     connector.run().await;
 }

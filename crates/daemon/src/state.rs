@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::status::{Problem, StatusReport};
 use sig_comm_core::account::Credentials;
-use sig_comm_core::clock::{Clock, ClockWatch, Passage};
+use sig_comm_core::clock::{Clock, ClockWatch, Passage, Stopwatch};
 use sig_comm_core::health::{DiskEncryption, Warnings};
 use sig_comm_core::host::HostSystem;
 use sig_comm_core::layout::Layout;
@@ -107,6 +107,10 @@ pub struct DaemonState {
     warnings: Warnings,
     clock_watch: ClockWatch,
     requested_delay: Option<RequestedDelay>,
+    /// The wait Signal asked for before another request about keys.
+    requested_key_delay: Option<RequestedDelay>,
+    /// Laps from the last comparison with Signal. None until there has been one.
+    since_compared: Option<Stopwatch>,
     is_version_expired: bool,
     attempts: linking::Attempts,
     /// The keys under which Signal signs the certificates of sealed senders.
@@ -124,6 +128,8 @@ pub struct DaemonState {
     own_devices_known: Option<LinkNumber>,
     /// Set when what came of a send could not be saved, so that the next step waits.
     has_unsaved_sending: bool,
+    /// The chat timer version the part with Signal carries, which its copy has to carry too.
+    submitted_timer_version: u32,
     /// What contacts are still to be asked to send again, the oldest first. Their allowances
     /// bound it.
     resend_requests: VecDeque<sending::ResendRequest>,
@@ -148,6 +154,8 @@ impl DaemonState {
             warnings,
             clock_watch,
             requested_delay: None,
+            requested_key_delay: None,
+            since_compared: None,
             is_version_expired: false,
             attempts: linking::Attempts::default(),
             trust_roots,
@@ -161,6 +169,7 @@ impl DaemonState {
             devices_to_look_up: Vec::new(),
             own_devices_known: None,
             has_unsaved_sending: false,
+            submitted_timer_version: 0,
             resend_requests: VecDeque::new(),
         };
         if let Err(reason) = state.load_and_apply() {
@@ -296,6 +305,7 @@ impl DaemonState {
     fn recall_connection(&mut self, store: &Store) -> Result<(), BlockReason> {
         let damaged = |_cause: StoreError| BlockReason::DataDamaged;
         self.requested_delay = store.requested_delay().map_err(damaged)?;
+        self.requested_key_delay = store.requested_key_delay().map_err(damaged)?;
         let latest_trusted = store.latest_trusted_time().map_err(damaged)?;
         self.clock_watch = ClockWatch::new(latest_trusted, self.clock.now());
         self.note_clock(true);
@@ -358,12 +368,45 @@ impl DaemonState {
         let was_certain = self.clock_watch.is_certain();
         let now = self.clock.now();
         self.clock_watch.compare_with_signal(signal_time, now);
+        self.since_compared = Some(Stopwatch::started(now, self.clock.awake()));
         self.note_clock(was_certain);
         if let Operation::Running { store, .. } = &mut self.operation
             && self.clock_watch.is_certain()
         {
             // The next connection saves it again, should this fail.
             let _saved_later = store.save_latest_trusted_time(now);
+        }
+    }
+
+    fn note_passage(&mut self, passage: Passage) {
+        let was_certain = self.clock_watch.is_certain();
+        self.clock_watch.observe(passage);
+        self.note_clock(was_certain);
+    }
+
+    /// Whether work that goes by the time of day and cannot be undone may run. The time has to
+    /// have agreed with Signal, and the clock is looked at again here, since a jump may not have
+    /// been reported yet.
+    fn is_time_confirmed(&mut self) -> bool {
+        let (now, awake) = (self.clock.now(), self.clock.awake());
+        let Some(since_compared) = &mut self.since_compared else {
+            return false;
+        };
+        // Only forward: over hours, ordinary corrections add up backward too.
+        let passage = since_compared.lap(now, awake);
+        if matches!(passage, Passage::Slept(_)) {
+            self.note_passage(passage);
+        }
+        self.clock_watch.is_certain()
+    }
+
+    /// A store that has failed takes nothing more, so it is closed until a reload opens it anew.
+    fn close_failed_store(&mut self) {
+        if matches!(&self.operation, Operation::Running { store, .. } if store.has_failed()) {
+            let reason = BlockReason::DataUnavailable;
+            record(LogEvent::Blocked(reason.code()));
+            self.operation = Operation::Blocked(reason);
+            self.link_changes.send_replace(());
         }
     }
 
@@ -404,11 +447,7 @@ impl Worker for DaemonState {
                 self.keep_delay(Some(delay));
             }
             StateCommand::SignalTime(time) => self.compare_clock(time),
-            StateCommand::TimePassed(passage) => {
-                let was_certain = self.clock_watch.is_certain();
-                self.clock_watch.observe(passage);
-                self.note_clock(was_certain);
-            }
+            StateCommand::TimePassed(passage) => self.note_passage(passage),
             StateCommand::VersionExpired => {
                 self.is_version_expired = true;
                 record(LogEvent::Blocked(BlockReason::SignalVersionExpired.code()));
@@ -429,6 +468,7 @@ impl Worker for DaemonState {
             }
             StateCommand::ReceivingPaused(is_paused) => self.note_receiving(is_paused),
         }
+        self.close_failed_store();
     }
 }
 

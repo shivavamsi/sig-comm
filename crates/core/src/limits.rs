@@ -128,10 +128,17 @@ pub enum Collection {
     SendState,
     /// The encrypted copies of accepted parts that our other devices are still to get.
     SyncCopies,
+    /// Deliveries thrown away unread, apart from the duplicate records so that strangers cannot
+    /// push those out.
+    DiscardedDeliveries,
+    /// The discarded deliveries again, by when they arrived.
+    DiscardedOrder,
+    /// The budget applied last, which tells a smaller one from the same one.
+    DataBudget,
 }
 
 impl Collection {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 22] = [
         Self::IncomingMessages,
         Self::OutgoingParts,
         Self::PendingSenders,
@@ -151,6 +158,9 @@ impl Collection {
         Self::DiscardCounters,
         Self::SendState,
         Self::SyncCopies,
+        Self::DiscardedDeliveries,
+        Self::DiscardedOrder,
+        Self::DataBudget,
     ];
 
     #[must_use]
@@ -166,11 +176,13 @@ impl Collection {
             Self::PendingSenders => 100,
             Self::DuplicateRecords | Self::ClientIds | Self::DuplicateOrder => 50_000,
             Self::DiscardCounters => 16,
-            Self::Results | Self::Suspensions => 1_000,
+            Self::Results
+            | Self::Suspensions
+            | Self::DiscardedDeliveries
+            | Self::DiscardedOrder => 1_000,
             Self::AcknowledgedIds | Self::ProtocolRecords => 10_000,
-            Self::ConnectionState => 2,
-            Self::Account => 1,
-            Self::SendState => 3,
+            Self::ConnectionState | Self::SendState => 3,
+            Self::Account | Self::DataBudget => 1,
         }
     }
 
@@ -191,6 +203,8 @@ impl Collection {
                 | Self::ChatTimers
                 | Self::SenderRates
                 | Self::SyncCopies
+                | Self::DiscardedDeliveries
+                | Self::DiscardedOrder
         )
     }
 
@@ -231,6 +245,9 @@ impl Collection {
             Self::DiscardCounters => 17,
             Self::SendState => 18,
             Self::SyncCopies => 19,
+            Self::DiscardedDeliveries => 20,
+            Self::DiscardedOrder => 21,
+            Self::DataBudget => 22,
         }
     }
 }

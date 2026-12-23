@@ -19,6 +19,7 @@ use sig_comm_core::protocol_error::StepFailure;
 use sig_comm_core::protocol_records::{
     OurIdentity, PeerDevice, ProtocolRecords, RecordKey, RecordsFailure,
 };
+use sig_comm_core::repair::REPAIRS_PER_CONTACT_EACH_DAY;
 use sig_comm_core::retry::{next_attempt, wait_after};
 use sig_comm_core::send_permission::{
     ChatState, SendRefusal, reason_to_stop, refusal_to_accept, text_to_send,
@@ -395,11 +396,9 @@ fn save_accepted(
     store: &mut Store,
     from: SendingLink,
     part: &SendPart,
+    version: u32,
     now: SystemTime,
 ) -> Result<Option<Unready>, NotSaved> {
-    let version = store
-        .chat_timer(from.link, part.send.chat)?
-        .map_or(0, |timer| timer.version);
     let settle = |change: &mut LinkChange<'_, '_>| {
         change.settle(part.send.id, part.number, PartOutcome::Accepted)
     };
@@ -717,6 +716,9 @@ impl DaemonState {
         let Some((store, from)) = self.current_link(link) else {
             return Ok(UNTIL_SOMETHING_CHANGES);
         };
+        // The next step is asked for only once the last answer was reported, so an attempt that
+        // is still open here lost its answer to a save that failed.
+        store.settle_interrupted(link)?;
         end_what_may_not_go(store, from, now)?;
         let hold = store.send_hold()?;
         if hold.challenged == Some(link) {
@@ -770,14 +772,31 @@ impl DaemonState {
         contact: AccountId,
         content: Vec<u8>,
     ) {
-        self.resend_requests.push_back(ResendRequest {
-            link,
-            contact,
-            content,
-        });
+        let waiting = self
+            .resend_requests
+            .iter()
+            .filter(|request| request.contact == contact)
+            .count();
+        // A hold on sending can outlast many allowances, so what waits is bounded too.
+        if waiting < REPAIRS_PER_CONTACT_EACH_DAY {
+            record(LogEvent::ResendRequested);
+            self.resend_requests.push_back(ResendRequest {
+                link,
+                contact,
+                content,
+            });
+        } else {
+            record(LogEvent::RepairUsedUp);
+        }
         // For the session the next message to them starts.
-        self.devices_to_look_up.push(contact);
+        self.look_up_devices_of(contact);
         self.send_changes.send_replace(());
+    }
+
+    fn look_up_devices_of(&mut self, account: AccountId) {
+        if !self.devices_to_look_up.contains(&account) {
+            self.devices_to_look_up.push(account);
+        }
     }
 
     /// What the oldest request needs next, if one may still be made.
@@ -864,11 +883,14 @@ impl DaemonState {
             prepare_submission(change, from, &contact, part, version, now)
         })?;
         match made {
-            Ok(submission) => Ok(SendStep::Submit {
-                send: part.send.id,
-                number: part.number,
-                submission,
-            }),
+            Ok(submission) => {
+                self.submitted_timer_version = version;
+                Ok(SendStep::Submit {
+                    send: part.send.id,
+                    number: part.number,
+                    submission,
+                })
+            }
             Err(Unready::NoSession) => Ok(SendStep::LookUp(chat)),
             Err(Unready::Unusable(device)) => {
                 let peer = PeerDevice {
@@ -879,7 +901,7 @@ impl DaemonState {
                     change.remove(RecordKey::Session(from.us.identity, peer))
                 })??;
                 put_off(store, link, chat, now)?;
-                self.devices_to_look_up.push(chat);
+                self.look_up_devices_of(chat);
                 Ok(SendStep::Wait(wait_after(part.attempts.saturating_add(1))))
             }
             Err(Unready::Data) => Err(NotSaved),
@@ -920,7 +942,7 @@ impl DaemonState {
         }
         save_refusal(store, link, part, answer, now)?;
         if answer.lacks_devices() {
-            self.devices_to_look_up.push(part.send.chat);
+            self.look_up_devices_of(part.send.chat);
         }
         Ok(())
     }
@@ -931,10 +953,11 @@ impl DaemonState {
         part: &SendPart,
         now: SystemTime,
     ) -> Result<(), NotSaved> {
+        let version = self.submitted_timer_version;
         let Some((store, from)) = self.current_link(link) else {
             return Ok(());
         };
-        let failure = save_accepted(store, from, part, now)?;
+        let failure = save_accepted(store, from, part, version, now)?;
         match failure {
             Some(Unready::Unusable(device)) => {
                 let peer = PeerDevice {

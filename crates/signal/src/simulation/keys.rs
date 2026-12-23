@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use libsignal_protocol::{
     GenericSignedPreKey, IdentityKeyPair, KeyPair, KyberPreKeyId, KyberPreKeyRecord,
@@ -37,6 +37,7 @@ pub(super) struct KeyServer {
     /// Every request about keys fails in this way while set.
     outage: Option<RequestFailure>,
     loses_next_answer: bool,
+    answer_delay: Duration,
     uploads: usize,
     counts_asked: usize,
 }
@@ -197,7 +198,12 @@ impl SimulatedRequests {
 
 impl SignalRequests for SimulatedRequests {
     async fn key_counts(&self, identity: OurIdentity) -> Result<KeyCounts, RequestFailure> {
-        self.shared.server().keys.counts_asked += 1;
+        let delay = {
+            let mut server = self.shared.server();
+            server.keys.counts_asked += 1;
+            server.keys.answer_delay
+        };
+        sleep(delay).await;
         self.reach().await?;
         let mut server = self.shared.server();
         let held = server.keys.held(identity);
@@ -283,6 +289,11 @@ impl SimulatedSignal {
     /// Every request about keys fails in this way until this is set to nothing again.
     pub fn fail_key_requests(&self, failure: Option<RequestFailure>) {
         self.shared.server().keys.outage = failure;
+    }
+
+    /// Questions about how many keys are left are answered this long after they are asked.
+    pub fn delay_key_counts(&self, delay: Duration) {
+        self.shared.server().keys.answer_delay = delay;
     }
 
     /// How often the counts of our one-time keys were asked for.

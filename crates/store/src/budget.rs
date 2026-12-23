@@ -45,9 +45,18 @@ pub(crate) fn checkpoint(connection: &Connection) -> Result<(), StoreError> {
     }
 }
 
+/// Whether `budget` holds what is in use and leaves the whole reserve free.
+pub(crate) fn has_room_for_reserve(
+    connection: &Connection,
+    budget: u64,
+) -> Result<bool, StoreError> {
+    Ok(live_bytes(connection)?.saturating_add(DATA_RESERVE_BYTES) <= budget)
+}
+
 /// Makes the database refuse to outgrow `budget`, after releasing free space if that is needed.
+/// Accepted work may have used part of the reserve, so what is in use may reach into it.
 pub(crate) fn apply(connection: &Connection, budget: u64) -> Result<(), StoreError> {
-    if live_bytes(connection)?.saturating_add(DATA_RESERVE_BYTES) > budget {
+    if budget < DATA_RESERVE_BYTES {
         return Err(StoreError::BudgetTooSmall);
     }
     let maximum = maximum_pages(budget);

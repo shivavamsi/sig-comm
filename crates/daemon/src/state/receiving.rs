@@ -353,17 +353,17 @@ impl DaemonState {
             Correspondent::OurDevice(identity)
         } else {
             let Some(contact) = store.contact(link, sender)? else {
-                return self.note_stranger(link, sender);
+                return self.note_stranger(link, sender, delivery.server_id);
             };
             let is_suspended = store.is_suspended(ours, sender)?;
             match standing(&contact, is_suspended, from.sender.identity) {
                 Standing::Trusted => Correspondent::Contact(contact),
-                Standing::Suspended => return self.discard(DiscardReason::Withdrawn, arrived),
+                Standing::Suspended => return self.withdraw(link, delivery.server_id, arrived),
                 Standing::Changed(seen) => {
                     let is_saved = self.deny(ours, sender, seen);
                     // Until the suspension is saved, the message waits.
                     return if is_saved {
-                        self.discard(DiscardReason::Withdrawn, arrived)
+                        self.withdraw(link, delivery.server_id, arrived)
                     } else {
                         Ok(false)
                     };
@@ -434,7 +434,6 @@ impl DaemonState {
         })??;
         match repaired {
             Repair::Ask(request) => {
-                record(LogEvent::ResendRequested);
                 self.queue_resend_request(link, heard.from.sender.account, request);
             }
             Repair::UsedUp => record(LogEvent::RepairUsedUp),
@@ -452,16 +451,44 @@ impl DaemonState {
         Ok(true)
     }
 
-    fn note_stranger(&mut self, link: LinkNumber, account: AccountId) -> Result<bool, StoreError> {
-        if !self.stranger_checks.take(self.clock.awake()) {
-            return Ok(true);
-        }
+    /// Discards what a sender trusted no longer wrote, and remembers the delivery so that
+    /// verifying them later does not bring it back.
+    fn withdraw(
+        &mut self,
+        link: LinkNumber,
+        id: ServerId,
+        at: SystemTime,
+    ) -> Result<bool, StoreError> {
+        self.discard(DiscardReason::Withdrawn, at)?;
+        let Operation::Running { store, .. } = &mut self.operation else {
+            return Ok(false);
+        };
+        store.remember_discarded(link, id, at)?;
+        Ok(true)
+    }
+
+    /// Lists the sender, unless too many strangers were listed lately, and remembers the
+    /// delivery either way so that approving them later does not bring it back.
+    fn note_stranger(
+        &mut self,
+        link: LinkNumber,
+        account: AccountId,
+        id: ServerId,
+    ) -> Result<bool, StoreError> {
+        let is_looked_at = self.stranger_checks.take(self.clock.awake());
         let now = self.clock.now();
         let Operation::Running { store, .. } = &mut self.operation else {
             return Ok(false);
         };
-        match store.note_pending(link, account, now) {
-            // A stranger who cannot be listed is forgotten, so that they hold nothing up.
+        // Listed first, so that a stop in between lists them again rather than not at all.
+        if is_looked_at {
+            match store.note_pending(link, account, now) {
+                Ok(()) | Err(StoreError::Full) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        match store.remember_discarded(link, id, now) {
+            // A stranger for whom there is no room is forgotten, so that they hold nothing up.
             Ok(()) | Err(StoreError::Full) => Ok(true),
             Err(error) => Err(error),
         }

@@ -222,6 +222,26 @@ fn warns_about_disk_encryption_without_stopping() {
 }
 
 #[test]
+fn starts_ready_although_disk_encryption_cannot_be_determined() {
+    let base = Base::new();
+    base.write_settings("");
+    base.link();
+    let host = Arc::new(FakeHost::default());
+    set(&host.disk_encryption, DiskEncryption::Unknown);
+    let daemon = RunningDaemon::start(&base, host);
+    let warned = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        daemon
+            .status()
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("cannot be determined"))
+    });
+    assert!(warned, "{:?}", daemon.status());
+    assert!(daemon.status().ready);
+}
+
+#[test]
 fn refuses_to_start_a_second_daemon_and_keeps_the_first_working() {
     let (base, host, daemon) = daemon_with("");
     let second = tokio::runtime::Builder::new_current_thread()

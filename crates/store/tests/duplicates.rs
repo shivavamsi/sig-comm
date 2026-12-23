@@ -215,3 +215,24 @@ fn keeps_nothing_when_remembering_fails_part_way() {
     assert_eq!(outcome, Ok(Err(StoreError::TooLarge)));
     assert!(!is_known(&mut store, link, 1, at(1)));
 }
+
+#[test]
+fn keeps_discarded_deliveries_apart_and_no_more_than_their_limit() {
+    let (_folder, mut store, link) = linked("discarded");
+    remember(&mut store, link, &[(5_000, at(0))]);
+
+    for number in 0..=1_000 {
+        let arrived = at(u64::from(number) + 1);
+        store
+            .remember_discarded(link, delivery(number), arrived)
+            .expect("remembered");
+    }
+
+    assert_eq!(count(&store, Collection::DiscardedDeliveries), 1_000);
+    assert_eq!(count(&store, Collection::DiscardedOrder), 1_000);
+    assert_eq!(count(&store, Collection::DuplicateRecords), 1);
+    let now = at(2_000);
+    assert_eq!(store.has_delivery(link, delivery(0), now), Ok(false));
+    assert_eq!(store.has_delivery(link, delivery(1_000), now), Ok(true));
+    assert_eq!(store.has_delivery(link, delivery(5_000), now), Ok(true));
+}
