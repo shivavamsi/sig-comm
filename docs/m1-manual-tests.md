@@ -1,47 +1,27 @@
-# M1: the tests only you can run
+# M1: the tests to run on your Mac
 
-These need Linux, root, a second account, a phone or an official Signal app. Nothing here has been
-run yet. Note times and anything that differs, so it can go into [evidence/m1.md](evidence/m1.md).
+Only you can run these: they need `sudo` and two phones. None has been run yet.
+Note times and anything that differs, so it can go into [evidence/m1.md](evidence/m1.md).
 
-| Section | Needs | Closes tasks |
+| Steps | Needs | Closes tasks |
 | --- | --- | --- |
-| Linux | A pull request | The `check.sh` task of 005 to 012 |
-| Steps 1 to 6 | `sudo`, one more ordinary account | 005 T013 and T021, 006 T008 and T021 |
-| Steps 7 to 18 | The test phone, a contact's phone | 008 T022, 009 T025, 011 T002, 012 T021 |
-
-## Linux
-
-Commit, push the branch and open a pull request. The `checks` workflow runs
-`scripts/check.sh --all` on `macos-26` and `ubuntu-26.04`, and `check-suites` runs the script suites
-there too. M1 has never been built on Linux, so expect to find something. The jobs stop after 30 and
-60 minutes. Neither has run on GitHub in this form, and a first build has no cache.
-
-## FileVault
-
-The check against this Mac's own FileVault status is left out of the test runs, since a Mac may not
-report it. Where it does, this should pass:
-
-```sh
-cargo test --locked -p sig-comm-platform --test disk_encryption -- --ignored
-```
+| 1 to 6 | `sudo` | 005 T013 and T021, 006 T008 and T021 |
+| 7 to 18 | The test phone, a contact's phone | 008 T022, 009 T025, 011 T002, 012 T021 |
 
 ## Set up
 
 Use two Terminal windows: **A** runs the daemon, **B** runs the commands. Have ready your `sudo`
-password, a second account of the Standard kind (System Settings, Users & Groups), the test phone,
-and another phone with Signal (the contact). `other` below is the second account's name, the one its
-home folder has.
+password, the test phone and another phone with Signal (the contact).
 
 **1. Window A.** The programs are copied because building a test replaces those in `target/release`
 with ones that hold the simulated Signal.
 
 ```sh
-cd /Users/vamsi/Dev/workspace/sig-comm
+cd ~/Dev/workspace/sig-comm
 cargo build --release --locked -p sig-comm-daemon -p sig-comm-cli
 mkdir -p target/m1
 cp target/release/sig-commd target/release/sig-comm target/m1/
 base=/private/var/sig-comm-try
-other=NAME_OF_THE_SECOND_ACCOUNT
 sudo mkdir -m 755 "$base"
 sudo mkdir -m 700 "$base/run" "$base/data" "$base/logs"
 sudo chown "$(id -u)" "$base/run" "$base/data" "$base/logs"
@@ -57,31 +37,31 @@ Ctrl-C in A.
 **2. Window B.**
 
 ```sh
-cd /Users/vamsi/Dev/workspace/sig-comm
+cd ~/Dev/workspace/sig-comm
 base=/private/var/sig-comm-try
-other=NAME_OF_THE_SECOND_ACCOUNT
 admin() { sudo target/m1/sig-comm --base-folder "$base" "$@"; }
 ```
 
-## Root and a second account (window B)
+## Root and another account (window B)
 
-**3. Refusals.**
+**3. Refusals.** The other account is `nobody`, which macOS already has. It has no login and is not on
+the login screen, so there is nothing to create.
 
 ```sh
 admin status
 target/m1/sig-comm --base-folder "$base" reload
 cp target/m1/sig-comm /tmp/sig-comm-try
-sudo -u "$other" /tmp/sig-comm-try --base-folder "$base" reload
-sudo -u "$other" ls "$base/data" "$base/logs"
+sudo -u nobody /tmp/sig-comm-try --base-folder "$base" reload
+sudo -u nobody ls "$base/data" "$base/logs"
 target/m1/sig-commd --base-folder "$base"
-sudo -v && SIG_COMM_OTHER_ACCOUNT="$other" cargo test -p sig-comm-platform --test private_files -- --ignored
+sudo -v && SIG_COMM_OTHER_ACCOUNT=nobody cargo test -p sig-comm-platform --test private_files -- --ignored
 ```
 
 Expected, in order (`cp` prints nothing):
 
 - blocked, not linked
 - told to use `sudo`
-- an error for the other account
+- an error for `nobody`
 - "Permission denied" twice
 - "another daemon is using the folder"
 - the tests pass
@@ -141,59 +121,147 @@ admin pending
 admin trust contact ACCOUNT_ID --as alex
 ```
 
-Note the time from `pending` to approved (limit 1 minute). Then **write once more** from the
-contact's phone: sig-comm sends nothing to a chat until a message has shown that its timer is off.
+Note the time from `pending` to approved (limit 1 minute). Then, **with the daemon still running**,
+write once more from the contact's phone and wait 10 seconds: sig-comm sends nothing to a chat until a
+message has shown that its timer is off.
 
-**11. Exchange a message.** Stop the daemon, then:
+**11. Send one message and receive one.** The daemon must be stopped: press Ctrl-C in A. In B,
+define this shortcut, then run it:
 
 ```sh
-SIG_COMM_BASE_FOLDER="$base" SIG_COMM_CONTACT=alex cargo test --release --locked -p sig-comm-daemon --test live_exchange -- --ignored --nocapture
+exchange() { SIG_COMM_BASE_FOLDER="$base" SIG_COMM_CONTACT=alex cargo test --release --locked -p sig-comm-daemon --test live_exchange -- --ignored --nocapture; }
+exchange
 ```
 
-When it says to answer, reply from the contact within 2 minutes. Expected: the contact got
-`sig-comm live test …` once, the test phone shows it in that chat, and your reply is under
-`Received now`.
+`exchange` is a test program that stands in for the daemon. It connects, sends alex one text, listens
+for 2 minutes and prints what it saw. The first run compiles before it prints anything.
 
-**12. Unsupported kinds.** Run the step 11 command again. From the contact send a photo, a sticker,
-a reaction, a voice note, a view-once photo, a text of more than 2,000 characters, a message in a
-group that holds both accounts, an edit of an earlier text and a "delete for everyone", then the
-text `done`. Expected: `Received now` holds only ordinary texts, `Discarded so far` has grown, and
-nothing is sent back besides the test message. Run it again if the time runs out.
+When it prints `Answer from the contact's phone now`, reply from the contact's phone. After 2 minutes
+you get lines like these:
 
-**13. A delivery that is not confirmed.** Start, then press Ctrl-Z in A. Write `while frozen` from
-the contact, wait a minute, and run `kill -9 %1` in A. Run the step 11 command and note how many
-times `while frozen` appears (expected: once).
-
-**14. Wake from sleep.** Start. Run `date +%s`, close the lid for 10 minutes and write twice from
-the contact meanwhile. Open the lid and run:
-
-```sh
-date +%s
-grep connected "$base/logs/sig-comm.log" | tail -3
+```text
+Result of the send: Some(SendResult { outcome: Sent, reason: None, confirmed_parts: 1, total_parts: 1 })
+Received now: ["hi"]
+Waiting for an app: ["hello again", "hi"]
+Discarded so far: []
 ```
 
-The first `connected` after you opened the lid gives the time to reconnect. Stop, run the step 11
-command and reply once: both texts should be under `Waiting for an app`.
+| Line | Meaning |
+| --- | --- |
+| `Result of the send` | What became of the text sig-comm sent |
+| `Received now` | Texts from alex that arrived during this run |
+| `Waiting for an app` | Every text from alex that is stored |
+| `Discarded so far` | How many messages have been thrown away in all, by reason |
 
-**15. Network loss.** Start. Turn Wi-Fi off for a minute; `admin status` should still answer within
-a second. Turn it on; the `grep` line of step 14 should show a new `connected`.
+It passes when all of these hold:
 
-**16. Memory and processor time.** Leave the daemon alone for 10 minutes, then:
+- The contact's phone got `sig-comm live test …` once.
+- The test phone shows that message in the chat with the contact.
+- The result says `outcome: Sent`, `Received now` holds your reply, and the run ends with
+  `test result: ok`.
+
+If it says `stop the daemon first`, press Ctrl-C in A. If it says `TimerUnknown` and `Received now`
+holds a message from the contact, run `exchange` again. If `Received now` is empty, write from the
+contact's phone and then run `exchange` again.
+
+**12. Messages that are not plain text.** The daemon stays stopped. Send all of these first, so that
+there is no rush. From the contact's phone:
+
+1. A photo.
+2. A sticker.
+3. A reaction to any message.
+4. A voice note.
+5. A view-once photo.
+6. A text longer than 2,000 characters.
+7. A message in a group that has both accounts.
+8. An edit of your reply from step 11.
+9. "Delete for everyone" on the text you sent in step 10.
+10. The text `done`.
+
+Then run `exchange` in B. No reply is needed. It passes when:
+
+- `Received now` holds only `done`.
+- `Discarded so far` lists `Unsupported` and `LongText`.
+- The contact's phone got nothing from the test account except the new `sig-comm live test …`.
+
+**13. A message that is never confirmed.** This checks that a message the daemon could not confirm is
+kept once, not twice.
+
+1. In A, start the daemon: `target/m1/sig-commd --base-folder "$base"`
+2. In B, run `admin status` until it says `ready`.
+3. In A, press Ctrl-Z. The daemon is now frozen.
+4. From the contact, send `while frozen`. Wait 1 minute.
+5. In A, run `kill -9 %1`, which kills the frozen daemon.
+6. In B, run `exchange`. No reply is needed.
+
+It passes when `while frozen` appears exactly once in `Waiting for an app`.
+
+**14. Wake from sleep.** Unplug any external display, or the Mac may stay awake with the lid closed.
+
+1. In A, start the daemon: `target/m1/sig-commd --base-folder "$base"`
+2. Close the lid.
+3. From the contact, send `asleep 1` and `asleep 2`. Leave the Mac closed for 10 minutes.
+4. Open the lid and at once run `date +%s` in B. Note the number.
+5. Wait 1 minute, then run `grep ' connected' "$base/logs/sig-comm.log" | tail -3`
+6. In A, press Ctrl-C.
+7. In B, run `exchange` and reply once when it asks.
+
+It passes when:
+
+- The first number on the newest `connected` line is at most 30 higher than your note. It may be a
+  little lower, if the daemon was quicker than your typing.
+- `Waiting for an app` holds `asleep 1` and `asleep 2`, each once.
+
+**15. Network loss.**
+
+1. In A, start the daemon: `target/m1/sig-commd --base-folder "$base"`
+2. Turn Wi-Fi off, and unplug any network cable. Wait 1 minute.
+3. In B, run `admin status`. It should answer within a second.
+4. Turn Wi-Fi on and at once run `date +%s`. Note the number.
+5. Wait 1 minute, then run `grep ' connected' "$base/logs/sig-comm.log" | tail -1`
+
+It passes when that line's first number is at most 30 higher than your note.
+
+**16. Memory and processor time.** Leave the daemon running and send nothing. In B, run this. It keeps
+the Mac awake for 10 minutes and then measures:
 
 ```sh
-ps -o rss=,time=,etime= -p "$(pgrep -x sig-commd)"
+caffeinate -i -t 600; ps -o rss=,time=,etime= -p "$(pgrep -x sig-commd)"
 ```
 
-The first number is memory in KB: the limit is 30720, the target 15360. Processor time should be
-under 3 seconds for each 10 minutes running.
+It prints three values, for example `14208 0:01.12 12:30`:
 
-**17. Removal and linking again.** Remove the linked device on the test phone; `admin status` should
-say the phone removed it. Run `admin link` again with the same account: it should show what will be
-discarded before asking. Answer `yes` to both questions. `admin list` should be empty.
+| Value | Meaning | Limit |
+| --- | --- | --- |
+| First | Memory in KB | At most 30720. The target is 15360 |
+| Second | Processor time used since the start | At most 3 seconds for each 10 minutes of the third value |
+| Third | How long the daemon has been running | None |
 
-**18. Clean up.** Remove the linked device on the test phone, stop the daemon, then:
+**17. Remove the device and link again.** The daemon stays running.
+
+1. On the test phone, open Signal, Settings, Linked devices and remove the device you added in step 8.
+2. In B, run `admin status`. It should say `The phone removed this device from the Signal account.`
+   If it still says `ready`, wait a minute and try again.
+3. Run `admin link`. It lists what linking again will discard and asks you to type `yes`.
+4. Scan the code with the test phone, then type `yes` to the second question.
+5. Run `admin list`. It should say `No contacts are trusted.`
+
+**18. Clean up.**
+
+1. On the test phone, remove the linked device again.
+2. In A, press Ctrl-C.
+3. In B, run:
+
+   ```sh
+   sudo rm -r "$base"
+   rm /tmp/sig-comm-try
+   ```
+
+## FileVault (optional, any time)
+
+The test runs leave out the check against this Mac's own FileVault status, since a Mac may not report
+it. Where it does, this passes:
 
 ```sh
-sudo rm -r "$base"
-rm /tmp/sig-comm-try
+cargo test --locked -p sig-comm-platform --test disk_encryption -- --ignored
 ```

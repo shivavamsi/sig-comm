@@ -168,10 +168,10 @@ fn opens_a_private_file_for_appending_and_nothing_else() {
     );
 }
 
-/// Needs a second ordinary account and a `sudo` ticket for it:
-/// `SIG_COMM_OTHER_ACCOUNT=name cargo test -p sig-comm-platform --test private_files -- --ignored`
+/// Needs a `sudo` ticket. The built-in `nobody` account serves as the other one:
+/// `SIG_COMM_OTHER_ACCOUNT=nobody cargo test -p sig-comm-platform --test private_files -- --ignored`
 #[test]
-#[ignore = "needs a second account on this computer"]
+#[ignore = "needs sudo to run as another account"]
 fn another_account_cannot_read_private_files() {
     let account = std::env::var("SIG_COMM_OTHER_ACCOUNT").expect("the other account's name");
     // Under /tmp the other account can reach the folder, so only the folder's mode stops it.
@@ -186,13 +186,13 @@ fn another_account_cannot_read_private_files() {
             .arg(path)
             .output()
             .expect("sudo runs")
-            .status
-            .success()
     };
 
+    let control = read(&base.file("public"));
     assert!(
-        read(&base.file("public")),
-        "the control read failed, so nothing is proven"
+        control.status.success(),
+        "the control read failed, so nothing is proven: {}",
+        String::from_utf8_lossy(&control.stderr)
     );
-    assert!(!read(&folder.join("secret")));
+    assert!(!read(&folder.join("secret")).status.success());
 }
