@@ -1,0 +1,9 @@
+# Sonar rule S3776 uses the same limit.
+cognitive-complexity-threshold = 15
+
+# A panic in a test is a failing test, so these habits are fine there.
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true

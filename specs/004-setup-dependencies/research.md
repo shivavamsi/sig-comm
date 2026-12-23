@@ -21,11 +21,11 @@
 
 ## R3. Patched libraries
 
-- **Decision**: Repeat Signal's `boring` and `boring-sys` replacements in our root `Cargo.toml`, pinned by
-  commit
-- **Rationale**: Cargo applies replacements only from the root project. Without them two versions of
-  BoringSSL could be linked
-- **Alternatives considered**: Leaving them out
+- **Decision**: Repeat Signal's `boring` and `boring-sys` replacements in our root `Cargo.toml`, by the tag
+  that libsignal names. `Cargo.lock` holds the commit, and a test compares it with the record
+- **Rationale**: Cargo applies replacements only from the root project. Today no crate asks for the
+  crates.io packages, so they change nothing until one does
+- **Alternatives considered**: Writing the commit instead of the tag, which Cargo silently ignores
 
 ## R4. Git source rule
 

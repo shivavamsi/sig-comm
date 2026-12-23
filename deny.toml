@@ -1,0 +1,71 @@
+# Run by scripts/check.sh. The bans enforce the boundaries in
+# specs/002-design-architecture/contracts/component-boundaries.md and refuse third-party Signal code.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Direct dependencies must be maintained. An indirect one that is not stays a warning in cargo-audit.
+unmaintained = "workspace"
+ignore = []
+
+# The licenses libsignal accepts for its own releases, plus AGPL-3.0-only. Review any other one by one.
+[licenses]
+version = 2
+allow = [
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+]
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Third-party Signal clients and libraries.
+    { crate = "libsignal-protocol-sys" },
+    { crate = "libsignal-service" },
+    { crate = "libsignal-service-actix" },
+    { crate = "libsignal-service-hyper" },
+    { crate = "presage" },
+    { crate = "presage-store-sled" },
+    { crate = "presage-store-sqlite" },
+    # Nothing may depend on a program. cargo-deny bans a workspace root with an empty list, so each
+    # names only itself.
+    { crate = "sig-comm-daemon", wrappers = ["sig-comm-daemon"] },
+    { crate = "sig-comm-cli", wrappers = ["sig-comm-cli"] },
+    { crate = "sig-comm-signal", wrappers = ["sig-comm-daemon", "sig-comm-signal"] },
+    # Of our crates, only sig-comm-signal may use libsignal. The other names are libsignal's own links.
+    { crate = "libsignal-protocol", wrappers = [
+        "sig-comm-signal",
+        "libsignal-account-keys",
+        "libsignal-net",
+        "libsignal-net-chat",
+    ] },
+    { crate = "libsignal-net", wrappers = ["sig-comm-signal", "libsignal-net-chat"] },
+    { crate = "libsignal-net-chat", wrappers = ["sig-comm-signal"] },
+    { crate = "rusqlite", wrappers = ["sig-comm-store"] },
+    { crate = "nix", wrappers = ["sig-comm-platform"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# libsignal names its own forks by tag. Our pins use commits, which crates/signal/tests checks.
+required-git-spec = "tag"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[sources.allow-org]
+github = ["signalapp"]

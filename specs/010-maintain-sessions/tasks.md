@@ -81,7 +81,7 @@
 
 - [ ] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Ensure hostile input cannot trigger unbounded repair, lose uploaded keys or mutate shared records concurrently.
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/010-maintain-sessions/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/010-maintain-sessions/spec.md`. List failures and skipped checks with reasons.
-- [ ] T022 Benchmark 10,000 mixed operations under `specs/010-maintain-sessions/quickstart.md` and record the key schedule, session retention and protocol time excluding disk against the 10 ms target in `docs/evidence/m1.md`.
+- [ ] T022 Benchmark 10,000 mixed operations under `specs/010-maintain-sessions/quickstart.md` and record the key schedule, session retention and protocol time excluding disk against the 10 ms target in `docs/evidence/m1.md`. Measure session, sender key and prekey record sizes with the pinned libsignal, update R7 in `specs/005-setup-storage/research.md` and report to the project owner, before 024 starts, how much of the 50 MB remains at the contact and group limits.
 
 ## Dependencies & Execution Order
 

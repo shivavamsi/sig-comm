@@ -1,0 +1,44 @@
+# Runs scripts/check.sh on both platforms for each proposed change and once a week, so that new
+# advisories are found without a change. It needs no Signal account and only read access.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install the dependency tools
+        run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
+      # The build compiles BoringSSL with CMake and clang, and reads Signal's definitions with protoc.
+      - name: Install build tools on macOS
+        if: runner.os == 'macOS'
+        run: brew install cmake protobuf
+      - name: Install build tools on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes cmake libclang-dev protobuf-compiler libprotobuf-dev
+      - name: Run every check
+        run: bash scripts/check.sh
+      # The check only runs the quick refusals, because these suites call it. They reuse its build.
+      - name: Run every test suite
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: for suite in scripts/tests/*-test.sh; do bash "$suite"; done

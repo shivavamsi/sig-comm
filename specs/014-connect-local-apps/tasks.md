@@ -71,7 +71,7 @@
 
 ### Tests for User Story 3
 
-- [ ] T014 [P] [US3] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Check half of count and byte capacity reserved as equal shares, shared remainder, 16 pending requests and 30-second line and output deadlines.
+- [ ] T014 [P] [US3] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Check half of count and byte capacity reserved as equal shares, shared remainder, 16 pending requests, one pending output frame and 30-second line and output deadlines. Test status at capacity, one over, after lowering the limit and at the one-second deadline.
 - [ ] T015 [P] [US3] Add integration tests in `crates/daemon/tests/app_connections.rs`. Stall one app with prepared frames until capacity runs out. Check disconnection without event loss, healthy peers progressing, withheld Signal acknowledgements, shared warnings and recovery.
 
 ### Implementation for User Story 3

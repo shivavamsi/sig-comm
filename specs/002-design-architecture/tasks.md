@@ -8,12 +8,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Check `specs/002-design-architecture/spec.md` and `specs/002-design-architecture/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Reconcile the 59 IDs in `docs/requirements.md` with `specs/README.md` and the seven component owners in `specs/002-design-architecture/contracts/component-boundaries.md`. Identify any gap before assigning owners.
+- [X] T001 Check `specs/002-design-architecture/spec.md` and `specs/002-design-architecture/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Reconcile the 59 IDs in `docs/requirements.md` with `specs/README.md` and the seven component owners in `specs/002-design-architecture/contracts/component-boundaries.md`. Identify any gap before assigning owners.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Create temporary-copy fixtures in `scripts/tests/check-traceability-test.sh` for missing, duplicate and unknown owners. Run them against the unfinished traceability checker before writing the ownership tables.
+- [X] T003 Create temporary-copy fixtures in `scripts/tests/check-traceability-test.sh` for missing, duplicate and unknown owners. Run them against the unfinished traceability checker before writing the ownership tables.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -29,13 +29,13 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [US1] Add contract tests for `specs/002-design-architecture/contracts/component-boundaries.md` in `scripts/tests/check-traceability-test.sh`. Check owner uniqueness for all 59 IDs and reject an outward core dependency, a store-to-signal edge and platform leakage.
+- [X] T004 [US1] Add contract tests for `specs/002-design-architecture/contracts/component-boundaries.md` in `scripts/tests/check-traceability-test.sh`. Check owner uniqueness for all 59 IDs and reject an outward core dependency, a store-to-signal edge and platform leakage.
 
 ### Implementation for User Story 1
 
-- [ ] T005 [US1] Document the seven crates, permitted edges, four replaceable traits and three threads in `docs/architecture.md` using `specs/002-design-architecture/contracts/component-boundaries.md`. Include each owner, limit, data lifetime and recovery point from `specs/002-design-architecture/data-model.md`.
-- [ ] T006 [US1] Implement the ownership and dependency checks in `scripts/check-traceability.sh` and verify the deliberate omissions fail without modifying source documents.
-- [ ] T007 [US1] Run the focused check and the independent test for US1 in `specs/002-design-architecture/spec.md`. Verify scenarios 1–2 in isolation. Review both message flows for cancellation, overload and crash points, and confirm that every limit states its retention and full-queue outcome.
+- [X] T005 [US1] Document the seven crates, permitted edges, four replaceable traits and three threads in `docs/architecture.md` using `specs/002-design-architecture/contracts/component-boundaries.md`. Include each owner, limit, data lifetime and recovery point from `specs/002-design-architecture/data-model.md`.
+- [X] T006 [US1] Implement the ownership and dependency checks in `scripts/check-traceability.sh` and verify the deliberate omissions fail without modifying source documents.
+- [X] T007 [US1] Run the focused check and the independent test for US1 in `specs/002-design-architecture/spec.md`. Verify scenarios 1–2 in isolation. Review both message flows for cancellation, overload and crash points, and confirm that every limit states its retention and full-queue outcome.
 
 ## Phase 4: User Story 2 - See every threat and its proof (Priority: P1)
 
@@ -47,13 +47,13 @@
 
 ### Tests for User Story 2
 
-- [ ] T008 [US2] Add contract tests for `specs/002-design-architecture/contracts/component-boundaries.md` in `scripts/tests/check-traceability-test.sh`. Reject threats missing an ID, owner, verification or recorded acceptance and test duplicated owners.
+- [X] T008 [US2] Add contract tests for `specs/002-design-architecture/contracts/component-boundaries.md` in `scripts/tests/check-traceability-test.sh`. Reject threats missing an ID, owner, verification or recorded acceptance and test duplicated owners.
 
 ### Implementation for User Story 2
 
-- [ ] T009 [US2] Map assets, actors and entry points to threat IDs, mitigations, test owners and residual exposure in `docs/threat-model.md`. Record who accepts any remaining unmitigated risk and why.
-- [ ] T010 [US2] Extend `scripts/check-traceability.sh` to check threat ownership and links to tests or explicit acceptance.
-- [ ] T011 [US2] Run the focused check and the independent test for US2 in `specs/002-design-architecture/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions. Review the seven baseline risks plus dependency compromise, hostile crash loops and library logging for a concrete refusal or documented exposure.
+- [X] T009 [US2] Map assets, actors and entry points to threat IDs, mitigations, test owners and residual exposure in `docs/threat-model.md`. Record who accepts any remaining unmitigated risk and why.
+- [X] T010 [US2] Extend `scripts/check-traceability.sh` to check threat ownership and links to tests or explicit acceptance.
+- [X] T011 [US2] Run the focused check and the independent test for US2 in `specs/002-design-architecture/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions. Review the seven baseline risks plus dependency compromise, hostile crash loops and library logging for a concrete refusal or documented exposure.
 
 ## Phase 5: User Story 3 - Understand costly decisions (Priority: P2)
 
@@ -65,19 +65,19 @@
 
 ### Tests for User Story 3
 
-- [ ] T012 [US3] Add contract tests for `specs/002-design-architecture/contracts/component-boundaries.md` in `scripts/tests/check-traceability-test.sh`. Reject missing decisions, alternatives, consequences and broken references in the decision index.
+- [X] T012 [US3] Add contract tests for `specs/002-design-architecture/contracts/component-boundaries.md` in `scripts/tests/check-traceability-test.sh`. Reject missing decisions, alternatives, consequences and broken references in the decision index.
 
 ### Implementation for User Story 3
 
-- [ ] T013 [US3] Write `docs/decisions/0001-storage.md`, `docs/decisions/0002-concurrency.md`, `docs/decisions/0003-faults.md` and `docs/decisions/0004-control.md` with choices, alternatives and consequences from research.
-- [ ] T014 [US3] Complete `docs/decisions/0005-status.md`, `docs/decisions/0006-message-formats.md`, `docs/decisions/0007-logging.md` and `docs/decisions/0008-group-sending.md`. Index the eight records and R10–R12 feasibility findings in `docs/architecture.md`.
-- [ ] T015 [US3] Run the focused check and the independent test for US3 in `specs/002-design-architecture/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions. Review the eight decisions against both message flows and the separate control and status paths.
+- [X] T013 [US3] Write `docs/decisions/0001-storage.md`, `docs/decisions/0002-concurrency.md`, `docs/decisions/0003-faults.md` and `docs/decisions/0004-control.md` with choices, alternatives and consequences from research.
+- [X] T014 [US3] Complete `docs/decisions/0005-status.md`, `docs/decisions/0006-message-formats.md`, `docs/decisions/0007-logging.md` and `docs/decisions/0008-group-sending.md`. Index the eight records and R10–R12 feasibility findings in `docs/architecture.md`.
+- [X] T015 [US3] Run the focused check and the independent test for US3 in `specs/002-design-architecture/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions. Review the eight decisions against both message flows and the separate control and status paths.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T016 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Trace all seven baseline risks plus dependency compromise, hostile crash loops and unsafe library logs. Record explicit owner acceptance for residual risks.
+- [X] T016 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Trace all seven baseline risks plus dependency compromise, hostile crash loops and unsafe library logs. Record explicit owner acceptance for residual risks.
 - [ ] T017 Run `scripts/check-traceability.sh` on macOS and Linux. Follow `specs/002-design-architecture/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/002-design-architecture/spec.md`. List failures and skipped checks with reasons.
-- [ ] T018 Have a new reviewer trace ten randomly selected requirements and all seven baseline risks using `docs/architecture.md` and `docs/threat-model.md` within 60 minutes. Confirm that `README.md` still states that sig-comm is an unofficial client. Verify the seven-crate exception and rejected alternative against `specs/002-design-architecture/plan.md`.
+- [X] T018 Have a new reviewer trace ten randomly selected requirements and all seven baseline risks using `docs/architecture.md` and `docs/threat-model.md` within 60 minutes. Confirm that `README.md` still states that sig-comm is an unofficial client. Verify the seven-crate exception and rejected alternative against `specs/002-design-architecture/plan.md`.
 
 ## Dependencies & Execution Order
 

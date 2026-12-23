@@ -7,6 +7,7 @@
 ```toml
 data_budget_mb = 50
 sender_messages_per_minute = 20
+status_max_connections = 4
 
 [apps.agent]
 user_id = 502
@@ -21,6 +22,7 @@ chats = ["sam"]
 | --- | --- | --- |
 | `data_budget_mb` | At least the current use plus 5 | 50 |
 | `sender_messages_per_minute` | 1 to 1,000 | 20 |
+| `status_max_connections` | 1 to 16 simultaneous read-only status requests | 4 |
 | `apps.<name>` | 1 to 32 lowercase letters, digits or hyphens. At most 16 apps | None |
 | `user_id` | An existing ordinary account, used by one app only | Required |
 | `chats` | Trusted short names, each assigned to one app only | Empty |

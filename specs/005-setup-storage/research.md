@@ -44,3 +44,25 @@
 - **Decision**: Lock a separate file before opening the database
 - **Rationale**: The lock disappears when the process ends, so no cleanup is needed after a crash
 - **Alternatives considered**: A file with a process number can be stale or reused
+
+## R7. Estimate at the limits
+
+The count limits cannot all be full within 50 MB. Without any session they already need about
+62 MB. The store checks bytes before admitting work, so the budget runs out before every count
+is reached. These figures come from a sample SQLite layout measured on 2026-12-22, not the final schema.
+
+| Stored at its limit | Size | Basis |
+| --- | --- | --- |
+| 500 incoming texts of 65,536 bytes | 33 MB | Sample layout |
+| 50,000 client keys with 128-byte IDs (6.5 MB with 36-byte IDs) | 17 MB | Sample layout |
+| 500 outgoing parts and their own-device copies | 4 MB | Sample layout |
+| 50,000 duplicate records | 3 MB | Sample layout |
+| 100 member states for each of 500 parts | 2 MB | Sample layout |
+| 10,000 acknowledged IDs, 1,000 results, 2,500 contacts and members | 1 MB | Sample layout |
+| 220 one-time and 120 signed post-quantum keys | 1.6 MB | Calculated from key sizes |
+| Sessions, sender keys and other protocol state | Unknown | Not measured |
+
+Sessions are the open risk, because refusing a session change breaks that chat. With one
+device and one record for each of 2,500 contacts and members, every 1 KB of record size adds
+2.5 MB. 010 measures the real sizes. If they do not fit, the project owner decides whether to
+raise the budget or lower a limit (NF-8).

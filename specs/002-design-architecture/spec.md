@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Design documented. Linux validation pending.
 
 **Input**: Agree how sig-comm is divided, who may trust whom, and which threats each part must stop, before
 code exists.
@@ -116,3 +116,24 @@ consequences.
 
 - The baseline's confirmed decisions are fixed inputs and are not reopened here (CONFIRMED, section 9).
 - If an official Signal component contradicts a requirement, work pauses for the project owner's decision.
+
+## Verification on 2026-12-22
+
+On macOS 27.3 (Apple Silicon), `scripts/check-traceability.sh` and
+`bash scripts/tests/check-traceability-test.sh` passed. The 30 faulty changes to temporary
+copies were rejected as expected, including a missing PF-1 owner and a forbidden dependency.
+A ticked proof task was accepted. All eight indexed decisions include context, a decision,
+alternatives and consequences.
+
+| Criterion | Result |
+| --- | --- |
+| SC-001 | 59 of 59 baseline IDs have exactly one crate owner. All seven dependency rows match the contract and contain no forbidden dependency. |
+| SC-002 | 17 of 17 threats name a mitigation, an owning spec, a planned test and residual exposure. Runtime proofs belong to those specs. |
+| SC-003 | A fresh independent AI reviewer completed the owner-approved review in 18 seconds. This measures AI review time only. It ran before the later review fixes and was not repeated. |
+
+The reviewer traced OUT-2, NF-6, TR-8, IN-2 and OUT-5 to `core`, SP-1, RS-6, AC-1
+and NF-7 to `daemon`, and SP-2 to `store`. All seven baseline risks traced to T01–T07.
+The reviewer confirmed the unofficial-client notice and the seven-crate exception.
+
+T017 remains open. No Linux runner or accessible Docker socket was available.
+The Rust gates stopped before execution because 003 creates the Cargo workspace.

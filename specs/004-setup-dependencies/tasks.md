@@ -8,13 +8,13 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Check `specs/004-setup-dependencies/spec.md` and `specs/004-setup-dependencies/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Check `specs/004-setup-dependencies/spec.md` and `specs/004-setup-dependencies/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Apply R1–R4 in `specs/004-setup-dependencies/research.md` to select the eligible Signal Desktop release and paired libsignal revision. Check API availability, source commits and compatibility on both targets before building.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Register the signal test target in `Cargo.toml` and `crates/signal/Cargo.toml` with a safe crate root in `crates/signal/src/lib.rs`. Cover one millisecond below and exactly seven days in `crates/signal/tests/release_age.rs` plus reviewed, missing and expired security exceptions.
-- [ ] T004 After the age fixtures fail, configure `.cargo/config.toml` and enforce equivalent age checks on exact pins in `scripts/check.sh`. Rerun the release-age tests.
+- [X] T003 Register the signal test target in `Cargo.toml` and `crates/signal/Cargo.toml` with a safe crate root in `crates/signal/src/lib.rs`. Cover one millisecond below and exactly seven days in `crates/signal/tests/release_age.rs` plus reviewed, missing and expired security exceptions.
+- [X] T004 After the age fixtures fail, configure `.cargo/config.toml` and enforce equivalent age checks on exact pins in `scripts/check.sh`. Rerun the release-age tests.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -30,13 +30,13 @@
 
 ### Tests for User Story 1
 
-- [ ] T005 [P] [US1] Add behavior tests in `crates/signal/tests/official_components.rs`. Use libsignal in-memory stores to encrypt and decrypt text offline. Round-trip multiline Unicode through the pinned schema unchanged.
-- [ ] T006 [P] [US1] Add scenario tests in `scripts/tests/dependencies-test.sh`. Compare the recorded version, commit and publication time against the selected pair. Refuse mismatched fixtures and unofficial components.
+- [X] T005 [P] [US1] Add behavior tests in `crates/signal/tests/official_components.rs`. Use libsignal in-memory stores to encrypt and decrypt text offline. Round-trip multiline Unicode through the pinned schema unchanged.
+- [X] T006 [P] [US1] Add scenario tests in `scripts/tests/dependencies-test.sh`. Compare the recorded version, commit and publication time against the selected pair. Refuse mismatched fixtures and unofficial components.
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] Extend `Cargo.toml` and `crates/signal/Cargo.toml` with exact libsignal commits, paired boring patches, prost and test-only tools. Generate `Cargo.lock` and record provenance in `docs/dependencies.md` before use.
-- [ ] T008 [US1] Copy unchanged `crates/signal/protos/SignalService.proto` and `crates/signal/protos/DeviceMessages.proto` from that release. Generate bindings in `crates/signal/build.rs` and isolate them behind `crates/signal/src/lib.rs`.
+- [X] T007 [US1] Extend `Cargo.toml` and `crates/signal/Cargo.toml` with exact libsignal commits, paired boring patches, prost and test-only tools. Generate `Cargo.lock` and record provenance in `docs/dependencies.md` before use.
+- [X] T008 [US1] Copy unchanged `crates/signal/protos/SignalService.proto` and `crates/signal/protos/DeviceMessages.proto` from that release. Generate bindings in `crates/signal/build.rs` and isolate them behind `crates/signal/src/lib.rs`.
 - [ ] T009 [US1] Record authoritative release metadata in `crates/signal/src/release.rs`. Keep overflow checks enabled and verify both targets using the locked dependency set.
 - [ ] T010 [US1] Run both focused checks and the independent test for US1 in `specs/004-setup-dependencies/spec.md`. Verify scenarios 1–2 in isolation.
 
@@ -50,14 +50,14 @@
 
 ### Tests for User Story 2
 
-- [ ] T011 [P] [US2] Add behavior tests in `crates/signal/tests/official_components.rs`. Check release metadata against `docs/dependencies.md` and reject incomplete provenance or expired security exceptions.
-- [ ] T012 [P] [US2] Add scenario tests in `scripts/tests/dependencies-test.sh`. Inject unknown hosts, imprecise pins, wrappers, incompatible licenses, unreviewed advisories, missing records, indirect license changes and boundary violations in temporary manifests. Require each check to fail.
+- [X] T011 [P] [US2] Add behavior tests in `crates/signal/tests/official_components.rs`. Check release metadata against `docs/dependencies.md` and reject incomplete provenance or expired security exceptions.
+- [X] T012 [P] [US2] Add scenario tests in `scripts/tests/dependencies-test.sh`. Inject unknown hosts, imprecise pins, wrappers, incompatible licenses, unreviewed advisories, missing records, indirect license changes and boundary violations in temporary manifests. Require each check to fail.
 
 ### Implementation for User Story 2
 
-- [ ] T013 [US2] Complete `deny.toml` for approved sources, exact project commits, indirect pins under R4, compatible licenses and wrapper boundaries. Wire refusal fixtures into `scripts/check.sh`.
-- [ ] T014 [US2] Include the AGPL-3.0-only text in `LICENSE`. Record purpose, license, maintenance, transitive impact, reviewer, review date and exception expiry in `docs/dependencies.md`.
-- [ ] T015 [US2] Run both focused checks and the independent test for US2 in `specs/004-setup-dependencies/spec.md`. Verify scenarios 1–5 in isolation and rerun earlier stories for regressions.
+- [X] T013 [US2] Complete `deny.toml` for approved sources, exact project commits, indirect pins under R4, compatible licenses and wrapper boundaries. Wire refusal fixtures into `scripts/check.sh`.
+- [X] T014 [US2] Include the AGPL-3.0-only text in `LICENSE`. Record purpose, license, maintenance, transitive impact, reviewer, review date and exception expiry in `docs/dependencies.md`.
+- [X] T015 [US2] Run both focused checks and the independent test for US2 in `specs/004-setup-dependencies/spec.md`. Verify scenarios 1–5 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Keep Signal components current (Priority: P2)
 
@@ -69,17 +69,17 @@
 
 ### Tests for User Story 3
 
-- [ ] T016 [P] [US3] Add behavior tests in `crates/signal/tests/official_components.rs`. Test a newer release fixture against the required network, encryption and text APIs. Flag any missing API or incompatible schema.
-- [ ] T017 [P] [US3] Add scenario tests in `scripts/tests/dependencies-test.sh`. Check that `docs/signal-review.md` records a release pair, age, compatibility evidence, decision and next review date. Require unchanged pins on refusal.
+- [X] T016 [P] [US3] Add behavior tests in `crates/signal/tests/official_components.rs`. Test a newer release fixture against the required network, encryption and text APIs. Flag any missing API or incompatible schema.
+- [X] T017 [P] [US3] Add scenario tests in `scripts/tests/dependencies-test.sh`. Check that `docs/signal-review.md` records a release pair, age, compatibility evidence, decision and next review date. Require unchanged pins on refusal.
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] Write and perform one monthly review in `docs/signal-review.md` with the newer pair, API differences, license findings, adoption decision and next review.
-- [ ] T019 [US3] Run both focused checks and the independent test for US3 in `specs/004-setup-dependencies/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
+- [X] T018 [US3] Write and perform one monthly review in `docs/signal-review.md` with the newer pair, API differences, license findings, adoption decision and next review.
+- [X] T019 [US3] Run both focused checks and the independent test for US3 in `specs/004-setup-dependencies/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check approved sources, dependency boundaries, advisory expiry and the seven-day exception path against the sealed dependency set.
+- [X] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check approved sources, dependency boundaries, advisory expiry and the seven-day exception path against the sealed dependency set.
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/004-setup-dependencies/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/004-setup-dependencies/spec.md`. List failures and skipped checks with reasons.
 - [ ] T022 Confirm both targets build the paired pins within 30 minutes via `scripts/check.sh`. Review `Cargo.lock` and record the Foundation gate including license compatibility, refused samples and any exceptions in `docs/dependencies.md`.
 

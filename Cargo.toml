@@ -1,0 +1,77 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/daemon", "crates/cli", "crates/signal"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+sig-comm-core = { path = "crates/core" }
+# Signal's own code at the commit of its v0.108.8 release. Every version is recorded in docs/dependencies.md.
+libsignal-net = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
+libsignal-net-chat = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
+libsignal-protocol = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
+proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
+prost = "=0.14.4"
+prost-build = "=0.14.4"
+rand = "=0.9.4"
+serde_json = "=1.0.157"
+toml_edit = { version = "=0.25.12", default-features = false, features = ["parse"] }
+
+[workspace.lints.rust]
+# The constitution (VIII) forbids lints that demand documentation comments.
+missing_docs = "allow"
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+
+[workspace.lints.clippy]
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+allow_attributes_without_reason = "warn"
+await_holding_lock = "deny"
+clone_on_ref_ptr = "warn"
+cognitive_complexity = "warn"
+dbg_macro = "warn"
+let_underscore_must_use = "warn"
+map_err_ignore = "warn"
+mem_forget = "deny"
+# Documentation comments are not required (constitution VIII).
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+panic = "warn"
+string_slice = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "deny"
+unimplemented = "warn"
+unused_result_ok = "warn"
+unwrap_used = "warn"
+# Sonar rules whose lints are off by default, see docs/sonar-rules.md.
+branches_sharing_code = "warn"
+else_if_without_else = "warn"
+print_stdout = "warn"
+while_float = "warn"
+
+[profile.release]
+overflow-checks = true
+panic = "unwind"
+
+# Signal's own replacements for BoringSSL's bindings. No crate asks for the crates.io packages today, and
+# these keep a second copy of BoringSSL out if one ever does. Spell the tag as libsignal does, because Cargo
+# ignores the same commit written another way. Cargo.lock holds the commit.
+[patch.crates-io]
+boring = { git = "https://github.com/signalapp/boring", tag = "signal-v5.4.0" }
+boring-sys = { git = "https://github.com/signalapp/boring", tag = "signal-v5.4.0" }

@@ -1,0 +1,16 @@
+# Tools needed to build and check sig-comm. The Rust version itself is in rust-toolchain.toml.
+# Rules: toolchain (that version), =X (exactly X), A-B (major version A to B), any (present).
+# libclang takes its version from the clang it ships with.
+#
+# name        command       rule       guide step
+rustc         rustc         toolchain  3
+cargo         cargo         toolchain  3
+rustfmt       rustfmt       any        3
+clippy        cargo-clippy  any        3
+cargo-deny    cargo-deny    =0.22.3    4
+cargo-audit   cargo-audit   =0.23.0    4
+clang         clang         14-22      2
+libclang      -             14-22      2
+make          make          3-4        2
+cmake         cmake         3-4        5
+protoc        protoc        3-35       5
