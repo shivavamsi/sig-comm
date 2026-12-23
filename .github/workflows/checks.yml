@@ -37,3 +37,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes cmake libclang-dev protobuf-compiler libprotobuf-dev
       - name: Run every check
         run: bash scripts/check.sh
+      # The check only runs the quick refusals, because these suites call it. They reuse its build.
+      - name: Run every test suite
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: for suite in scripts/tests/*-test.sh; do bash "$suite"; done

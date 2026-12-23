@@ -1,7 +1,7 @@
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
-export CARGO_TARGET_DIR="$root/target/fault-copies"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target/fault-copies}"
 cd "$root"
 
 fail() {
@@ -38,9 +38,10 @@ workspace_version() {
     sed -n '/^\[workspace\.package\]/,/^$/s/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml"
 }
 
+# Runs the named checks, or all of them.
 run_check() {
     local status=0
-    output=$(bash scripts/check.sh --offline 2>&1) || status=$?
+    output=$(bash scripts/check.sh --offline "$@" 2>&1) || status=$?
     return "$status"
 }
 

@@ -23,8 +23,9 @@ use proptest::prelude::*;
 use rand::rngs::ThreadRng;
 use sig_comm_signal::content::{decode_text, encode_text};
 use sig_comm_signal::release::{LIBSIGNAL, SIGNAL_DESKTOP};
+use toml_edit::{DocumentMut, Value};
 
-use records::{exists, external_dependencies, quoted, read, releases, table, time};
+use records::{direct_dependencies, exceptions, exists, read, releases, table, time};
 
 const SAMPLE_TEXT: &str = "first line\n\nsecond: é, 漢字, 👩‍👩‍👧\r\n\ttail ";
 
@@ -242,46 +243,18 @@ proptest! {
     }
 }
 
-fn dependency_lines(manifest: &str) -> impl Iterator<Item = &str> {
-    let mut in_dependencies = false;
-    manifest.lines().filter(move |line| {
-        if line.starts_with('[') {
-            in_dependencies = line.ends_with("dependencies]");
-            return false;
-        }
-        in_dependencies && !line.is_empty() && !line.starts_with('#')
-    })
-}
-
 #[test]
 fn every_direct_dependency_is_pinned_exactly() {
-    for (name, requirement) in external_dependencies() {
-        if requirement.contains("git = ") {
-            let commit = quoted(&requirement, "rev").unwrap_or_default();
-            let is_commit = commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit());
-            assert!(is_commit, "{name} is not pinned to a commit: {requirement}");
-        } else {
-            let version = quoted(&requirement, "version").unwrap_or_default();
-            let is_exact = version.starts_with('=') && version.split('.').count() == 3;
-            assert!(
-                is_exact,
-                "{name} is not pinned to one version: {requirement}"
-            );
-        }
-    }
-    let workspace = read("Cargo.toml");
-    let members = workspace
-        .lines()
-        .find_map(|line| line.strip_prefix("members = ["))
-        .expect("the workspace lists its members");
-    for member in members.split('"').skip(1).step_by(2) {
-        let manifest = read(&format!("{member}/Cargo.toml"));
-        for line in dependency_lines(&manifest) {
-            assert!(
-                line.contains("workspace = true"),
-                "{member} must take '{line}' from [workspace.dependencies]"
-            );
-        }
+    let dependencies = direct_dependencies();
+    assert!(!dependencies.is_empty(), "cargo named no dependency");
+    for dependency in dependencies {
+        assert!(
+            dependency.pin().is_some(),
+            "{} is not pinned to one commit or version: '{}' from '{}'",
+            dependency.name,
+            dependency.requirement,
+            dependency.source
+        );
     }
 }
 
@@ -290,23 +263,20 @@ fn every_direct_dependency_has_a_complete_record() {
     let releases = releases();
     let vetting = table("Vetting");
     let mut recorded_names = vec![SIGNAL_DESKTOP.component.to_owned()];
-    for (name, requirement) in external_dependencies() {
-        let is_libsignal = requirement.contains("github.com/signalapp/libsignal\"");
+    for dependency in direct_dependencies() {
+        let is_libsignal = dependency
+            .source
+            .starts_with("git+https://github.com/signalapp/libsignal?");
         let record_name = if is_libsignal {
             LIBSIGNAL.component
         } else {
-            &name
+            &dependency.name
         };
         let release = releases
             .iter()
             .find(|release| release.name == record_name)
-            .unwrap_or_else(|| panic!("{name} has no release record"));
-        if let Some(commit) = quoted(&requirement, "rev") {
-            assert_eq!(release.commit, commit, "{name}");
-        } else {
-            let version = quoted(&requirement, "version").unwrap_or_default();
-            assert_eq!(format!("={}", release.version), version, "{name}");
-        }
+            .unwrap_or_else(|| panic!("{record_name} has no release record"));
+        assert_eq!(dependency.pin(), Some(release.pin()), "{record_name}");
         recorded_names.push(record_name.to_owned());
     }
     for name in recorded_names {
@@ -327,56 +297,66 @@ fn overlooked_findings() -> Vec<(&'static str, String)> {
     ["deny.toml", ".cargo/audit.toml"]
         .into_iter()
         .filter(|file| exists(file))
-        .flat_map(|file| overlooked_in(&without_comments(&read(file))))
+        .flat_map(|file| overlooked_in(&read(file)))
         .collect()
 }
 
 fn overlooked_in(settings: &str) -> Vec<(&'static str, String)> {
-    let ignored = quoted_in_list(settings, "ignore")
-        .filter(|(before, _)| !before.trim_end().ends_with("reason ="))
-        .map(|(_, value)| ("advisory", value.to_owned()));
-    let relicensed = quoted_in_list(settings, "exceptions")
-        .filter(|(before, _)| before.trim_end().ends_with("crate ="))
-        .map(|(_, value)| ("license", value.to_owned()));
-    ignored.chain(relicensed).collect()
+    let settings: DocumentMut = settings.parse().expect("the settings are TOML");
+    let lists = [
+        ("advisory", "advisories", "ignore"),
+        ("license", "licenses", "exceptions"),
+    ];
+    let mut overlooked = Vec::new();
+    for (rule, section, key) in lists {
+        let Some(list) = settings.get(section).and_then(|section| section.get(key)) else {
+            continue;
+        };
+        let list = list.clone().into_value().ok();
+        let entries = list.as_ref().and_then(Value::as_array);
+        for entry in entries.expect("the setting is a list") {
+            overlooked.push((rule, entry_name(entry).to_owned()));
+        }
+    }
+    overlooked
 }
 
-fn without_comments(settings: &str) -> String {
-    settings
-        .lines()
-        .flat_map(|line| [line.split('#').next().unwrap_or_default(), "\n"])
-        .collect()
+/// An entry is an advisory ID, or a table that names an advisory or a crate.
+fn entry_name(entry: &Value) -> &str {
+    let named = || {
+        let table = entry.as_inline_table()?;
+        ["id", "crate", "name"]
+            .into_iter()
+            .find_map(|key| table.get(key)?.as_str())
+    };
+    entry
+        .as_str()
+        .or_else(named)
+        .expect("an entry names an advisory or a crate")
 }
 
-/// Each quoted text in the list `key = [ … ]`, with what precedes it. Lists may hold inline lists.
-fn quoted_in_list<'settings>(
-    settings: &'settings str,
-    key: &str,
-) -> impl Iterator<Item = (&'settings str, &'settings str)> {
-    let list = settings
-        .split_once(&format!("\n{key} = ["))
-        .map_or("", |(_, rest)| {
-            let mut depth = 1;
-            let end = rest.find(|character| {
-                depth += i32::from(character == '[') - i32::from(character == ']');
-                depth == 0
-            });
-            end.and_then(|end| rest.get(..end)).unwrap_or(rest)
-        });
-    let mut parts = list.split('"');
-    std::iter::from_fn(move || {
-        let before = parts.next()?;
-        Some((before, parts.next()?))
-    })
+#[test]
+fn reads_overlooked_findings_in_every_spelling() {
+    for settings in [
+        "[advisories]\nignore=['RUSTSEC-2020-0071'] # why",
+        "advisories.ignore = [\n  { id = \"RUSTSEC-2020-0071\", reason = \"[why]\" },\n]",
+        "[[advisories.ignore]]\nid = \"RUSTSEC-2020-0071\"",
+    ] {
+        let expected = [("advisory", "RUSTSEC-2020-0071".to_owned())];
+        assert_eq!(overlooked_in(settings), expected, "{settings}");
+    }
+    let relicensed = "[licenses]\nexceptions=[{allow=['GPL-2.0-only'],crate='prost'}]";
+    let expected = [("license", "prost".to_owned())];
+    assert_eq!(overlooked_in(relicensed), expected);
 }
 
 #[test]
 fn every_overlooked_advisory_or_license_has_a_current_exception() {
-    let exceptions = table("Exceptions");
+    let exceptions = exceptions();
     for (rule, name) in overlooked_findings() {
         let is_recorded = exceptions
             .iter()
-            .any(|row| row[0] == name && row[1] == rule);
+            .any(|exception| exception.name == name && exception.rule == rule);
         assert!(
             is_recorded,
             "{name} is overlooked without a '{rule}' exception"
@@ -388,16 +368,12 @@ fn every_overlooked_advisory_or_license_has_a_current_exception() {
 fn every_exception_is_complete_current_and_needed() {
     let releases = releases();
     let overlooked = overlooked_findings();
-    for row in table("Exceptions") {
-        assert_eq!(row.len(), 5, "{row:?}");
-        assert!(row.iter().all(|cell| !cell.is_empty()), "{row:?}");
-        assert!(time(&row[4]) > SystemTime::now(), "expired: {row:?}");
-        let is_needed = if row[1] == "age" {
-            releases.iter().any(|release| release.name == row[0])
-        } else {
-            overlooked.contains(&(row[1].as_str(), row[0].clone()))
-        };
-        assert!(is_needed, "nothing needs this exception: {row:?}");
+    for exception in exceptions() {
+        let (name, rule) = (&exception.name, exception.rule.as_str());
+        assert!(exception.revisit_by > SystemTime::now(), "expired: {name}");
+        let is_needed = releases.iter().any(|release| exception.lets_adopt(release))
+            || overlooked.contains(&(rule, name.clone()));
+        assert!(is_needed, "nothing needs the '{rule}' exception for {name}");
     }
 }
 

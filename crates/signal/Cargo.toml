@@ -19,6 +19,8 @@ libsignal-net-chat.workspace = true
 libsignal-protocol.workspace = true
 proptest.workspace = true
 rand.workspace = true
+serde_json.workspace = true
+toml_edit.workspace = true
 
 [lints]
 workspace = true

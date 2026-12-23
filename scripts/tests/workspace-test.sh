@@ -61,7 +61,7 @@ test_missing_tool_is_skipped_and_fails() {
     done
     local search_path="$tools:${PATH//$HOME\/.cargo\/bin/$tools}"
     ! PATH=$search_path command -v cargo-deny > /dev/null || fail "cargo-deny is still on the search path"
-    if PATH=$search_path run_check; then
+    if PATH=$search_path run_check deny test; then
         fail "the check passed without cargo-deny: $output"
     fi
     expect_result skipped deny
@@ -75,7 +75,7 @@ test_crashed_tool_fails() {
     mkdir -p "$tools"
     printf '#!/bin/sh\nkill -SEGV $$\n' > "$tools/cargo-deny"
     chmod +x "$tools/cargo-deny"
-    if PATH="$tools:$PATH" run_check; then
+    if PATH="$tools:$PATH" run_check deny; then
         fail "the check passed with a crashing tool: $output"
     fi
     expect_result failed deny
@@ -88,7 +88,7 @@ test_failure_on_one_platform_fails_the_check() {
     [[ $(uname) == Darwin ]] && system=macos
     printf '#[cfg(target_os = "%s")]\n#[test]\nfn fails_on_this_platform_only() {\n    assert_eq!(std::env::consts::OS, "another");\n}\n' \
         "$system" > crates/core/tests/platform_probe.rs
-    if run_check; then
+    if run_check test lint; then
         fail "the check passed despite a failure on this platform: $output"
     fi
     expect_result failed test
@@ -98,7 +98,7 @@ test_failure_on_one_platform_fails_the_check() {
 test_lockfile_mismatch_fails_the_check() {
     fresh_copy
     sed -i.bak '/^\[workspace\.package\]/,/^$/s/^version = ".*"$/version = "9.9.9"/' Cargo.toml
-    if run_check; then
+    if run_check test; then
         fail "the check passed with a stale lockfile: $output"
     fi
     expect_result failed test

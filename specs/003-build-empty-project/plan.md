@@ -104,7 +104,8 @@ Each step starts with its failing tests and ends with all checks passing.
    tool
 4. **Sonar coverage**: List all 85 published rules as enforced by lint, reviewed or not applicable. Enable
    every matching lint
-5. **Automated checks**: Add macOS and Linux jobs, a weekly schedule, a 30-minute limit and pinned actions
+5. **Automated checks**: Add macOS and Linux jobs, a weekly schedule, a 30-minute limit and pinned actions.
+   Run every suite in `scripts/tests` after the check command
 
 ## Complexity Tracking
 

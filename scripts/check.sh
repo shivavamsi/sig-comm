@@ -1,28 +1,31 @@
 #!/usr/bin/env bash
 # Runs every check and lists each as passed, failed or skipped. A skipped check is not a pass.
 # --offline uses only what earlier runs downloaded, including the advisory databases.
+# Names run only those checks, for example: scripts/check.sh --offline lint test
 set -u
 cd "$(dirname "$0")/.."
 
 offline=""
 audit_offline=""
-case ${1-} in
-    "") ;;
-    --offline)
-        offline="--offline"
-        audit_offline="--no-fetch --stale"
-        ;;
-    *)
-        echo "usage: scripts/check.sh [--offline]" >&2
-        exit 2
-        ;;
-esac
+if [[ ${1-} == --offline ]]; then
+    offline="--offline"
+    audit_offline="--no-fetch --stale"
+    shift
+fi
+if [[ ${1-} == -* ]]; then
+    echo "usage: scripts/check.sh [--offline] [CHECK...]" >&2
+    exit 2
+fi
 
+wanted=" $* "
 report=""
 status=0
+ran=0
 
 check() {
     local name=$1 tool=$2 result=0
+    [[ $wanted == "  " || $wanted == *" $name "* ]] || return 0
+    ran=$((ran + 1))
     shift 2
     if ! command -v "$tool" > /dev/null 2>&1; then
         report+="skipped  $name  ($tool is not installed, see docs/setup.md)"$'\n'
@@ -56,6 +59,10 @@ check audit cargo-audit cargo-audit audit $audit_offline
 # The rules above must still refuse what they are there for. Runs after them, so their data is at hand.
 check refusals cargo-deny bash scripts/tests/dependencies-test.sh --rules-only
 
+if (($# > 0 && ran != $#)); then
+    report+="failed   only $ran of the $# named checks exist: $*"$'\n'
+    status=1
+fi
 printf '\n%s' "$report"
 if ((status == 0)); then
     echo "check: passed"

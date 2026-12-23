@@ -6,7 +6,7 @@ use sig_comm_signal::release::{
     MINIMUM_RELEASE_AGE, Refusal, SecurityException, check_release_age,
 };
 
-use records::{releases, table, time};
+use records::{Exception, Release, exceptions, releases};
 
 const ONE_DAY: Duration = Duration::from_hours(24);
 
@@ -78,18 +78,41 @@ fn refuses_an_expired_exception_even_for_an_old_release() {
 }
 
 #[test]
+fn an_exception_covers_only_the_release_it_names() {
+    let release = |version: &str, commit: &str| Release {
+        name: "library".to_owned(),
+        version: version.to_owned(),
+        commit: commit.to_owned(),
+        published: published(),
+        adopted: published(),
+    };
+    let exception_for = |release: &str| Exception {
+        name: "library".to_owned(),
+        release: release.to_owned(),
+        rule: "age".to_owned(),
+        reason: "fixes a published advisory".to_owned(),
+        reviewer: "owner".to_owned(),
+        revisit_by: published() + 30 * ONE_DAY,
+    };
+    assert!(exception_for("1.0.1").lets_adopt(&release("1.0.1", "-")));
+    assert!(!exception_for("1.0.1").lets_adopt(&release("1.0.2", "-")));
+    assert!(exception_for("abc").lets_adopt(&release("1.0.1", "abc")));
+    assert!(!exception_for("abc").lets_adopt(&release("1.0.1", "def")));
+}
+
+#[test]
 fn every_recorded_release_was_old_enough_to_adopt() {
-    let exceptions = table("Exceptions");
+    let exceptions = exceptions();
     let releases = releases();
     assert!(!releases.is_empty(), "no release is recorded");
     for release in releases {
         let exception = exceptions
             .iter()
-            .find(|row| row[0] == release.name && row[1] == "age")
-            .map(|row| SecurityException {
-                reason: &row[2],
-                reviewer: &row[3],
-                revisit_by: time(&row[4]),
+            .find(|exception| exception.lets_adopt(&release))
+            .map(|exception| SecurityException {
+                reason: &exception.reason,
+                reviewer: &exception.reviewer,
+                revisit_by: exception.revisit_by,
             });
         let verdict = check_release_age(
             release.published,

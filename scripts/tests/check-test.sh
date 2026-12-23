@@ -24,6 +24,21 @@ test_workflow_checks_both_platforms_with_read_access_only() {
     if grep -E 'uses:' <<< "$workflow" | grep -Ev '@[0-9a-f]{40}$'; then
         fail "an action is not pinned to a commit"
     fi
+    # The suites run after the check, which downloads what they use offline.
+    sed -n '/run: bash scripts\/check\.sh$/,$p' <<< "$workflow" |
+        grep -Fq 'run: for suite in scripts/tests/*-test.sh; do bash "$suite"; done' ||
+        fail "the workflow does not run every test suite after the check"
+}
+
+test_named_checks_run_alone() {
+    fresh_copy
+    run_check definitions format || fail "two named checks did not pass: $output"
+    [[ $(grep -cE '^(passed|failed|skipped) ' <<< "$output") == 2 ]] || fail "other checks ran too: $output"
+    expect_result passed definitions
+    expect_result passed format
+    if run_check format nonsense; then
+        fail "an unknown check name was accepted: $output"
+    fi
 }
 
 test_programs_name_the_product_and_its_release() {
@@ -61,12 +76,17 @@ test_unsafe_code_is_refused_at_every_crate_root() {
     done
 }
 
+# The first check must fail. The others must pass.
 expect_check_failure() {
-    local check=$1
-    if run_check; then
+    local check=$1 other
+    if run_check "$@"; then
         fail "the check passed with a $check fault: $output"
     fi
     expect_result failed "$check"
+    shift
+    for other in "$@"; do
+        expect_result passed "$other"
+    done
 }
 
 append_to_core() {
@@ -99,8 +119,7 @@ test_each_fault_fails_its_check() {
 
     fresh_copy
     append_to_core $'#[must_use]\npub fn lint_probe(flag: bool) -> bool {\n    if flag { true } else { false }\n}'
-    expect_check_failure lint
-    expect_result passed format
+    expect_check_failure lint format
 
     fresh_copy
     append_to_core $'pub fn warning_probe() {\n    let unused = 1;\n}'
@@ -113,8 +132,7 @@ test_each_fault_fails_its_check() {
 
     fresh_copy
     append_to_core $'/// Points at [`Nowhere`].\npub fn docs_probe() {}'
-    expect_check_failure docs
-    expect_result passed lint
+    expect_check_failure docs lint
 
     local edge
     for edge in cli:daemon daemon:cli; do
@@ -130,14 +148,13 @@ test_each_fault_fails_its_check() {
 test_a_weakened_dependency_rule_fails_the_check() {
     fresh_copy
     sed -i.bak '/{ crate = "presage" },/d' deny.toml
-    expect_check_failure refusals
-    expect_result passed deny
+    expect_check_failure refusals deny
 }
 
 test_complexity_limit_is_fifteen() {
     fresh_copy
     append_to_core "$(complexity_probe 15)"
-    run_check || fail "a function of complexity 15 was refused: $output"
+    run_check lint || fail "a function of complexity 15 was refused: $output"
 
     fresh_copy
     append_to_core "$(complexity_probe 16)"
@@ -149,7 +166,7 @@ test_documentation_comments_are_not_required() {
     fresh_copy
     append_to_core $'pub fn errors_probe(value: u32) -> Result<u32, String> {\n    value.checked_add(1).ok_or_else(String::new)\n}'
     append_to_core $'pub fn panics_probe(value: Option<u32>, total: &mut u32) {\n    *total = value.expect("a value");\n}'
-    run_check || fail "a function without documentation was refused: $output"
+    run_check lint docs || fail "a function without documentation was refused: $output"
 }
 
 # Lints that docs/sonar-rules.md relies on and that are easy to lose: off by default, or renamed
@@ -217,6 +234,7 @@ PROBE
 }
 
 test_workflow_checks_both_platforms_with_read_access_only
+test_named_checks_run_alone
 test_programs_name_the_product_and_its_release
 test_overflow_panics_in_every_profile
 test_unsafe_code_is_refused_at_every_crate_root

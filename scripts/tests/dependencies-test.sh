@@ -46,12 +46,12 @@ expect_source_refused() {
 }
 
 add_exception() {
-    local name=$1 rule=$2 revisit=$3
-    awk -v row="| $name | $rule | security fix | owner | $revisit |" \
-        '{ print } header { print row; header = 0 } /^\| Name \| Rule \|/ { header = 1 }' \
+    local name=$1 release=$2 rule=$3 revisit=$4
+    awk -v row="| $name | $release | $rule | security fix | owner | $revisit |" \
+        '{ print } header { print row; header = 0 } /^\| Name \| Release \| Rule \|/ { header = 1 }' \
         docs/dependencies.md > "$temp/records"
     cp "$temp/records" docs/dependencies.md
-    grep -Fq "| $name | $rule |" docs/dependencies.md || fail "no exception was added"
+    grep -Fq "| $name | $release | $rule |" docs/dependencies.md || fail "no exception was added"
 }
 
 expect_refused_by() {
@@ -66,7 +66,7 @@ expect_refused_by() {
             return
             ;;
     esac
-    if run_check; then
+    if run_check "$check"; then
         fail "the check passed although $reason was expected: $output"
     fi
     expect_result failed "$check"
@@ -125,7 +125,7 @@ test_third_party_signal_libraries_fail() {
 
 test_inexact_versions_fail() {
     fresh_copy
-    change Cargo.toml 's/^prost = "=0\.14\.4"$/prost = "0.14.4"/'
+    change Cargo.toml 's/^prost = "=0\.14\.4"$/prost="0.14.4"/'
     expect_refused_by test every_direct_dependency_is_pinned_exactly
 
     fresh_copy
@@ -193,16 +193,17 @@ test_young_releases_need_a_current_exception() {
     change docs/dependencies.md 's/^\(| prost | 0\.14\.4 | - | [^|]* | \)[^|]*|/\12026-06-14T10:13:39Z |/'
     expect_refused_by age TooNew
 
-    add_exception prost age 2099-01-01T00:00:00Z
-    run_check || fail "a reviewed security fix did not pass: $output"
+    add_exception prost 0.14.4 age 2099-01-01T00:00:00Z
+    run_check test age || fail "a reviewed security fix did not pass: $output"
 
     fresh_copy
-    add_exception prost age 2026-01-01T00:00:00Z
+    add_exception prost 0.14.4 age 2026-01-01T00:00:00Z
     expect_refused_by age ExpiredException
 
     fresh_copy
     change docs/dependencies.md 's/^\(| prost | 0\.14\.4 | - | [^|]* | \)[^|]*|/\12026-06-14T10:13:39Z |/'
-    add_exception prost license 2099-01-01T00:00:00Z
+    add_exception prost 0.14.4 license 2099-01-01T00:00:00Z
+    add_exception prost 0.14.3 age 2099-01-01T00:00:00Z
     expect_refused_by age TooNew
 }
 
@@ -212,8 +213,8 @@ test_overlooked_findings_need_a_current_exception() {
     change deny.toml "s/^ignore = \\[\\]\$/ignore = [\"$advisory\"]/"
     expect_refused_by test every_overlooked_advisory_or_license_has_a_current_exception
 
-    add_exception "$advisory" advisory 2099-01-01T00:00:00Z
-    run_check || fail "a recorded advisory exception did not pass: $output"
+    add_exception "$advisory" - advisory 2099-01-01T00:00:00Z
+    run_check test deny || fail "a recorded advisory exception did not pass: $output"
 
     change docs/dependencies.md 's/| 2099-01-01T/| 2026-01-01T/'
     expect_refused_by test every_exception_is_complete_current_and_needed
@@ -224,7 +225,7 @@ allow = [/'
     expect_refused_by test every_overlooked_advisory_or_license_has_a_current_exception
 
     fresh_copy
-    printf '[advisories]\nignore = ["%s"]\n' "$advisory" > .cargo/audit.toml
+    printf "[advisories]\nignore=['%s']\n" "$advisory" > .cargo/audit.toml
     expect_refused_by test every_overlooked_advisory_or_license_has_a_current_exception
 }
 

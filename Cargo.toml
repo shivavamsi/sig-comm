@@ -19,6 +19,8 @@ proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
 prost = "=0.14.4"
 prost-build = "=0.14.4"
 rand = "=0.9.4"
+serde_json = "=1.0.157"
+toml_edit = { version = "=0.25.12", default-features = false, features = ["parse"] }
 
 [workspace.lints.rust]
 # The constitution (VIII) forbids lints that demand documentation comments.
