@@ -28,6 +28,8 @@ allow = [
     "Zlib",
 ]
 unused-allowed-license = "allow"
+# Recorded under Exceptions in docs/dependencies.md.
+exceptions = [{ allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" }]
 
 [bans]
 multiple-versions = "warn"
@@ -47,6 +49,9 @@ deny = [
     { crate = "sig-comm-daemon", wrappers = ["sig-comm-daemon"] },
     { crate = "sig-comm-cli", wrappers = ["sig-comm-cli"] },
     { crate = "sig-comm-signal", wrappers = ["sig-comm-daemon", "sig-comm-signal"] },
+    { crate = "sig-comm-store", wrappers = ["sig-comm-daemon", "sig-comm-store"] },
+    { crate = "sig-comm-contract", wrappers = ["sig-comm-daemon", "sig-comm-cli", "sig-comm-contract"] },
+    { crate = "sig-comm-platform", wrappers = ["sig-comm-daemon", "sig-comm-cli", "sig-comm-platform"] },
     # Of our crates, only sig-comm-signal may use libsignal. The other names are libsignal's own links.
     { crate = "libsignal-protocol", wrappers = [
         "sig-comm-signal",
@@ -56,6 +61,7 @@ deny = [
     ] },
     { crate = "libsignal-net", wrappers = ["sig-comm-signal", "libsignal-net-chat"] },
     { crate = "libsignal-net-chat", wrappers = ["sig-comm-signal"] },
+    { crate = "libsignal-provisioning", wrappers = ["sig-comm-signal"] },
     { crate = "rusqlite", wrappers = ["sig-comm-store"] },
     { crate = "nix", wrappers = ["sig-comm-platform"] },
 ]

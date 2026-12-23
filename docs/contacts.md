@@ -1,0 +1,78 @@
+# Contacts
+
+Nobody can talk with your apps until you approve them. sig-comm knows a contact only by their Signal
+account ID. A profile name or a phone number gives nobody access.
+
+Every command here needs `sudo`, and a [linked](account.md) daemon.
+
+## Approve a contact
+
+1. Ask the contact to send a message to the sig-comm account. Tell them it will not reach anything: sig-comm
+   keeps no text from people you have not approved.
+2. Run `sudo sig-comm pending`. It lists who wrote: account ID, how many messages and how long ago.
+3. Run `sudo sig-comm trust contact <account ID> --as <name>`. A name is 1 to 32 lowercase letters, digits or
+   hyphens.
+4. The command shows the account's safety number. Compare it with the one on your contact's phone if you can.
+5. Type `yes`.
+
+Trust starts at once. What the contact wrote earlier is not delivered later.
+
+Comparing the number is optional here. It is also the only check that the account ID belongs to the person you
+mean: if you approve the wrong account, sig-comm cannot tell.
+
+### A phone number
+
+`sudo sig-comm trust contact +14155550123 --as alex` trusts nobody. Signal's software cannot find an account
+by its number, so the command tells you to follow the steps above. It accepts a number only as `+`, the
+country code and the remaining digits. The number stays in your shell history.
+
+## Review and remove
+
+- `sudo sig-comm list` shows each contact, their account ID and whether they are suspended.
+- `sudo sig-comm untrust <name>` removes a contact at once. If they write again, they appear in `pending`.
+  Removing a contact does not end a suspension.
+
+## What arrives from a contact
+
+sig-comm keeps plain text messages for your apps: up to 64 KiB each, and 20 a minute from each contact.
+Quotes, mentions and link previews are dropped from such a message and the text stays. Everything else is
+dropped and counted, without its sender or content: files, reactions, edits, deletions, group messages,
+disappearing messages and long texts. Signal's apps send a text over 2 KiB as a file, so sig-comm drops it.
+
+The limit of 20 a minute is `sender_messages_per_minute` in the settings file.
+
+Apps cannot connect yet, so texts wait in the data folder. After 500, or when storage is full, sig-comm stops
+receiving and `sudo sig-comm status` says so. Removing a contact drops what waits from them.
+
+## When an identity changes
+
+Each Signal account has an identity key, and the safety number is made from it. The key changes when the
+person reinstalls Signal or moves to a new phone. It also changes when someone else takes over their account.
+
+sig-comm then suspends the contact and drops what they write. `list` shows the suspension. To resume:
+
+1. Run `sudo sig-comm verify <name>`.
+2. Compare the safety number with the one on your contact's phone, in person or in a call. Do not compare it
+   over Signal: whoever holds the new key controls that chat.
+3. Type `yes` only if the numbers are the same.
+
+The command refuses if the identity changed again while you were comparing. You can also run `verify` at any
+time: it shows the current safety number and suspends the contact if the identity is no longer the approved
+one.
+
+Nothing else ends a suspension: not removing and approving the contact again, a restart or linking again.
+
+## What happens to everyone else
+
+sig-comm records who wrote and when, then tells Signal's server it has the message. It sends no reply, receipt
+or typing indicator. Signal's server itself marks a message as delivered when its sender did not hide who they
+are.
+
+## Limits
+
+- 500 contacts.
+- 100 people waiting in `pending`. The one who wrote longest ago makes room.
+- 60 messages from strangers are looked at in any minute. The rest are dropped without being listed.
+- When storage is full, strangers are dropped without being listed and approvals are refused.
+
+If a suspension cannot be saved, sig-comm handles no messages until it can. `sudo sig-comm status` says so.

@@ -11,7 +11,18 @@ name = "sig-commd"
 path = "src/main.rs"
 
 [dependencies]
+log.workspace = true
+sig-comm-contract.workspace = true
 sig-comm-core.workspace = true
+sig-comm-platform.workspace = true
+sig-comm-signal.workspace = true
+sig-comm-store.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+sig-comm-signal = { workspace = true, features = ["simulation"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

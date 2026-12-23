@@ -4,7 +4,23 @@
 
 ## Before you start
 
-Complete 005. Run the daemon by hand with a temporary folder. One run needs `sudo`.
+Complete 005 and run `cargo build --locked --workspace`. The settings file and the folder holding it must
+belong to root, so `sudo` sets the folder up. The daemon runs as you in the folders inside it, and every
+command to it needs `sudo`.
+
+```sh
+base=/private/var/sig-comm-try
+sudo mkdir -m 755 "$base"
+sudo mkdir -m 700 "$base/run" "$base/data" "$base/logs"
+sudo chown "$(id -u)" "$base/run" "$base/data" "$base/logs"
+printf 'data_budget_mb = 50\n' | sudo tee "$base/settings.toml" > /dev/null
+sudo chown "root:$(id -g)" "$base/settings.toml"
+sudo chmod 640 "$base/settings.toml"
+target/debug/sig-commd --base-folder "$base"
+```
+
+In a second terminal: `sudo target/debug/sig-comm --base-folder "$base" status`. Stop the daemon with
+Ctrl-C and remove the folder with `sudo rm -r "$base"` afterwards.
 
 ## Validate
 

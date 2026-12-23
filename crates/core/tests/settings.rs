@@ -1,0 +1,170 @@
+use sig_comm_core::host::Account;
+use sig_comm_core::settings::{DeclaredApp, DeclaredSettings, Problem, Settings, SettingsProblem};
+
+fn ordinary(_user_id: u32) -> Account {
+    Account::Ordinary
+}
+
+fn app(name: &str, user_id: i64, chats: &[&str]) -> DeclaredApp {
+    DeclaredApp {
+        name: name.to_owned(),
+        user_id: Some(user_id),
+        chats: chats.iter().map(|chat| (*chat).to_owned()).collect(),
+    }
+}
+
+fn with_apps(apps: Vec<DeclaredApp>) -> DeclaredSettings {
+    DeclaredSettings {
+        apps,
+        ..DeclaredSettings::default()
+    }
+}
+
+fn refusal(declared: &DeclaredSettings) -> SettingsProblem {
+    Settings::check(declared, ordinary).expect_err("refused")
+}
+
+#[test]
+fn applies_the_defaults_when_nothing_is_declared() {
+    let settings = Settings::check(&DeclaredSettings::default(), ordinary).expect("valid");
+    assert_eq!(settings.data_budget_bytes(), 50_000_000);
+    assert_eq!(settings.sender_messages_per_minute(), 20);
+    assert_eq!(settings.status_max_connections(), 4);
+    assert_eq!(settings.apps(), []);
+}
+
+#[test]
+fn accepts_each_number_only_within_its_range() {
+    type Field = fn(&mut DeclaredSettings) -> &mut Option<i64>;
+    let fields: [(&str, Field, &[i64], &[i64]); 3] = [
+        (
+            "data_budget_mb",
+            |d| &mut d.data_budget_mb,
+            &[1, 50, 100_000],
+            &[0, -1, i64::MAX],
+        ),
+        (
+            "sender_messages_per_minute",
+            |d| &mut d.sender_messages_per_minute,
+            &[1, 1_000],
+            &[0, 1_001, -1],
+        ),
+        (
+            "status_max_connections",
+            |d| &mut d.status_max_connections,
+            &[1, 16],
+            &[0, 17],
+        ),
+    ];
+    for (setting, field, accepted, refused) in fields {
+        for &value in accepted {
+            let mut declared = DeclaredSettings::default();
+            *field(&mut declared) = Some(value);
+            assert!(
+                Settings::check(&declared, ordinary).is_ok(),
+                "{setting} = {value}"
+            );
+        }
+        for &value in refused {
+            let mut declared = DeclaredSettings::default();
+            *field(&mut declared) = Some(value);
+            let problem = refusal(&declared);
+            assert_eq!(
+                (problem.setting.as_str(), problem.problem),
+                (setting, Problem::OutOfRange)
+            );
+        }
+    }
+}
+
+#[test]
+fn keeps_the_declared_apps() {
+    let declared = with_apps(vec![
+        app("agent", 502, &["alex"]),
+        app("terminal", 503, &["sam"]),
+    ]);
+    let settings = Settings::check(&declared, ordinary).expect("valid");
+    let [agent, terminal] = settings.apps() else {
+        panic!("two apps");
+    };
+    assert_eq!((agent.name().as_str(), agent.user_id()), ("agent", 502));
+    assert_eq!(terminal.chats()[0].as_str(), "sam");
+}
+
+#[test]
+fn accepts_sixteen_apps_and_refuses_a_seventeenth() {
+    let apps = |count: i64| {
+        with_apps(
+            (0..count)
+                .map(|n| app(&format!("app-{n}"), 600 + n, &[]))
+                .collect(),
+        )
+    };
+    assert!(Settings::check(&apps(16), ordinary).is_ok());
+    assert_eq!(refusal(&apps(17)).problem, Problem::TooMany);
+}
+
+#[test]
+fn refuses_names_outside_one_to_thirty_two_lowercase_letters_digits_and_hyphens() {
+    let longest = "a".repeat(32);
+    assert!(Settings::check(&with_apps(vec![app(&longest, 600, &[&longest])]), ordinary).is_ok());
+    let too_long = "a".repeat(33);
+    for name in ["", "Agent", "a_b", "a b", "é", too_long.as_str()] {
+        let app_name = with_apps(vec![app(name, 600, &[])]);
+        assert_eq!(refusal(&app_name).problem, Problem::BadName, "app {name:?}");
+        let chat_name = with_apps(vec![app("agent", 600, &[name])]);
+        assert_eq!(
+            refusal(&chat_name).problem,
+            Problem::BadName,
+            "chat {name:?}"
+        );
+    }
+}
+
+#[test]
+fn refuses_a_user_or_a_chat_that_is_used_twice() {
+    for declared in [
+        with_apps(vec![app("agent", 600, &[]), app("terminal", 600, &[])]),
+        with_apps(vec![
+            app("agent", 600, &["alex"]),
+            app("terminal", 601, &["alex"]),
+        ]),
+        with_apps(vec![app("agent", 600, &["alex", "alex"])]),
+        with_apps(vec![app("agent", 600, &[]), app("agent", 601, &[])]),
+    ] {
+        assert_eq!(
+            refusal(&declared).problem,
+            Problem::Repeated,
+            "{declared:?}"
+        );
+    }
+}
+
+#[test]
+fn requires_a_user_id_that_fits_the_system() {
+    let mut missing = app("agent", 600, &[]);
+    missing.user_id = None;
+    let problem = refusal(&with_apps(vec![missing]));
+    assert_eq!(problem.setting, "apps.agent.user_id");
+    assert_eq!(problem.problem, Problem::Missing);
+    for user_id in [-1, i64::from(u32::MAX) + 1] {
+        let declared = with_apps(vec![app("agent", user_id, &[])]);
+        assert_eq!(refusal(&declared).problem, Problem::OutOfRange, "{user_id}");
+    }
+}
+
+#[test]
+fn refuses_every_account_that_is_not_an_ordinary_one() {
+    for account in [
+        Account::Root,
+        Account::Service,
+        Account::Administrator,
+        Account::Missing,
+        Account::Unknown,
+    ] {
+        let declared = with_apps(vec![app("agent", 600, &[])]);
+        let problem = Settings::check(&declared, |_| account).expect_err("refused");
+        assert_eq!(problem.setting, "apps.agent.user_id");
+        assert_eq!(problem.problem, Problem::NotAnOrdinaryAccount(account));
+    }
+}

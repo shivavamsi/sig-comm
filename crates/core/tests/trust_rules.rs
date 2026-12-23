@@ -1,0 +1,160 @@
+use std::time::{Duration, SystemTime};
+
+use sig_comm_core::limits::Collection;
+use sig_comm_core::link::AccountId;
+use sig_comm_core::name::Name;
+use sig_comm_core::pending::{PendingSender, RollingAllowance, noted};
+use sig_comm_core::trust::{
+    ApprovalId, ApprovalRefusal, Contact, Identity, Standing, may_approve, standing,
+};
+
+const WINDOW: Duration = Duration::from_secs(60);
+
+fn account(number: u16) -> AccountId {
+    let mut bytes = [0; 16];
+    bytes[14..].copy_from_slice(&number.to_be_bytes());
+    AccountId::from_bytes(bytes)
+}
+
+fn identity(value: u8) -> Identity {
+    let mut bytes = [value; 33];
+    bytes[0] = 5;
+    Identity::from_bytes(&bytes).expect("an identity")
+}
+
+fn name(text: &str) -> Name {
+    Name::parse(text).expect("a name")
+}
+
+fn contact(number: u16, alias: &str) -> Contact {
+    Contact {
+        approval: ApprovalId::from_bytes([1; 16]),
+        account: account(number),
+        name: name(alias),
+        identity: identity(1),
+    }
+}
+
+fn at(seconds: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+#[test]
+fn an_identity_has_the_length_signal_gives_it() {
+    for length in [0, 32, 34] {
+        assert!(Identity::from_bytes(&vec![5; length]).is_none(), "{length}");
+    }
+    assert_eq!(identity(7).bytes().len(), 33);
+    assert_eq!(format!("{:?}", identity(7)), "Identity(..)");
+}
+
+#[test]
+fn approves_only_a_sender_who_is_waiting_under_a_free_name() {
+    let contacts = [contact(1, "alex")];
+
+    assert_eq!(may_approve(&contacts, true, &name("sam")), Ok(()));
+    assert_eq!(
+        may_approve(&contacts, false, &name("sam")),
+        Err(ApprovalRefusal::NotPending)
+    );
+    assert_eq!(
+        may_approve(&contacts, true, &name("alex")),
+        Err(ApprovalRefusal::NameInUse)
+    );
+}
+
+#[test]
+fn approves_no_more_contacts_than_are_kept() {
+    let limit = u16::try_from(Collection::Contacts.limit()).expect("small");
+    let contacts: Vec<_> = (0..limit)
+        .map(|number| contact(number, &format!("c{number}")))
+        .collect();
+
+    assert_eq!(may_approve(&contacts[1..], true, &name("one-more")), Ok(()));
+    assert_eq!(
+        may_approve(&contacts, true, &name("one-more")),
+        Err(ApprovalRefusal::TooManyContacts)
+    );
+}
+
+#[test]
+fn suspends_on_a_new_identity_and_stays_suspended() {
+    let alex = contact(1, "alex");
+
+    assert_eq!(standing(&alex, false, None), Standing::Trusted);
+    assert_eq!(standing(&alex, false, Some(identity(1))), Standing::Trusted);
+    assert_eq!(
+        standing(&alex, false, Some(identity(2))),
+        Standing::Changed(identity(2))
+    );
+    for presented in [None, Some(identity(1)), Some(identity(2))] {
+        assert_eq!(standing(&alex, true, presented), Standing::Suspended);
+    }
+}
+
+fn pending(number: u16, recency: u64) -> PendingSender {
+    PendingSender {
+        account: account(number),
+        last_seen: at(recency),
+        count: 1,
+        recency,
+    }
+}
+
+#[test]
+fn counts_each_message_of_a_waiting_sender() {
+    let entries = [pending(1, 1), pending(2, 2)];
+
+    let again = noted(&entries, account(1), at(50));
+    assert_eq!(again.entry.count, 2);
+    assert_eq!(again.entry.last_seen, at(50));
+    assert_eq!(again.entry.recency, 3);
+    assert_eq!(again.evicted, None);
+
+    let new = noted(&entries, account(3), at(50));
+    assert_eq!(new.entry.count, 1);
+    assert_eq!(new.entry.recency, 3);
+    assert_eq!(new.evicted, None);
+}
+
+#[test]
+fn drops_the_least_recently_seen_of_100_waiting_senders() {
+    let limit = u16::try_from(Collection::PendingSenders.limit()).expect("small");
+    assert_eq!(limit, 100);
+    let mut entries: Vec<_> = (1..=limit)
+        .map(|number| pending(number, u64::from(number)))
+        .collect();
+
+    assert_eq!(noted(&entries[1..], account(900), at(1)).evicted, None);
+    assert_eq!(
+        noted(&entries, account(900), at(1)).evicted,
+        Some(account(1))
+    );
+    // Recency decides, not the clock, which can be set back.
+    entries[0].recency = 200;
+    entries[0].last_seen = at(0);
+    assert_eq!(
+        noted(&entries, account(900), at(1)).evicted,
+        Some(account(2))
+    );
+    assert_eq!(noted(&entries, account(5), at(1)).evicted, None);
+}
+
+#[test]
+fn allows_60_in_any_60_seconds() {
+    let mut allowance = RollingAllowance::new(60, WINDOW);
+    let start = Duration::from_secs(1_000);
+
+    for taken in 0..60 {
+        assert!(
+            allowance.take(start + Duration::from_millis(taken)),
+            "{taken}"
+        );
+    }
+    assert!(!allowance.take(start + Duration::from_secs(30)));
+    assert!(!allowance.take(start + Duration::from_millis(59_999)));
+    // The first one leaves the window, and only it.
+    assert!(allowance.take(start + WINDOW));
+    assert!(!allowance.take(start + WINDOW));
+    assert!(allowance.take(start + WINDOW + Duration::from_millis(1)));
+}

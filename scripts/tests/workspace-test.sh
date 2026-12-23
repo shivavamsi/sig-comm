@@ -37,12 +37,15 @@ test_programs_report_their_version_and_refuse_the_rest() {
     mkdir "$temp/home"
     expect_run 0 "sig-commd $version" sig-commd --version
     expect_run 0 "sig-comm $version" sig-comm --version
-    for program in sig-commd sig-comm; do
-        expect_run 2 "" "$program"
-        expect_run 2 "" "$program" --help
-        expect_run 2 "" "$program" --version extra
-        grep -Fqx "usage: $program --version" "$temp/errors" || fail "$program gave no usage line"
-    done
+    # Without arguments the daemon would start in its installed folder, so that is not tried here.
+    expect_run 2 "" sig-commd --help
+    expect_run 2 "" sig-commd --base-folder relative
+    expect_run 2 "" sig-commd --version extra
+    grep -Fqx "usage: sig-commd [--base-folder <absolute path>] | --version" "$temp/errors" ||
+        fail "sig-commd gave no usage line"
+    expect_run 2 "" sig-comm
+    expect_run 2 "" sig-comm status extra
+    grep -Fq "Usage: sig-comm" "$temp/errors" || fail "sig-comm gave no usage line"
     [[ -z $(ls -A "$temp/home") ]] || fail "a program created a file"
 }
 

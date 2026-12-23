@@ -11,6 +11,22 @@
 
 - Existing state is retired only in the same transaction that activates the new link.
 - The code appears only on the terminal. Output to a file or pipe is refused.
-- Ctrl-C cancels. If registration may already have succeeded, the command says to check the linked devices on
-  the phone and remove an unfinished one.
+- A confirmation is the word `yes`, typed in full.
+- Ctrl-C cancels until the account is confirmed. After that the daemon finishes the link, so before asking,
+  the command says to check `status` and the linked devices on the phone if it ends early.
+- While a new device is being registered, the daemon drops the old link's connection, so nothing new arrives
+  for it.
 - The answer follows the [administrator control path](../../006-setup-privileges/contracts/admin-control.md).
+
+## Messages
+
+Each `show` and `confirm` carries `details` with a `stage`:
+
+| `stage` | Sent as | Other fields |
+| --- | --- | --- |
+| `retirement` | `confirm` | `approvals`, `waiting_events`, `unfinished_sends` |
+| `scan` | `show` | `code`, `seconds_left` until the attempt ends |
+| `account` | `confirm` | `phone_number`, `account_id`, `retirement` (the counts, or `null`) |
+| `registering` | `show` | None |
+
+The `ok` result has `phone_number` and `account_id`.

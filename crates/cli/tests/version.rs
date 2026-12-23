@@ -24,15 +24,25 @@ fn refuses_everything_else() {
     let not_text = OsStr::from_bytes(&[0xff, 0xfe]);
     let refused: [&[&OsStr]; 4] = [
         &[],
-        &["--help".as_ref()],
-        &["--version".as_ref(), "extra".as_ref()],
+        &["--quiet".as_ref()],
+        &["status".as_ref(), "extra".as_ref()],
         &[not_text],
     ];
     for arguments in refused {
         let output = run(arguments);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}");
         assert_eq!(output.stdout, b"", "{arguments:?}");
-        assert_eq!(output.stderr, b"usage: sig-comm --version\n");
+        assert!(!output.stderr.is_empty(), "{arguments:?}");
+    }
+}
+
+#[test]
+fn lists_its_commands_on_request() {
+    let output = run(&["--help".as_ref()]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8(output.stdout).expect("text");
+    for command in ["status", "reload", "--base-folder", "--version"] {
+        assert!(help.contains(command), "{command} is missing from {help}");
     }
 }
 

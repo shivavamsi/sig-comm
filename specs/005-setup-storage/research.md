@@ -15,6 +15,9 @@
   and shorten the log after 1 MB
 - **Rationale**: The database then cannot exceed the limit even if our own accounting is wrong
 - **Alternatives considered**: Counting only message sizes misses indexes and journals
+- **As built**: The database may use the budget less 3.5 MB, which is room for the log and shared
+  file. New work stops 5 MB below the budget. One change is limited to 100 records and 1 MB, so the
+  log stays inside that room
 
 ## R3. Reserve
 
@@ -47,22 +50,44 @@
 
 ## R7. Estimate at the limits
 
-The count limits cannot all be full within 50 MB. Without any session they already need about
-62 MB. The store checks bytes before admitting work, so the budget runs out before every count
-is reached. These figures come from a sample SQLite layout measured on 2026-12-22, not the final schema.
+The count limits cannot all be full within 50 MB. Without any session they already need about 67 MB.
+The store checks bytes before admitting work, so the budget runs out before every count is reached.
+These figures come from a sample SQLite layout measured on 2026-12-22, not the final schema, except
+where the basis says otherwise.
 
 | Stored at its limit | Size | Basis |
 | --- | --- | --- |
 | 500 incoming texts of 65,536 bytes | 33 MB | Sample layout |
 | 50,000 client keys with 128-byte IDs (6.5 MB with 36-byte IDs) | 17 MB | Sample layout |
 | 500 outgoing parts and their own-device copies | 4 MB | Sample layout |
-| 50,000 duplicate records | 3 MB | Sample layout |
+| 50,000 duplicate records | 8.7 MB | Final schema, measured 2026-12-23 |
 | 100 member states for each of 500 parts | 2 MB | Sample layout |
 | 10,000 acknowledged IDs, 1,000 results, 2,500 contacts and members | 1 MB | Sample layout |
-| 220 one-time and 120 signed post-quantum keys | 1.6 MB | Calculated from key sizes |
-| Sessions, sender keys and other protocol state | Unknown | Not measured |
+| Sessions of 2,500 contacts and members, one device each | 2.4 MB | Record sizes below |
+| 2,000 members' sender keys | 0.2 MB | Record sizes below |
+| 500 one-time post-quantum keys for each identity, the most ever kept | 4.8 MB | Record sizes below |
 
-Sessions are the open risk, because refusing a session change breaks that chat. With one
-device and one record for each of 2,500 contacts and members, every 1 KB of record size adds
-2.5 MB. 010 measures the real sizes. If they do not fit, the project owner decides whether to
-raise the budget or lower a limit (NF-8).
+Record sizes, measured 2026-12-23 with libsignal at revision `b248c7c`
+(`crates/signal/tests/sessions.rs`):
+
+| Record | Bytes |
+| --- | --- |
+| A new session | 638 |
+| A session after 1,000 exchanges | 961 |
+| A session that also holds three older ones, the most kept | 17,192 |
+| A session after 2,000 messages that never arrived | 150,849 |
+| A new sender key | 83 |
+| A sender key after 2,000 messages that never arrived | 77,958 |
+| A one-time key, a signed key | 81, 149 |
+| A post-quantum key, one-time or last resort | 4,824 |
+
+A session keeps a key for each message that never arrived. Left alone it grew to 466 KB, past the
+256 KiB the store takes in one value, and the chat then stopped receiving for good. A session over
+160 KiB is now dropped instead. The next send starts a new one, and a message still arriving in the
+old one is asked for again.
+
+New work stops 5 MB below the budget, at 45 MB. Sessions, sender keys and keys at the sizes above
+take about 7.4 MB, which leaves 37 MB for queues, results, client keys and duplicate records. That
+holds while each contact has one device and no session was started anew. Each further device adds
+about 2.4 MB. If all 2,500 sessions held three older ones, they alone would need 43 MB. The project
+owner decides whether that case calls for a larger budget or lower limits (NF-8).

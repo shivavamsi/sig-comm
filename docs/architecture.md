@@ -89,7 +89,7 @@ also applies to tests, apart from test tools.
 | `core` | Decide: trust, admission, limits, delays, send outcomes, formatting, health | Standard library, `unicode-segmentation` (017) |
 | `contract` | Define and check the app, control and status message formats | `core`, `serde`, `serde_json` |
 | `store` | Save and load state in transactions, within the budget | `core`, `rusqlite` |
-| `signal` | Talk to Signal and run protocol steps | `core`, libsignal, `prost`, `tokio` |
+| `signal` | Talk to Signal and run protocol steps | `core`, libsignal, `prost`, `tokio`, `http`, `serde_json`, `base64`, `rand`, `async-trait` |
 | `platform` | Everything specific to an operating system | `core`, `nix` |
 | `daemon` | Connect the parts, own threads, tasks and shutdown. Builds `sig-commd` | All crates except `cli`, plus `tokio`, `toml` and `log` |
 | `cli` | Terminal and administrator commands. Builds `sig-comm` | `core`, `contract`, `platform`, `clap`, `qrcode`, `sha2` |
@@ -289,6 +289,10 @@ The count limits below add up to more than 50 MB, so the byte budget can refuse 
 first. Session sizes are not yet measured. See the
 [estimate](../specs/005-setup-storage/research.md#r7-estimate-at-the-limits).
 
+Removing a message overwrites it in the database and empties the write-ahead log. This
+is not forensic erasure: the disk can keep old blocks, and a backup or snapshot can
+hold the earlier files.
+
 | Owner | What is kept and why | Lifetime and overflow |
 | --- | --- | --- |
 | store | Schema, active budget and all database pages, indexes, shared files, journals and temporary writes. Default 50 MB including 5 MB for commits, acks, results and maintenance | Keep until replaced. Shorten write-ahead log after 1 MB. Refuse budgets below usage plus reserve. On write failure withhold success and signal pressure. |
@@ -296,7 +300,7 @@ first. Session sizes are not yet measured. See the
 | store | One link with account and device IDs, credentials and identity keys | Unlink stops traffic. Resolve sends and confirm affected counts before retirement. Never reuse sessions, routes, approvals, keys or work on another link. |
 | core | Up to 500 contacts, 20 groups of 100 members, current approvals, timers, audience revision and denials | Refuse excess. Replace membership on authenticated refresh. Only outstanding identity suspensions follow the same account across relinks. |
 | core | 100 pending IDs with optional clean name, count and last seen | Evict least recently seen. No body, identity key, auto-join or replay. |
-| signal | Session and sender keys, known identities and maintenance progress per link. Current plus 4 older sessions per peer device | Rotate oldest history. Check on link, reconnect and every 6 h. Below 10 one-time keys refill 100 per kind and account identity. Renew signed keys every 36 h, flag overdue after 14 days and prune after 90 days while retaining at least 5. Verify against the pin in [010](../specs/010-maintain-sessions/research.md). |
+| signal | Session and sender keys, known identities and maintenance progress per link. Current plus 3 older sessions per peer device, at most 160 KiB in all | Rotate oldest history. Drop a larger session and start anew. Check on link, reconnect and every 6 h. Below 10 one-time keys refill 100 per kind and account identity. Renew signed keys every 36 h, flag overdue after 14 days and prune after 90 days while retaining at least 5. Verify against the pin in [010](../specs/010-maintain-sessions/research.md). |
 | core | Trusted repair times, one per device per hour and five per contact per day | Age out after a day. On exhaustion count and discard unreadable input. Never reset arbitrary errors. Require eligible authenticated context for group repair. |
 | core | 65,536 UTF-8 bytes per incoming body, default 20 distinct messages per sender across chats in 60 s, configurable 1–1,000 | Count and discard excess without reply. Mark delayed at delivery if either age exceeds 5 min or sender time is missing, future or unreliable. |
 | store | 500 incoming events with ID, assignment, sender, chat, text and times. Reserve half the slots and bytes equally across apps, share the rest | Delete on ack or authorized discard. At capacity withhold Signal ack, warn and continue other traffic where possible. Report shared stalls. |

@@ -6,20 +6,32 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# A simulated Signal and test-only ways into the adapter. scripts/check.sh refuses a sig-commd with it.
+simulation = []
+
 [dependencies]
+async-trait.workspace = true
+base64.workspace = true
+http.workspace = true
+libsignal-net.workspace = true
+libsignal-net-chat.workspace = true
+libsignal-protocol.workspace = true
+libsignal-provisioning.workspace = true
 prost.workspace = true
+rand.workspace = true
+serde_json.workspace = true
+sig-comm-core.workspace = true
+tokio.workspace = true
 
 [build-dependencies]
 prost-build.workspace = true
 
 [dev-dependencies]
-# Only tests use it until the protocol adapter arrives.
-libsignal-net.workspace = true
-libsignal-net-chat.workspace = true
-libsignal-protocol.workspace = true
 proptest.workspace = true
-rand.workspace = true
-serde_json.workspace = true
+rustls.workspace = true
+sig-comm-signal = { path = ".", features = ["simulation"] }
+tokio = { workspace = true, features = ["test-util"] }
 toml_edit.workspace = true
 
 [lints]

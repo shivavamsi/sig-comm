@@ -1,0 +1,68 @@
+# Tests the check itself by breaking copies of the project. It takes long, so it runs when what it
+# tests changes, and once a week.
+name: check-suites
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
+      - 'clippy.toml'
+      - 'rustfmt.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'crates/signal/protos/**'
+      - 'docs/dependencies.md'
+      - 'docs/setup.md'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/**'
+      - '**/Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
+      - 'clippy.toml'
+      - 'rustfmt.toml'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'crates/signal/protos/**'
+      - 'docs/dependencies.md'
+      - 'docs/setup.md'
+  schedule:
+    - cron: '47 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  suites:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Install the dependency tools
+        run: cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
+      # The build compiles BoringSSL with CMake and clang, and reads Signal's definitions with protoc.
+      - name: Install build tools on macOS
+        if: runner.os == 'macOS'
+        run: brew install cmake protobuf
+      - name: Install build tools on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes cmake libclang-dev protobuf-compiler libprotobuf-dev
+      # The suites work offline. These two checks download the crates and the advisory databases.
+      - name: Download what the suites use
+        run: bash scripts/check.sh deny audit
+      - name: Run every test suite
+        run: for suite in scripts/tests/*-test.sh; do bash "$suite"; done

@@ -11,7 +11,11 @@ name = "sig-comm"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
+qrcode.workspace = true
+sig-comm-contract.workspace = true
 sig-comm-core.workspace = true
+sig-comm-platform.workspace = true
 
 [lints]
 workspace = true

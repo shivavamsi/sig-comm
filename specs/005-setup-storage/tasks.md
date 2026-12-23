@@ -8,12 +8,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/005-setup-storage/spec.md` and `specs/005-setup-storage/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Review `specs/005-setup-storage/data-model.md` and `docs/dependencies.md` for rusqlite with bundled SQLite, nix and log. Register store and platform manifests in `Cargo.toml` via `crates/store/Cargo.toml` and `crates/platform/Cargo.toml` with locked pins and shared safety settings.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/005-setup-storage/spec.md` and `specs/005-setup-storage/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Review `specs/005-setup-storage/data-model.md` and `docs/dependencies.md` for rusqlite with bundled SQLite, nix and log. Register store and platform manifests in `Cargo.toml` via `crates/store/Cargo.toml` and `crates/platform/Cargo.toml` with locked pins and shared safety settings.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Use `crates/platform/tests/private_files.rs` to reject symlinks, wrong owners, unexpected files and weak modes before writing `crates/platform/src/private_files.rs`. Verify 0700 directories and 0600 files before opening data.
+- [X] T003 Use `crates/platform/tests/private_files.rs` to reject symlinks, wrong owners, unexpected files and weak modes before writing `crates/platform/src/private_files.rs`. Verify 0700 directories and 0600 files before opening data.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -29,14 +29,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add behavior tests in `crates/store/tests/storage.rs`. Reject a competing process, damaged header and newer schema without modifying any byte. Simulate a failed full sync and require no acknowledgement.
-- [ ] T005 [P] [US1] Add integration tests in `crates/store/tests/forced_stops.rs`. Run 1,000 forced stops on both sides of commit. Compare all committed records and allow only a whole transaction or no change for interrupted saves.
+- [X] T004 [P] [US1] Add behavior tests in `crates/store/tests/storage.rs`. Reject a competing process, damaged header and newer schema without modifying any byte. Simulate a failed full sync and require no acknowledgement.
+- [X] T005 [P] [US1] Add integration tests in `crates/store/tests/forced_stops.rs`. Run 1,000 forced stops on both sides of commit. Compare all committed records and allow only a whole transaction or no change for interrupted saves.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Acquire the exclusive lock in `crates/store/src/owner_lock.rs` before opening the versioned layout in `crates/store/src/schema.rs`. Reject incompatible layouts without repair or reinitialization.
-- [ ] T007 [US1] Implement open, commit, rollback and close in `crates/store/src/lib.rs` using bundled SQLite, WAL, synchronous FULL, fullfsync and secure deletion. Keep the connection private to its owner.
-- [ ] T008 [US1] Run the focused checks and the independent test for US1 in `specs/005-setup-storage/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T006 [US1] Acquire the exclusive lock in `crates/store/src/owner_lock.rs` before opening the versioned layout in `crates/store/src/schema.rs`. Reject incompatible layouts without repair or reinitialization.
+- [X] T007 [US1] Implement open, commit, rollback and close in `crates/store/src/lib.rs` using bundled SQLite, WAL, synchronous FULL, fullfsync and secure deletion. Keep the connection private to its owner.
+- [X] T008 [US1] Run the focused checks and the independent test for US1 in `specs/005-setup-storage/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Keep private data private (Priority: P1)
 
@@ -48,13 +48,13 @@
 
 ### Tests for User Story 2
 
-- [ ] T009 [P] [US2] Add behavior tests in `crates/daemon/tests/private_logs.rs`. Inject sensitive sentinel values and library logs. Check five rotating 2 MB files and no raw text. Check in `crates/store/tests/storage.rs` that deleted content no longer appears in the database file.
-- [ ] T010 [P] [US2] Add integration tests in `crates/platform/tests/disk_encryption.rs`. Simulate encryption on, off, unknown and a hung check while ensuring operation continues without leaking output. Attempt reads from another account in `crates/platform/tests/private_files.rs`.
+- [X] T009 [P] [US2] Add behavior tests in `crates/daemon/tests/private_logs.rs`. Inject sensitive sentinel values and library logs. Check five rotating 2 MB files and no raw text. Check in `crates/store/tests/storage.rs` that deleted content no longer appears in the database file.
+- [X] T010 [P] [US2] Add integration tests in `crates/platform/tests/disk_encryption.rs`. Simulate encryption on, off, unknown and a hung check while ensuring operation continues without leaking output. Attempt reads from another account in `crates/platform/tests/private_files.rs`.
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] Restrict `crates/core/src/log_event.rs` to fixed events, counts and reasons. Rotate in `crates/daemon/src/log_files.rs`, dropping third-party records and unsafe fields. State in `docs/architecture.md` that logical deletion cannot guarantee forensic erasure.
-- [ ] T012 [US2] Implement `crates/platform/src/disk_encryption.rs` with the fixed fdesetup path, five-second timeout, startup and daily checks. Expose and clear nonblocking warnings.
+- [X] T011 [US2] Restrict `crates/core/src/log_event.rs` to fixed events, counts and reasons. Rotate in `crates/daemon/src/log_files.rs`, dropping third-party records and unsafe fields. State in `docs/architecture.md` that logical deletion cannot guarantee forensic erasure.
+- [X] T012 [US2] Implement `crates/platform/src/disk_encryption.rs` with the fixed fdesetup path, five-second timeout, startup and daily checks. Expose and clear nonblocking warnings.
 - [ ] T013 [US2] Run the focused checks and the independent test for US2 in `specs/005-setup-storage/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions. Check the deletion warning in `docs/architecture.md`.
 
 ## Phase 5: User Story 3 - Stay within the disk budget (Priority: P2)
@@ -67,18 +67,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T014 [P] [US3] Add behavior tests in `crates/store/tests/storage.rs`. Test below, at and above the 50 MB default, a valid increase, rejected shrink and every count limit in the model.
-- [ ] T015 [P] [US3] Add integration tests in `crates/store/tests/forced_stops.rs`. Fill storage under sustained writes, exhaust physical disk separately and verify outstanding work can still use the reserved budget when physically available.
+- [X] T014 [P] [US3] Add behavior tests in `crates/store/tests/storage.rs`. Test below, at and above the 50 MB default, a valid increase, rejected shrink and every count limit in the model.
+- [X] T015 [P] [US3] Add integration tests in `crates/store/tests/forced_stops.rs`. Fill storage under sustained writes, exhaust physical disk separately and verify outstanding work can still use the reserved budget when physically available.
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] Define collection caps in `crates/core/src/limits.rs` and byte accounting in `crates/store/src/budget.rs`. Charge database, WAL, shared and temporary files, reserve 5 MB, limit pages and checkpoint at 1 MB.
-- [ ] T017 [US3] Enforce admission before changes in `crates/store/src/lib.rs`. Refuse over-budget work without evicting committed records and retain the previous budget on invalid reload.
-- [ ] T018 [US3] Run the focused checks and the independent test for US3 in `specs/005-setup-storage/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
+- [X] T016 [US3] Define collection caps in `crates/core/src/limits.rs` and byte accounting in `crates/store/src/budget.rs`. Charge database, WAL, shared and temporary files, reserve 5 MB, limit pages and checkpoint at 1 MB.
+- [X] T017 [US3] Enforce admission before changes in `crates/store/src/lib.rs`. Refuse over-budget work without evicting committed records and retain the previous budget on invalid reload.
+- [X] T018 [US3] Run the focused checks and the independent test for US3 in `specs/005-setup-storage/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify ownership, exclusive open, sync failure and bounded growth with no sensitive logs, including library diagnostics.
+- [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify ownership, exclusive open, sync failure and bounded growth with no sensitive logs, including library diagnostics.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/005-setup-storage/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/005-setup-storage/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Measure fully synced saves below 15 ms p99 on the reference Mac with `crates/store/tests/forced_stops.rs`. Recheck all files as another ordinary user and search rotated logs for private test values.
 

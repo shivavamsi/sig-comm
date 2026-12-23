@@ -58,11 +58,14 @@ in order. Each row names one accountable spec and a test task in its task list.
 | T11 | An app reaches admin commands or changes settings, or a fake daemon takes its content | Reject non-root or unknown control peers before parsing. Refuse weakly protected settings. Refuse a false service peer before sending content. | [006 T004](../specs/006-setup-privileges/tasks.md) | A compromised administrator can replace the daemon. |
 | T12 | A recycled UID or stalled reader steals or blocks events | Reject reads and acks from a recreated app. Disconnect stalled readers and preserve pending events. | [015 T005](../specs/015-deliver-to-apps/tasks.md) | Exhaustion can stall the shared upstream stream. |
 | T13 | A caller reads status it has no right to, or crowds out other callers | Check the user ID before answering. Users see their own queues, only root sees totals, nobody sees identities or text. Limit connections and answer time. | [019 T004](../specs/019-report-health/tasks.md) | A configured user can fill the status connections and delay others. |
-| T14 | An unintended link hands the daemon to another account | Allow one short-lived attempt, show the linked account ID and activate only after root confirms it. | [008 T006](../specs/008-link-account/tasks.md) | Root can confirm an account ID without comparing it. |
+| T14 | An unintended link hands the daemon to another account | Allow one attempt of at most 5 minutes, with a new code every 45 seconds, drawn only on a terminal. Show the account's number and ID and activate only after root types `yes`. Refuse anyone but root, a second attempt and a late confirmation. | [008 T006](../specs/008-link-account/tasks.md) | Root can confirm an account without comparing it. A photographed code can be answered with another account while it is on offer. |
 | T15 | Installing or removing the service takes over an unrelated account or path, or leaves keys readable | Refuse an unrelated account, links and unsafe folders before any change. Remove only our own items, ask before deleting data and restrict kept data to root. | [021 T004](../specs/021-install-macos-service/tasks.md) | The programs being installed are trusted as supplied. |
 | T16 | A tampered or failed upgrade runs unverified code, loses data or restores old session state | Verify checksums on a root-owned copy, hold traffic until ready and restore the old version only before traffic is allowed. | [022 T005](../specs/022-upgrade-safely/tasks.md) | Checksums are not signatures, so their source must be trusted. No return once traffic is allowed. |
 | T17 | Text or a name from a sender controls the operator's terminal | Escape control and direction characters in untrusted fields. Never run received text as a command. | [020 T006](../specs/020-terminal-messaging/tasks.md) | Ordinary look-alike characters can still mislead a reader. |
 | T18 | A proposed change runs its code in the automated checks and gains access to the project | Give the checks read access, no secrets, no saved credentials, pinned actions and a 30-minute limit. Refuse a workflow that asks for more. | [003 T016](../specs/003-build-empty-project/tasks.md) | Someone who can already push can edit the workflow. The hosting service's settings decide what a change from a fork receives. |
+
+Further tests cover planted links, a second daemon, damaged data and a full disk
+([005 T004](../specs/005-setup-storage/tasks.md)).
 
 Further tests cover sources, licenses, advisories, boundaries and exceptions for T08
 ([004 T012](../specs/004-setup-dependencies/tasks.md)).
@@ -78,6 +81,73 @@ status limits for T13 ([014 T014](../specs/014-connect-local-apps/tasks.md)), re
 ([021 T014](../specs/021-install-macos-service/tasks.md)), interrupted upgrades for T16
 ([022 T012](../specs/022-upgrade-safely/tasks.md)) and the root `pending` list for T17
 ([009 T003](../specs/009-setup-trust/tasks.md)).
+
+A false server is part of T01 and T07: the connection is verified against Signal's own certificate and no
+setting changes that ([007 T010](../specs/007-connect-to-signal/tasks.md)). A flood that fills memory is
+held to 64 envelopes and 4 MB, including what the network library has read
+([007 T005](../specs/007-connect-to-signal/tasks.md)). A wrong or manipulated clock is doubted after sleep,
+a change or disagreement with Signal ([007 T011](../specs/007-connect-to-signal/tasks.md)). A clock set
+forward looks like sleep, so it can end a wait that Signal asked for early. Signal then asks again.
+
+Linking opens two further connections to Signal: one for the code and one for the request that adds the
+device. Both check Signal's certificate as the message connection does, and may read 128 KiB without a whole
+message ([008 T006](../specs/008-link-account/tasks.md)). The phone's answer is refused unless it decrypts
+with that code's key and is complete. The backup key, master key and account entropy it carries are not
+kept. The new account keys and password are saved in one change, only after Signal accepted them. A lost
+reply can leave an unused device on the account, which the command tells root to remove. When Signal stops
+accepting the device, the daemon stops connecting until root links again
+([008 T012](../specs/008-link-account/tasks.md)). Relinking retires the old link's data before anything
+is served ([008 T016](../specs/008-link-account/tasks.md)).
+
+Permission goes to an authenticated account ID and nothing else, so a copied name or a reassigned number
+grants nothing ([009 T005](../specs/009-setup-trust/tasks.md)). A changed identity suspends the contact
+through removal, approval, restart and relink; only a confirmed `verify` of the current identity ends it. If a
+suspension cannot be saved, no message is handled until it can
+([009 T015](../specs/009-setup-trust/tasks.md)). Strangers are looked at 60 times a minute and listed 100 at
+a time, so a flood of new accounts can push a real request off the list, and past either limit a request is
+dropped unlisted. Signal's server tells the sender of a message that did not hide its sender that it was
+delivered, once sig-comm acknowledges it. A phone number given to `trust contact` stays in the shell history
+and shows in the process list while the command runs. The owner has not yet accepted the exposures named in
+this paragraph.
+
+A message is read only from an approved contact or another device of the account, once the sender
+certificate or the session shows who wrote it. The session change, the event or the counted discard and the
+record of the delivery are saved in one change, and only then is Signal told
+([011 T005](../specs/011-receive-direct-messages/tasks.md)). Only a standalone text becomes an event. A panic
+while one message is taken in is caught, counted and acknowledged; any other panic still ends the process.
+What cannot be saved stays with Signal. Up to 63 such messages wait in memory, after which nothing more is
+taken in for anyone and status says so ([011 T011](../specs/011-receive-direct-messages/tasks.md)). Each
+contact may add 20 texts a minute, or what root set. Texts wait unencrypted in the data folder until an app
+takes them. No app can before M2, so 500 texts, or a full data budget, pause receiving until a contact is
+removed. A repeated delivery is recognised for 45 days and 50,000 deliveries; after that a repeat is refused
+only while the session still remembers it. A message that cannot be decrypted is counted and dropped. The
+owner has not yet accepted the exposures named in this paragraph.
+
+Only a trusted, unsuspended contact is asked to send such a message again: at most once an hour for each of
+their devices and five times a day in all, remembered across restarts, and never a stranger or the account's
+own devices ([010 T012](../specs/010-maintain-sessions/tasks.md)). The request itself is not encrypted to the
+contact, as in Signal's apps, and travels over the authenticated connection. A contact's own request is
+honoured only when it names our device and the session still in use. All changes to sessions and keys are
+made by one thread, and a private key is saved before its public half is uploaded. A contact can make a
+session grow by leaving gaps in what they send, so one over 160 KiB is dropped and started anew, which loses
+the keys for messages still on their way ([010 T006](../specs/010-maintain-sessions/tasks.md)). The owner has
+not yet accepted the exposures named in this paragraph.
+
+A text goes only to an approved contact who is not suspended and whose chat's disappearing-message timer is
+known to be off, never to a stranger, a group or the account itself. Trust, timer and expiry are checked in
+the same change that saves the attempt, and only then is anything sent. A contact removed after that change
+may still receive that one part. An attempt whose answer is lost, or that Signal answers with anything that
+does not prove it took nothing, ends the send as `unknown`
+([012 T012](../specs/012-send-direct-messages/tasks.md)). The contact's keys are taken only when they hold
+the approved identity; another identity suspends the contact. Sends go over the authenticated connection, so
+Signal's servers see which account writes to which, when, and about how long the message is: its length is
+padded to steps of 80 bytes. Each accepted message is copied, encrypted, to the account's other devices, so
+whoever holds one of them can read what was sent. A copy is tried once and never changes the result. A
+contact who writes to the phone number's identity is sent the signature that ties it to the account's, as
+Signal's apps do. The owner has not yet accepted the exposures named in this paragraph.
+
+The T11 checks judge a file or folder by its owner, group and permissions. They do not read extended
+access lists, which only an administrator can add to sig-comm's folders.
 
 ## App obligations
 

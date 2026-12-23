@@ -8,12 +8,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/011-receive-direct-messages/spec.md` and `specs/011-receive-direct-messages/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/011-receive-direct-messages/spec.md` and `specs/011-receive-direct-messages/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Confirm the official message ID, envelope sizes and supported text forms from `specs/011-receive-direct-messages/research.md` against the pins. Follow the confirmed IN-6 rule for attached continuations above 2,048 bytes. Record the observed behavior in `docs/evidence/m1.md`.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Write malformed-envelope properties in `crates/signal/tests/envelope.rs` before implementing `crates/signal/src/envelope.rs`. Bound size at 256 KiB, reject missing server IDs and excessive nesting, and keep unsupported content denied by default.
+- [X] T003 Write malformed-envelope properties in `crates/signal/tests/envelope.rs` before implementing `crates/signal/src/envelope.rs`. Bound size at 256 KiB, reject missing server IDs and excessive nesting, and keep unsupported content denied by default.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -29,15 +29,15 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add behavior tests in `crates/store/tests/duplicates.rs`. Check equal sender and timestamp with distinct server IDs, duplicates across restarts and links, a missing ID, 50,000 records and the 45-day age cutoff. At 50,001 records replay the evicted ID while its event is still waiting. Require no second event.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Run 1,000 forced stops around commit and acknowledgement. Inject storage failure, trust loss and an envelope panic. Require no premature acknowledgement or second event and a working next message. Relink and require the old waiting events, duplicate records and timers to be gone. Require a panic outside the envelope boundary, on the same thread after a contained one, to end a child process.
+- [X] T004 [P] [US1] Add behavior tests in `crates/store/tests/duplicates.rs`. Check equal sender and timestamp with distinct server IDs, duplicates across restarts and links, a missing ID, 50,000 records and the 45-day age cutoff. At 50,001 records replay the evicted ID while its event is still waiting. Require no second event.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Run 1,000 forced stops around commit and acknowledgement. Inject storage failure, trust loss and an envelope panic. Require no premature acknowledgement or second event and a working next message. Relink and require the old waiting events, duplicate records and timers to be gone. Require a panic outside the envelope boundary, on the same thread after a contained one, to end a child process.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Define link plus server ID in `crates/core/src/delivery_identity.rs` and eligible text in `crates/core/src/text_message.rs`. Give each saved event an immutable random ID and chat-local order.
-- [ ] T007 [US1] Persist content-free duplicate records in `crates/store/src/duplicates.rs`. Commit trusted session changes and an event or counted discard together in `crates/store/src/incoming.rs`. Protect pending event identity even under record eviction. Retire events, duplicate records and timers with their link in `crates/store/src/account.rs`.
-- [ ] T008 [US1] Implement `crates/daemon/src/receiving.rs` with state-thread rechecks, rollback and counted per-envelope fault handling. Acknowledge Signal only after commit. Leave outbound commit testing to 012 T012. Mark the envelope boundary so the 006 panic hook lets only that panic unwind, and clear the mark on return.
-- [ ] T009 [US1] Run the focused checks and the independent test for US1 in `specs/011-receive-direct-messages/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T006 [US1] Define link plus server ID in `crates/core/src/delivery_identity.rs` and eligible text in `crates/core/src/text_message.rs`. Give each saved event an immutable random ID and chat-local order.
+- [X] T007 [US1] Persist content-free duplicate records in `crates/store/src/duplicates.rs`. Commit trusted session changes and an event or counted discard together in `crates/store/src/incoming.rs`. Protect pending event identity even under record eviction. Retire events, duplicate records and timers with their link in `crates/store/src/account.rs`.
+- [X] T008 [US1] Implement `crates/daemon/src/receiving.rs` with state-thread rechecks, rollback and counted per-envelope fault handling. Acknowledge Signal only after commit. Leave outbound commit testing to 012 T012. Mark the envelope boundary so the 006 panic hook lets only that panic unwind, and clear the mark on return.
+- [X] T009 [US1] Run the focused checks and the independent test for US1 in `specs/011-receive-direct-messages/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Limit floods (Priority: P1)
 
@@ -49,14 +49,14 @@
 
 ### Tests for User Story 2
 
-- [ ] T010 [P] [US2] Add behavior tests in `crates/signal/tests/content.rs`. Check 65,536/65,537 UTF-8 bytes and 20/21 distinct messages per rolling minute across chats, including duplicates and configured limits.
-- [ ] T011 [P] [US2] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Flood strangers and one trusted sender, fill 500 events or the byte budget and exhaust 64 envelopes or 4 MB. Require bounded work, pressure reporting and recovery when capacity returns.
+- [X] T010 [P] [US2] Add behavior tests in `crates/signal/tests/content.rs`. Check 65,536/65,537 UTF-8 bytes and 20/21 distinct messages per rolling minute across chats, including duplicates and configured limits.
+- [X] T011 [P] [US2] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Flood strangers and one trusted sender, fill 500 events or the byte budget and exhaust 64 envelopes or 4 MB. Require bounded work, pressure reporting and recovery when capacity returns.
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Apply configurable rolling windows in `crates/core/src/sender_rate.rs` and admission outcomes in `crates/core/src/admission.rs`. Discard and count excess without replies while preserving capacity for eligible peers.
-- [ ] T013 [US2] Pause affected traffic without acknowledgement in `crates/daemon/src/receiving.rs`. Reuse the bounded inbound buffer, signal shared interruption at saturation and resume safely on available space.
-- [ ] T014 [US2] Run the focused checks and the independent test for US2 in `specs/011-receive-direct-messages/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T012 [US2] Apply configurable rolling windows in `crates/core/src/sender_rate.rs` and admission outcomes in `crates/core/src/admission.rs`. Discard and count excess without replies while preserving capacity for eligible peers.
+- [X] T013 [US2] Pause affected traffic without acknowledgement in `crates/daemon/src/receiving.rs`. Reuse the bounded inbound buffer, signal shared interruption at saturation and resume safely on available space.
+- [X] T014 [US2] Run the focused checks and the independent test for US2 in `specs/011-receive-direct-messages/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Ignore everything else (Priority: P2)
 
@@ -68,19 +68,19 @@
 
 ### Tests for User Story 3
 
-- [ ] T015 [P] [US3] Add behavior tests in `crates/signal/tests/content.rs`. Classify standalone text, echoes, history, edits, deletes, captions, reactions, receipts and timer changes. Reject attached continuations as long_text without partial display.
-- [ ] T016 [P] [US3] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Process a control-only envelope and versioned disappearing text. Verify no download, app event, receipt or stored body and no rollback to an older timer.
+- [X] T015 [P] [US3] Add behavior tests in `crates/signal/tests/content.rs`. Classify standalone text, echoes, history, edits, deletes, captions, reactions, receipts and timer changes. Reject attached continuations as long_text without partial display.
+- [X] T016 [P] [US3] Add integration tests in `crates/daemon/tests/receiving_forced_stops.rs`. Process a control-only envelope and versioned disappearing text. Verify no download, app event, receipt or stored body and no rollback to an older timer.
 
 ### Implementation for User Story 3
 
-- [ ] T017 [US3] Implement strict classification in `crates/signal/src/content.rs`. Route necessary controls separately in `crates/daemon/src/receiving.rs` and update only newer timer versions in `crates/store/src/incoming.rs`, including own-phone updates.
-- [ ] T018 [US3] Run the focused checks and the independent test for US3 in `specs/011-receive-direct-messages/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T017 [US3] Implement strict classification in `crates/signal/src/content.rs`. Route necessary controls separately in `crates/daemon/src/receiving.rs` and update only newer timer versions in `crates/store/src/incoming.rs`, including own-phone updates.
+- [X] T018 [US3] Run the focused checks and the independent test for US3 in `specs/011-receive-direct-messages/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Trace duplicate suppression, hostile parsing, storage pressure and commit-before-acknowledgement through crash cases.
+- [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Trace duplicate suppression, hostile parsing, storage pressure and commit-before-acknowledgement through crash cases.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/011-receive-direct-messages/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/011-receive-direct-messages/spec.md`. List failures and skipped checks with reasons.
-- [ ] T021 Record measured receipt-to-acknowledgement latency against 30 ms, duplicate budget, ID collision observations, withheld acknowledgements and impact on unrelated traffic in `docs/evidence/m1.md`. Separate simulation from official app observations.
+- [X] T021 Record measured receipt-to-acknowledgement latency against 30 ms, duplicate budget, ID collision observations, withheld acknowledgements and impact on unrelated traffic in `docs/evidence/m1.md`. Separate simulation from official app observations.
 
 ## Dependencies & Execution Order
 

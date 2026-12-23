@@ -5,6 +5,8 @@ sig-comm is an unofficial Signal client. Signal does not endorse or support it.
 
 See the [application architecture](docs/architecture.md), [decision records](docs/architecture.md#decision-records)
 and [threat model](docs/threat-model.md). Run `scripts/check-traceability.sh` to check their coverage.
-Run `bash scripts/check.sh` to run every check. The automated checks also run every suite in `scripts/tests`.
+Run `bash scripts/check.sh` while working. It leaves out the longest tests; add `--all` before a commit,
+as the automated checks do. The suites in `scripts/tests` test the check itself and run when what they test
+changes, and weekly.
 
 sig-comm is licensed [AGPL-3.0-only](LICENSE). See its [dependencies](docs/dependencies.md).

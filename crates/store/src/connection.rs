@@ -1,0 +1,89 @@
+//! The little that is kept about the connection to Signal: a delay Signal asked for, and the last
+//! time the clock was known to be right.
+
+use std::time::{Duration, SystemTime};
+
+use sig_comm_core::limits::Collection;
+use sig_comm_core::reconnect::RequestedDelay;
+
+use crate::{Purpose, Store, StoreError, unavailable};
+
+const REQUESTED_DELAY: &[u8] = b"requested-delay";
+const LATEST_TRUSTED_TIME: &[u8] = b"trusted-time";
+
+/// Times are stored as milliseconds, in eight bytes each.
+fn milliseconds(duration: Duration) -> [u8; 8] {
+    u64::try_from(duration.as_millis())
+        .unwrap_or(u64::MAX)
+        .to_be_bytes()
+}
+
+fn since_epoch(time: SystemTime) -> Duration {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+fn read_duration(bytes: &[u8]) -> Result<Duration, StoreError> {
+    let bytes = bytes.try_into().map_err(unavailable)?;
+    Ok(Duration::from_millis(u64::from_be_bytes(bytes)))
+}
+
+fn read_time(bytes: &[u8]) -> Result<SystemTime, StoreError> {
+    SystemTime::UNIX_EPOCH
+        .checked_add(read_duration(bytes)?)
+        .ok_or(StoreError::Unavailable)
+}
+
+impl Store {
+    /// # Errors
+    /// Fails when the data cannot be read or is not a delay.
+    pub fn requested_delay(&self) -> Result<Option<RequestedDelay>, StoreError> {
+        let Some(value) = self.connection_record(REQUESTED_DELAY)? else {
+            return Ok(None);
+        };
+        let (until, length) = value.split_at_checked(8).ok_or(StoreError::Unavailable)?;
+        Ok(Some(RequestedDelay::saved(
+            read_time(until)?,
+            read_duration(length)?,
+        )))
+    }
+
+    /// Saves the delay, or forgets it once it has passed.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be written.
+    pub fn save_requested_delay(
+        &mut self,
+        delay: Option<RequestedDelay>,
+    ) -> Result<(), StoreError> {
+        self.write(Purpose::Completion, |transaction| {
+            let Some(delay) = delay else {
+                return transaction.delete_record(Collection::ConnectionState, REQUESTED_DELAY);
+            };
+            let until = milliseconds(since_epoch(delay.until()));
+            let value = [until, milliseconds(delay.length())].concat();
+            transaction.put_record(Collection::ConnectionState, REQUESTED_DELAY, &value)
+        })
+    }
+
+    /// # Errors
+    /// Fails when the data cannot be read or is not a time.
+    pub fn latest_trusted_time(&self) -> Result<Option<SystemTime>, StoreError> {
+        self.connection_record(LATEST_TRUSTED_TIME)?
+            .map(|value| read_time(&value))
+            .transpose()
+    }
+
+    /// # Errors
+    /// Fails when the data cannot be written.
+    pub fn save_latest_trusted_time(&mut self, time: SystemTime) -> Result<(), StoreError> {
+        let value = milliseconds(since_epoch(time));
+        self.write(Purpose::Completion, |transaction| {
+            transaction.put_record(Collection::ConnectionState, LATEST_TRUSTED_TIME, &value)
+        })
+    }
+
+    fn connection_record(&self, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
+        self.read(|transaction| transaction.record(Collection::ConnectionState, key))
+    }
+}
