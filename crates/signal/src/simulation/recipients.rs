@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use libsignal_protocol::{
     CiphertextMessage, DeviceId as SignalDeviceId, GenericSignedPreKey, IdentityKey,
@@ -265,8 +265,8 @@ pub(super) struct Directory {
     pub(super) lookup_failures: VecDeque<DeviceLookupFailure>,
     pub(super) loses_next_answer: bool,
     pub(super) answer_delay: Duration,
-    /// Submissions to other accounts that reached the server.
-    pub(super) submissions: usize,
+    /// When each submission to another account reached the server.
+    pub(super) submitted: Vec<Instant>,
     /// Those to the sender's own account, which carry copies.
     pub(super) copies: usize,
     pub(super) lookups: usize,
@@ -385,7 +385,7 @@ impl Directory {
         if submission.destination == sender.0 {
             self.copies += 1;
         } else {
-            self.submissions += 1;
+            self.submitted.push(Instant::now());
         }
         if let Some(refusal) = self.refusals.pop_front() {
             return refusal;

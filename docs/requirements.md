@@ -138,6 +138,9 @@ Signal account  <-->  sig-commd (_sigcomm)  <-->  local apps via Unix socket
 - **TR-8** No replies, delivery/read receipts, typing indicators or recovery messages to untrusted
   senders. Transport acknowledgements to Signal are separate. Approved group traffic is visible
   to the whole group. This rule covers only the daemon's own behavior.
+- **TR-9** The administrator can give an approved contact another name. Approval, identity, suspension,
+  sessions, chat assignments, waiting messages and queued sends stay. Refuse a name a contact has, and
+  refuse while the settings file gives an app the old name without the new one.
 
 ### Operator workflow
 
@@ -150,6 +153,7 @@ sudo sig-comm verify <alias>
 sudo sig-comm trust group <group-id> --as <alias>
 sudo sig-comm confirm-group <alias>
 sudo sig-comm untrust <alias>
+sudo sig-comm rename <alias> <new-alias>
 sudo sig-comm list
 sudo sig-comm reload
 ```

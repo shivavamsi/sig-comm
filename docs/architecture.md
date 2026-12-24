@@ -87,7 +87,7 @@ also applies to tests, apart from test tools.
 | Crate | Single responsibility | May depend on |
 | --- | --- | --- |
 | `core` | Decide: trust, admission, limits, delays, send outcomes, formatting, health | Standard library, `unicode-segmentation` (017) |
-| `contract` | Define and check the app, control and status message formats | `core`, `serde`, `serde_json` |
+| `contract` | Define and check the app, control and status message formats, and the records of an installation (021) and an upgrade (022) | `core`, `serde`, `serde_json` |
 | `store` | Save and load state in transactions, within the budget | `core`, `rusqlite` |
 | `signal` | Talk to Signal and run protocol steps | `core`, libsignal, `prost`, `tokio`, `http`, `serde_json`, `base64`, `rand`, `async-trait` |
 | `platform` | Everything specific to an operating system | `core`, `nix` |
@@ -137,7 +137,7 @@ fail together. That makes `store` the owner.
 | Owner | Requirement IDs |
 | --- | --- |
 | platform | PF-1 IPC-1 RS-1 RS-5 RS-9 |
-| core | TR-1 TR-2 TR-3 TR-4 TR-5 TR-6 TR-7 TR-8 IN-2 IN-4 IN-5 IN-6 OUT-1 OUT-2 OUT-4 OUT-5 OUT-6 OUT-7 NF-5 NF-6 |
+| core | TR-1 TR-2 TR-3 TR-4 TR-5 TR-6 TR-7 TR-8 TR-9 IN-2 IN-4 IN-5 IN-6 OUT-1 OUT-2 OUT-4 OUT-5 OUT-6 OUT-7 NF-5 NF-6 |
 | contract | IN-1 IPC-3 IPC-4 |
 | store | SP-2 IN-3 OUT-3 IPC-5 RS-4 RS-7 NF-8 |
 | signal | SP-3 SP-4 SP-5 |

@@ -2,13 +2,15 @@
 
 pub mod commands;
 pub mod display;
+pub mod machine;
 pub mod messaging_session;
+mod service_files;
 pub mod terminal;
 
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::error::ErrorKind as UsageErrorKind;
@@ -16,7 +18,7 @@ use clap::{Parser, Subcommand};
 use sig_comm_contract::client::{ClientError, ControlClient, connect_to_daemon};
 use sig_comm_contract::rejection::Rejection;
 use sig_comm_core::host::ROOT_USER;
-use sig_comm_core::layout::{DEFAULT_BASE_FOLDER, Layout, SERVICE_ACCOUNT};
+use sig_comm_core::layout::{DEFAULT_BASE_FOLDER, InstallPaths, Layout, SERVICE_ACCOUNT};
 use sig_comm_core::name::Name;
 use sig_comm_core::safe_text::printable;
 use sig_comm_platform::Host;
@@ -24,8 +26,10 @@ use sig_comm_platform::accounts::user_id_of;
 use sig_comm_platform::private_files::effective_user_id;
 
 use crate::commands::{
-    Outcome, chat, inbox, link, list, listen, pending, reload, send, status, trust, untrust, verify,
+    Outcome, chat, inbox, install, link, list, listen, pending, reload, rename, send, status,
+    trust, uninstall, untrust, upgrade, verify,
 };
+use crate::machine::ThisMac;
 use crate::messaging_session::{Failure, Session};
 use crate::terminal::StandardTerminal;
 
@@ -51,6 +55,32 @@ enum Command {
     Admin(AdminCommand),
     #[command(flatten)]
     Messaging(MessagingCommand),
+    #[command(flatten)]
+    Service(ServiceCommand),
+}
+
+/// Run with administrator rights on the Mac that runs the daemon.
+#[derive(Debug, Clone, Subcommand)]
+enum ServiceCommand {
+    /// Install the service from the folder that holds this program and sig-commd.
+    Install,
+    /// Replace the installed version with a newer release, or finish an interrupted upgrade.
+    Upgrade {
+        /// The folder of the release.
+        #[arg(required_unless_present = "recover", requires = "sha256")]
+        folder: Option<PathBuf>,
+        /// The checksum of release.json that the release build printed.
+        #[arg(long, value_name = "VALUE", requires = "folder")]
+        sha256: Option<String>,
+        /// Finish or undo an upgrade that was interrupted.
+        #[arg(long, conflicts_with_all = ["folder", "sha256"])]
+        recover: bool,
+    },
+    /// Remove the service, keeping or deleting its keys and data.
+    Uninstall,
+    /// Write the release.json of the programs in a folder, for scripts/release.sh.
+    #[command(hide = true)]
+    DescribeRelease { folder: PathBuf },
 }
 
 /// Run under the account that the settings give the app `terminal`.
@@ -91,6 +121,13 @@ enum AdminCommand {
         /// The name given to the contact.
         alias: String,
     },
+    /// Give a contact another name. Their approval, sessions and waiting messages stay.
+    Rename {
+        /// The name the contact has.
+        alias: String,
+        /// The name to give them.
+        new_alias: String,
+    },
     /// Show a contact's safety number, and accept a changed one.
     Verify {
         /// The name given to the contact.
@@ -121,15 +158,50 @@ pub fn run() -> ExitCode {
     };
     match arguments.command {
         Command::Admin(command) => match administer(arguments.base_folder, command) {
-            Ok(Outcome::Completed(text)) => print(io::stdout(), &text, ExitCode::SUCCESS),
-            Ok(Outcome::Refused(text)) => print(io::stderr(), &text, ExitCode::from(REFUSED)),
-            Ok(Outcome::NoUsableAnswer) => fail(ClientError::BadAnswer),
+            Ok(outcome) => conclude(outcome),
             Err(error) => fail(error),
         },
+        Command::Service(_) if arguments.base_folder.is_some() => print(
+            io::stderr(),
+            "sig-comm: this command takes no --base-folder.\n",
+            ExitCode::from(USAGE_ERROR),
+        ),
+        Command::Service(command) => conclude(manage(&command)),
         Command::Messaging(command) => match exchange(arguments.base_folder, command) {
             Ok(()) => ExitCode::SUCCESS,
             Err(failure) => report(&failure),
         },
+    }
+}
+
+fn conclude(outcome: Outcome) -> ExitCode {
+    match outcome {
+        Outcome::Completed(text) => print(io::stdout(), &text, ExitCode::SUCCESS),
+        Outcome::Refused(text) => print(io::stderr(), &text, ExitCode::from(REFUSED)),
+        Outcome::NoUsableAnswer => fail(ClientError::BadAnswer),
+    }
+}
+
+/// Installs, upgrades or removes the service on this Mac.
+fn manage(command: &ServiceCommand) -> Outcome {
+    let paths = InstallPaths::new("/");
+    match command {
+        ServiceCommand::Install => {
+            let program = std::env::current_exe().ok();
+            match program.as_deref().and_then(Path::parent) {
+                Some(source) => install::run(source, &paths, &ThisMac),
+                None => Outcome::NoUsableAnswer,
+            }
+        }
+        ServiceCommand::Upgrade {
+            folder: Some(folder),
+            sha256: Some(sha256),
+            ..
+        } => upgrade::run(folder, sha256, &paths, &ThisMac),
+        // The parser asks for a folder and its checksum unless `--recover` is given.
+        ServiceCommand::Upgrade { .. } => upgrade::recover(&paths, &ThisMac),
+        ServiceCommand::Uninstall => uninstall::run(&paths, &ThisMac, &mut StandardTerminal),
+        ServiceCommand::DescribeRelease { folder } => upgrade::describe_release(folder),
     }
 }
 
@@ -149,17 +221,25 @@ fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Out
     // Every command but `status` is the administrator's, over the control socket.
     let control = || ControlClient::connect(&layout.control_socket(), service_user, &Host);
     match command {
-        AdminCommand::Status => status::run(connect_to_daemon(
-            &layout.status_socket(),
-            service_user,
-            &Host,
-        )?),
+        AdminCommand::Status => {
+            match connect_to_daemon(&layout.status_socket(), service_user, &Host) {
+                Ok(stream) => status::run(stream, status::ANSWER_TIME_LIMIT),
+                // A daemon held by an upgrade opens no status socket. It tells root over control.
+                Err(unreachable) => match control() {
+                    Ok(mut client) => status::ask(&mut client),
+                    Err(_) => Err(unreachable),
+                },
+            }
+        }
         AdminCommand::Reload => reload::run(&mut control()?, &mut StandardTerminal),
         AdminCommand::Link => link::run(&mut control()?, &mut StandardTerminal),
         AdminCommand::Trust {
             subject: TrustSubject::Contact { who, alias },
         } => trust::contact(&mut control()?, &mut StandardTerminal, &who, &alias),
         AdminCommand::Untrust { alias } => untrust::run(&mut control()?, &alias),
+        AdminCommand::Rename { alias, new_alias } => {
+            rename::run(&mut control()?, &alias, &new_alias)
+        }
         AdminCommand::Verify { alias } => {
             verify::run(&mut control()?, &mut StandardTerminal, &alias)
         }

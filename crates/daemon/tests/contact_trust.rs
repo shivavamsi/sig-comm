@@ -1067,3 +1067,73 @@ async fn does_not_take_a_suspended_contacts_message_again_once_verified() {
     // Suspending discards what already waited, so nothing at all is left.
     assert_eq!(texts, [""; 0]);
 }
+
+fn rename(alias: &str, new_alias: &str) -> Request {
+    Request::Rename {
+        alias: alias.to_owned(),
+        new_alias: new_alias.to_owned(),
+    }
+}
+
+#[test]
+fn renames_a_contact_who_stays_approved_and_suspended_as_before() {
+    let gateway = Gateway::new();
+    let mut alex = gateway.approved(1, "alex");
+    alex.change_identity();
+    gateway.settles(&alex.first_message());
+    let before = gateway.contact("alex");
+    assert!(before.is_suspended);
+
+    result_of(gateway.ask(rename("alex", "alexa")));
+
+    let renamed = ContactEntry {
+        alias: "alexa".to_owned(),
+        ..before
+    };
+    assert_eq!(gateway.contacts(), [renamed]);
+    // The changed identity is verified under the new name, and the old one is free again.
+    result_of(gateway.verification("alexa").accept());
+    assert!(!gateway.contact("alexa").is_suspended);
+    gateway.approved(2, "alex");
+}
+
+#[test]
+fn refuses_a_rename_it_cannot_make_and_changes_nothing() {
+    let gateway = Gateway::new();
+    gateway.approved(1, "alex");
+    gateway.approved(2, "sam");
+    let before = gateway.contacts();
+
+    for (alias, new_alias, reason) in [
+        ("nobody", "alexa", "No contact has that name."),
+        ("alex", "sam", "That name is already used."),
+        ("alex", "alex", "That name is already used."),
+    ] {
+        assert_eq!(reason_of(gateway.ask(rename(alias, new_alias))), reason);
+    }
+    for new_alias in ["", "Alexa", "a b", &"a".repeat(33)] {
+        reason_of(gateway.ask(rename("alex", new_alias)));
+    }
+    assert_eq!(gateway.contacts(), before);
+}
+
+/// A start reads the file, and takes a chat from an app that names no contact for it.
+#[test]
+fn refuses_a_rename_while_an_app_would_lose_the_chat_at_a_restart() {
+    let gateway = Gateway::new();
+    gateway.approved(1, "alex");
+    let app = |chats: &str| format!("[apps.agent]\nuser_id = 502\nchats = [{chats}]\n");
+    // Not reloaded: the file is what counts.
+    gateway.base.write_settings(&app("\"alex\""));
+
+    let reason = reason_of(gateway.ask(rename("alex", "alexa")));
+
+    assert!(reason.contains("apps.agent"), "{reason}");
+    gateway.base.write_settings("not settings at all");
+    reason_of(gateway.ask(rename("alex", "alexa")));
+    assert_eq!(gateway.contacts()[0].alias, "alex");
+
+    gateway.base.write_settings(&app("\"alex\", \"alexa\""));
+    result_of(gateway.ask(rename("alex", "alexa")));
+    assert_eq!(gateway.contacts()[0].alias, "alexa");
+}

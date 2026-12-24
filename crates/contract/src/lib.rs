@@ -4,6 +4,7 @@
 
 pub mod client;
 pub mod control;
+pub mod installation;
 pub mod lines;
 pub mod link;
 pub mod notification;
@@ -14,3 +15,4 @@ pub mod response;
 pub mod session;
 pub mod status;
 pub mod trust;
+pub mod upgrade;

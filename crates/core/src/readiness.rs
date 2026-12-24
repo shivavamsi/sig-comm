@@ -21,6 +21,8 @@ pub enum BlockReason {
     SignalVersionExpired,
     /// A changed identity was seen and the suspension could not be saved.
     DenialUnsaved,
+    /// An upgrade has asked the daemon to wait.
+    UpgradeHeld,
 }
 
 /// A reason without its details, which is all the log may carry.
@@ -40,6 +42,7 @@ pub enum BlockCode {
     DeviceRemoved,
     SignalVersionExpired,
     DenialUnsaved,
+    UpgradeHeld,
 }
 
 impl fmt::Display for BlockCode {
@@ -59,6 +62,7 @@ impl fmt::Display for BlockCode {
             Self::DeviceRemoved => "device-removed",
             Self::SignalVersionExpired => "signal-version-expired",
             Self::DenialUnsaved => "denial-unsaved",
+            Self::UpgradeHeld => "upgrade-held",
         })
     }
 }
@@ -81,6 +85,7 @@ impl BlockReason {
             Self::DeviceRemoved => BlockCode::DeviceRemoved,
             Self::SignalVersionExpired => BlockCode::SignalVersionExpired,
             Self::DenialUnsaved => BlockCode::DenialUnsaved,
+            Self::UpgradeHeld => BlockCode::UpgradeHeld,
         }
     }
 
@@ -102,6 +107,7 @@ impl BlockReason {
             Self::DeviceRemoved => "unlinked_by_phone",
             Self::SignalVersionExpired => "app_expired",
             Self::DenialUnsaved => "denial_unsaved",
+            Self::UpgradeHeld => crate::upgrade::HELD,
         }
     }
 
@@ -128,6 +134,7 @@ impl BlockReason {
             Self::DenialUnsaved => {
                 "A contact's changed identity cannot be saved, so no messages are handled."
             }
+            Self::UpgradeHeld => "An upgrade is in progress, so no messages are handled.",
         };
         text.to_owned()
     }
@@ -168,6 +175,7 @@ impl BlockReason {
             Self::DenialUnsaved => {
                 "Check the data folder, the disk and data_budget_mb, then run `sudo sig-comm reload`."
             }
+            Self::UpgradeHeld => "Finish it with `sudo sig-comm upgrade --recover`.",
         }
     }
 }

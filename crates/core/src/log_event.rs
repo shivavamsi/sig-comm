@@ -28,11 +28,14 @@ pub enum LogEvent {
     ClockDoubted,
     ClockTrusted,
     StopForced,
+    /// A thread stopped moving, and the watchdog ends the daemon.
+    Stalled,
     LinkStarted,
     Linked,
     DeviceRemoved,
     ContactApproved,
     ContactRemoved,
+    ContactRenamed,
     ContactSuspended,
     ContactVerified,
     KeysUploaded,
@@ -72,6 +75,7 @@ impl LogEvent {
             | Self::ConnectDelayed(_)
             | Self::ClockDoubted
             | Self::StopForced
+            | Self::Stalled
             | Self::DeviceRemoved
             | Self::ContactSuspended
             | Self::KeyRequestFailed(_)
@@ -96,6 +100,7 @@ impl LogEvent {
             | Self::Linked
             | Self::ContactApproved
             | Self::ContactRemoved
+            | Self::ContactRenamed
             | Self::ContactVerified
             | Self::KeysUploaded
             | Self::ReceivingResumed
@@ -153,10 +158,12 @@ impl fmt::Display for LogEvent {
             Self::ClockDoubted => "clock state=uncertain",
             Self::ClockTrusted => "clock state=certain",
             Self::StopForced => "stop-forced",
+            Self::Stalled => "stalled",
             Self::LinkStarted => "linking-started",
             Self::Linked => "linked",
             Self::ContactApproved => "contact-approved",
             Self::ContactRemoved => "contact-removed",
+            Self::ContactRenamed => "contact-renamed",
             Self::ContactSuspended => "contact-suspended",
             Self::ContactVerified => "contact-verified",
             Self::DeviceRemoved => "blocked cause=device-removed",

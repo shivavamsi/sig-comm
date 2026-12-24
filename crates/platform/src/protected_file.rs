@@ -24,7 +24,7 @@ pub struct Ownership {
 }
 
 impl Ownership {
-    fn of(metadata: &Metadata) -> Self {
+    pub(crate) fn of(metadata: &Metadata) -> Self {
         Self {
             user_id: metadata.uid(),
             group_id: metadata.gid(),

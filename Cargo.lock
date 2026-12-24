@@ -3064,6 +3064,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "qrcode",
+ "sha2",
  "sig-comm-contract",
  "sig-comm-core",
  "sig-comm-platform",

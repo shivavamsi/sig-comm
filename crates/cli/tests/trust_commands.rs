@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 
-use sig_comm_cli::commands::{Outcome, list, pending, reload, trust, untrust, verify};
+use sig_comm_cli::commands::{Outcome, list, pending, reload, rename, trust, untrust, verify};
 use sig_comm_cli::terminal::Terminal;
 use sig_comm_contract::client::{ClientError, ControlClient};
 use sig_comm_contract::control::{Answer, Details, to_line};
@@ -439,6 +439,21 @@ fn removes_a_contact_without_asking() {
 
     assert_eq!(received, [r#"{"command":"untrust","alias":"alex"}"#]);
     assert_eq!(completed(outcome), "alex is no longer trusted.\n");
+}
+
+#[test]
+fn renames_a_contact_and_says_what_has_to_follow() {
+    let (outcome, received) = converse(vec![Answer::done()], |client| {
+        rename::run(client, "alex", "alexa")
+    });
+
+    let sent = r#"{"command":"rename","alias":"alex","new_alias":"alexa"}"#;
+    assert_eq!(received, [sent]);
+    assert_eq!(
+        completed(outcome),
+        "alex is now alexa. Apps and scripts have to use the new name.\n\
+         If the settings file has the old name, remove it there and run `sudo sig-comm reload`.\n"
+    );
 }
 
 /// Two messages gone, two sends stopped, one of which Signal may have.

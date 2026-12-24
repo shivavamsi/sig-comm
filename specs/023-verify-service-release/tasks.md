@@ -8,6 +8,10 @@
 
 **Before coding** — Resolve the pending checks in the plan.
 
+**Not met on 2026-12-24** — T001 and T002 need M2 complete, 022 on a real Mac, a linked account and a
+contact. T008, T009, T013, T014, T018, T020 and T021 need the installed service, seven days or the
+owner's review. The code was written ahead of them. Of T008, the three latency trials are done.
+
 - Complete 022.
 
 ## Phase 1: Setup
@@ -17,7 +21,7 @@
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Write known-value cases for peak RSS, mean one-core CPU, decimal units, percentile boundaries and interrupted samples in `scripts/tests/measure-test.sh`. Confirm the missing measurements fail before implementing the collection scripts.
+- [X] T003 Write known-value cases for peak RSS, mean one-core CPU, decimal units, percentile boundaries and interrupted samples in `scripts/tests/measure-test.sh`. Confirm the missing measurements fail before implementing the collection scripts.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -33,13 +37,13 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add behavior tests in `scripts/tests/measure-test.sh`. Verify warm-up exclusion, one-second sampling, ten-minute duration, peak and mean calculations and the strict 0.5% and 50 ms cutoffs.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/latency.rs`. Check timing boundaries on the simulated connection including durable admission. Reject recipient timing, unrepresentative backlog or mixed live samples.
+- [X] T004 [P] [US1] Add behavior tests in `scripts/tests/measure-test.sh`. Verify warm-up exclusion, one-second sampling, ten-minute duration, peak and mean calculations and the strict 0.5% and 50 ms cutoffs.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/latency.rs`. Check timing boundaries on the simulated connection including durable admission. Reject recipient timing, unrepresentative backlog or mixed live samples.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Implement `scripts/measure-idle.sh` for 600 post-warm-up samples on the reference Mac. Record peak RSS against 30 MB and the 15 MB target and mean CPU below 0.5% of one core.
-- [ ] T007 [US1] Instrument `crates/daemon/tests/latency.rs` from final IPC byte to encrypted write with a warm session. Pace 1,000 single-part 1 KiB sends two seconds apart on controlled transport. Require p99 below 50 ms.
+- [X] T006 [US1] Implement `scripts/measure-idle.sh` for 600 post-warm-up samples on the reference Mac. Record peak RSS against 30 MB and the 15 MB target and mean CPU below 0.5% of one core.
+- [X] T007 [US1] Instrument `crates/daemon/tests/latency.rs` from final IPC byte to encrypted write with a warm session. Pace 1,000 single-part 1 KiB sends two seconds apart on controlled transport. Require p99 below 50 ms.
 - [ ] T008 [US1] Run three consecutive passing idle and latency trials. Measure reserve and storage at default and changed budgets. Record builds, workloads and separate live observations in `docs/evidence/m3.md`.
 - [ ] T009 [US1] Run both focused checks and the independent test for US1 in `specs/023-verify-service-release/spec.md`. Verify scenarios 1–2 in isolation.
 
@@ -53,12 +57,12 @@
 
 ### Tests for User Story 2
 
-- [ ] T010 [P] [US2] Add behavior tests in `scripts/tests/measure-test.sh`. Test missing and duplicate sequence numbers, an interrupted week and a restart within a continuing test using synthetic records.
-- [ ] T011 [P] [US2] Add integration tests in `crates/daemon/tests/latency.rs`. Simulate scheduled sleep, clock errors, disk and network failure and recovery. Distinguish deliberate outcomes from silent loss or an automatic duplicate.
+- [X] T010 [P] [US2] Add behavior tests in `scripts/tests/measure-test.sh`. Test missing and duplicate sequence numbers, an interrupted week and a restart within a continuing test using synthetic records.
+- [X] T011 [P] [US2] Add integration tests in `crates/daemon/tests/latency.rs`. Simulate scheduled sleep, clock errors, disk and network failure and recovery. Distinguish deliberate outcomes from silent loss or an automatic duplicate.
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Implement `scripts/long-run.sh` with an interruption schedule, bounded observations and sequence reconciliation. Restart an incomplete run and store no bodies or identifiers.
+- [X] T012 [US2] Implement `scripts/long-run.sh` with an interruption schedule, bounded observations and sequence reconciliation. Restart an incomplete run and store no bodies or identifiers.
 - [ ] T013 [US2] Run seven complete days with recorded outages, restart and sleep in `docs/evidence/m3.md`. Reconcile accepted work, inspect memory trends and fail on loss or duplicate automatic sends. Run or link the lifecycle cases in the quickstart matrix on the same build. Keep destructive cases on a separate installation outside the seven-day run.
 - [ ] T014 [US2] Run both focused checks and the independent test for US2 in `specs/023-verify-service-release/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
@@ -72,17 +76,17 @@
 
 ### Tests for User Story 3
 
-- [ ] T015 [US3] Add behavior tests in `scripts/tests/measure-test.sh`. Check evidence fields, owner, date, link, result and prohibition on message text, identities and keys.
-- [ ] T016 [US3] Extend `scripts/tests/measure-test.sh` after T015. Use incomplete, simulated-only and over-budget reports to demonstrate each prevents release approval.
+- [X] T015 [US3] Add behavior tests in `scripts/tests/measure-test.sh`. Check evidence fields, owner, date, link, result and prohibition on message text, identities and keys.
+- [X] T016 [US3] Extend `scripts/tests/measure-test.sh` after T015. Use incomplete, simulated-only and over-budget reports to demonstrate each prevents release approval.
 
 ### Implementation for User Story 3
 
-- [ ] T017 [US3] Implement `scripts/check-evidence.sh` to refuse a report with missing, simulated-only or over-budget entries. Build the evidence index and decision in `docs/evidence/m3.md`. Link each measurement and recovery case, report misses without changing thresholds and require owner review. Check every quickstart matrix row, including OS update restart, against the evidence index.
+- [X] T017 [US3] Implement `scripts/check-evidence.sh` to refuse a report with missing, simulated-only or over-budget entries. Build the evidence index and decision in `docs/evidence/m3.md`. Link each measurement and recovery case, report misses without changing thresholds and require owner review. Check every quickstart matrix row, including OS update restart, against the evidence index.
 - [ ] T018 [US3] Run both focused checks and the independent test for US3 in `specs/023-verify-service-release/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Inspect evidence for private data, skipped checks and separation of controlled measurements from live traffic.
+- [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Inspect evidence for private data, skipped checks and separation of controlled measurements from live traffic.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/023-verify-service-release/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/023-verify-service-release/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Reconcile `docs/evidence/m3.md` with every M3 requirement and baseline failure case. Record owner review and stop M4 on missing evidence or a failed budget. Return defects to the owning spec.
 

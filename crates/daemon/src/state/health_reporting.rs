@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sig_comm_contract::notification::{BlockedReason, Connection, Health};
-use sig_comm_contract::status::{Facts, OwnUse, Problem, QueueUse, StatusReport, Storage, Totals};
+use sig_comm_contract::status::{
+    Facts, OwnUse, Problem, QueueUse, ReadinessReport, StatusReport, Storage, Totals,
+};
 use sig_comm_core::health::{Warning, is_long_disconnected, is_storage_nearly_full};
 use sig_comm_core::host::ROOT_USER;
 use sig_comm_core::limits::DATA_RESERVE_BYTES;
@@ -144,6 +146,19 @@ impl DaemonState {
             .chain(self.active_warnings().into_iter().map(Warning::name))
             .map(str::to_owned)
             .collect()
+    }
+
+    /// What an upgrade is told about the daemon it has started.
+    pub(super) fn readiness_report(&self) -> ReadinessReport {
+        let readiness = self.readiness();
+        ReadinessReport {
+            version: sig_comm_core::VERSION.to_owned(),
+            blocked: readiness
+                .reasons()
+                .iter()
+                .map(|reason| reason.warning_name().to_owned())
+                .collect(),
+        }
     }
 
     /// What `user_id` is told by `status`.

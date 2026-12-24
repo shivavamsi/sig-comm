@@ -7,6 +7,7 @@ pub mod awake_time;
 pub mod caller;
 mod command;
 pub mod disk_encryption;
+pub mod macos;
 pub mod network;
 pub mod private_files;
 pub mod protected_file;

@@ -5,6 +5,7 @@ pub mod app_socket;
 pub mod connection_task;
 pub mod control_socket;
 mod handover;
+pub mod held_start;
 pub mod instance_lock;
 pub mod link_session;
 pub mod log_files;
@@ -19,6 +20,7 @@ pub mod state_thread;
 mod status_socket;
 mod trust_commands;
 mod upkeep;
+pub mod watchdog;
 
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -28,6 +30,7 @@ use std::sync::Arc;
 
 use sig_comm_core::health::Warnings;
 use sig_comm_core::layout::{DEFAULT_BASE_FOLDER, Layout};
+use sig_comm_core::progress::{PROGRESS_INTERVAL, STALL_LIMIT};
 use sig_comm_platform::Host;
 use sig_comm_platform::awake_time::SystemClock;
 use sig_comm_platform::private_files::{effective_user_id, prepare_private_folder};
@@ -68,6 +71,10 @@ fn run_daemon(base_folder: &Path) -> ExitCode {
         host: Arc::new(Host),
         clock: Arc::new(SystemClock::new()),
     };
+    if let Err(error) = watchdog::watch(PROGRESS_INTERVAL, STALL_LIMIT, watchdog::end_the_process) {
+        let line = format!("{PROGRAM}: {error}");
+        return print_line(io::stderr(), &line, ExitCode::FAILURE);
+    }
     let served = run_until_stopped(layout, surroundings, warnings, || {});
     match served {
         Ok(()) => ExitCode::SUCCESS,

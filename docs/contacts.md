@@ -32,6 +32,21 @@ country code and the remaining digits. The number stays in your shell history.
 - `sudo sig-comm untrust <name>` removes a contact at once. If they write again, they appear in `pending`.
   Removing a contact does not end a suspension.
 
+## Rename a contact
+
+`sudo sig-comm rename <name> <new name>` keeps the approval, the safety number, a suspension, the sessions,
+waiting messages and queued sends. Apps and scripts that send by name must use the new one.
+
+If the [settings file](../specs/006-setup-privileges/contracts/settings-file.md) gives an app the contact:
+
+1. Write both names in that app's list, such as `chats = ["alex", "alexa"]`. Do not reload yet.
+2. Run `sudo sig-comm rename alex alexa`.
+3. Remove the old name from the list and run `sudo sig-comm reload`.
+
+Both names have to be there because a restart reads the file again. A restart that finds no contact with a
+listed name takes the chat from its app and discards what waits for it. The command refuses a rename that
+could run into this.
+
 ## Give a chat to an app
 
 A contact's texts are kept only while one app has their chat. An app runs under the account you name. Your

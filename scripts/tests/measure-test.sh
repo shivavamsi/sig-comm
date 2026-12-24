@@ -1,0 +1,286 @@
+#!/usr/bin/env bash
+# Known values for the release measurements, and the reports that must not pass.
+set -eu
+cd "$(dirname "$0")/../.."
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+
+fail() {
+    echo "FAIL: $*" >&2
+    exit 1
+}
+
+# Runs a command and expects its exit status and each of the lines it has to print.
+expect() {
+    local status=$1 lines=$2 output got=0
+    shift 2
+    output=$("$@" 2>&1) || got=$?
+    [ "$got" = "$status" ] || fail "$* ended with $got, not $status: $output"
+    while IFS= read -r line; do
+        grep -Fq -- "$line" <<< "$output" || fail "$* did not print '$line': $output"
+    done <<< "$lines"
+}
+
+# --- Idle memory and processor use ---
+
+# Seconds, resident KiB and processor time as `ps` writes it, one line each second. The first 60
+# are warm-up, with a use of memory that must not count.
+samples() {
+    awk -v count="$1" -v peak="$2" -v cpu="$3" -v skip="${4:--1}" 'BEGIN {
+        for (second = 0; second < count; second++) {
+            if (second == skip) continue
+            kib = second < 60 ? 90000 : (second == 300 ? peak : 10000)
+            # The processor time grows evenly after warm-up, to `cpu` seconds at the last sample.
+            used = second < 60 ? 1 : 1 + cpu * (second - 60) / (count - 61)
+            printf "%d %d %d:%05.2f\n", 1000 + second, kib, int(used / 60), used % 60
+        }
+    }'
+}
+
+idle() {
+    bash scripts/measure-idle.sh --report "$temp/samples"
+}
+
+samples 661 20000 1.20 > "$temp/samples"
+expect 0 "samples: 601
+seconds: 600
+peak_memory_mb: 20.480
+mean_cpu_percent: 0.200
+memory: passed
+memory_target: not met
+cpu: passed
+result: passed" idle
+
+# 30 MB is 30,000,000 bytes, not 30 MiB.
+samples 661 29296 1.20 > "$temp/samples"
+expect 0 "memory: passed" idle
+samples 661 29297 1.20 > "$temp/samples"
+expect 1 "memory: missed
+result: missed" idle
+samples 661 14648 1.20 > "$temp/samples"
+expect 0 "memory_target: met" idle
+
+# Below 0.5% of one core: 3.00 seconds in 600 is not below it.
+samples 661 10000 2.99 > "$temp/samples"
+expect 0 "cpu: passed" idle
+samples 661 10000 3.00 > "$temp/samples"
+expect 1 "mean_cpu_percent: 0.500
+cpu: missed" idle
+
+# A measurement that was interrupted says nothing.
+samples 600 10000 1 > "$temp/samples"
+expect 3 "discarded: fewer than ten minutes after warm-up" idle
+samples 800 10000 1 > "$temp/samples"
+sed -i.bak '/^140[012] /d' "$temp/samples"
+expect 3 "discarded: a gap between samples" idle
+# A sample every other second is not one of each second. A sampler a little slower than the
+# clock loses a second now and then, and that is still a measurement.
+samples 661 10000 1 | awk 'NR % 2' > "$temp/samples"
+expect 3 "discarded: fewer than 95 samples in 100 seconds" idle
+samples 661 10000 1 | awk 'NR % 10' > "$temp/samples"
+expect 3 "discarded: fewer than 95 samples in 100 seconds" idle
+samples 661 10000 1 | awk 'NR % 40' > "$temp/samples"
+expect 0 "samples: 586" idle
+{
+    samples 661 10000 1
+    echo "1661 10000 0:00.10"
+} > "$temp/samples"
+expect 3 "discarded: the process was started again" idle
+
+# --- Seven days ---
+
+day=86400
+# A week of one message an hour, each queued, confirmed and seen by the contact.
+week() {
+    mkdir -p "$temp/run"
+    awk -v day=$day 'BEGIN {
+        print 0, "start", "-"
+        for (hour = 0; hour <= 7 * 24; hour++) {
+            at = hour * 3600
+            number = hour + 1
+            print at, "queued", number, "s-" number
+            print at, "result", number, "sent"
+            print at, "collected", "-"
+            print at, "rss", "-", (hour < 24 ? 12000 : 12500)
+        }
+    }' > "$temp/run/log"
+    echo "1-169" > "$temp/contact"
+}
+
+reconcile() {
+    bash scripts/long-run.sh reconcile "$temp/run" "$temp/contact" "$@"
+}
+
+week
+expect 0 "accepted: 169
+arrived: 169
+lost: 0
+duplicates: 0
+memory_first_day_peak_kib: 12000
+memory_last_day_peak_kib: 12500
+result: passed" reconcile
+
+week
+echo "1-41 43-169" > "$temp/contact"
+expect 1 "lost: 1 (42)
+result: failed" reconcile
+# What sig-comm reported as not sent, or as unknown, is told and is no silent loss.
+sed -i.bak 's/ result 42 sent$/ result 42 unknown/' "$temp/run/log"
+expect 0 "lost: 0
+told: 1
+result: passed" reconcile
+
+week
+echo "1-169 7" > "$temp/contact"
+expect 1 "duplicates: 1 (7)
+result: failed" reconcile
+
+# What the contact sent is compared too.
+week
+printf '%s received 1\n%s received 2\n%s received 2\n' 10 20 30 >> "$temp/run/log"
+expect 1 "inbound_lost: 1 (3)
+inbound_duplicates: 1 (2)" reconcile --sent 3
+
+# A restart of the Mac is part of the week. A day without any entry is an interrupted run.
+week
+echo "300000 note - restarted the Mac" >> "$temp/run/log"
+expect 0 "result: passed" reconcile
+week
+awk -v day=$day '$1 <= 2 * day || $1 > 4 * day' "$temp/run/log" > "$temp/gap"
+mv "$temp/gap" "$temp/run/log"
+expect 3 "discarded: more than a day without an entry. Start the run again." reconcile
+week
+awk -v day=$day '$1 <= 6 * day' "$temp/run/log" > "$temp/short"
+mv "$temp/short" "$temp/run/log"
+expect 3 "discarded: the run covers less than seven days" reconcile
+# A note written later does not make the run any longer.
+echo "$((7 * day)) note - stopped it yesterday" >> "$temp/run/log"
+expect 3 "discarded: the run covers less than seven days" reconcile
+
+# A week without accepted work, or with a day in which nothing was accepted or read, says nothing.
+awk -v day=$day 'BEGIN {
+    print 0, "start", "-"
+    for (passed = 1; passed <= 7; passed++) print passed * day, "unreachable", "-"
+}' > "$temp/run/log"
+: > "$temp/contact"
+expect 3 "discarded: nothing was accepted for sending" reconcile
+for stopped in queued collected; do
+    week
+    awk -v day=$day -v stopped=$stopped '!($2 == stopped && $1 > 5 * day)' "$temp/run/log" \
+        > "$temp/part"
+    mv "$temp/part" "$temp/run/log"
+    expect 3 "discarded: more than a day without an accepted send or a successful collection" reconcile
+done
+
+# The run itself, against a stand-in for the command.
+cat > "$temp/sig-comm" <<'STUB'
+#!/usr/bin/env bash
+case $1 in
+    send)
+        if [[ -n ${LONG_RUN_STUB_SEND-} && $3 != "test 1" ]]; then
+            echo "$LONG_RUN_STUB_SEND" >&2
+            exit 1
+        fi
+        echo "queued s-${3#test }"
+        ;;
+    inbox)
+        [[ -z ${LONG_RUN_STUB_EMPTY-} ]] || exit 0
+        number=$(cat "$LONG_RUN_STUB/count" 2>/dev/null || echo 0)
+        number=$((number + 1))
+        echo "$number" > "$LONG_RUN_STUB/count"
+        echo "sent s-$number (1 of 1 parts)"
+        echo "[alex] 2027-01-01 10:00:00 alex: test $number"
+        echo "[alex] 2027-01-01 10:00:00 alex: private words"
+        ;;
+esac
+STUB
+chmod 755 "$temp/sig-comm"
+rm -rf "$temp/run"
+LONG_RUN_STUB=$temp SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=3 LONG_RUN_EVERY=1 \
+    bash scripts/long-run.sh run "$temp/run" alex > /dev/null
+for entry in "queued 1 s-1" "result 1 sent" "received 1" "queued 2 s-2"; do
+    grep -q " $entry\$" "$temp/run/log" || fail "no '$entry' in: $(cat "$temp/run/log")"
+done
+! grep -q "private\|alex" "$temp/run/log" || fail "the log keeps what it must not"
+# The end of a run is on record even when the last look finds nothing.
+LONG_RUN_STUB=$temp LONG_RUN_STUB_EMPTY=1 SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=3 \
+    LONG_RUN_EVERY=1 bash scripts/long-run.sh run "$temp/quiet" alex > /dev/null
+[ "$(tail -n 1 "$temp/quiet/log" | cut -d' ' -f2-)" = "completed -" ] ||
+    fail "the end is not on record: $(cat "$temp/quiet/log")"
+awk 'NR == 1 { first = $1 } END { exit !($1 - first >= 3) }' "$temp/quiet/log" ||
+    fail "the log ends early: $(cat "$temp/quiet/log")"
+grep -q " collected -$" "$temp/quiet/log" || fail "an empty inbox is not on record"
+# A refusal stays one even when its reason has the word of a lost answer.
+answered() {
+    rm -rf "$temp/answered"
+    LONG_RUN_STUB=$temp LONG_RUN_STUB_SEND=$1 SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=3 \
+        LONG_RUN_EVERY=1 bash scripts/long-run.sh run "$temp/answered" alex > /dev/null
+    grep -q " $2\$" "$temp/answered/log" || fail "no '$2' in: $(cat "$temp/answered/log")"
+}
+answered "sig-comm: the answer was lost, so the outcome is unknown. It may have been sent." \
+    "send-unknown 2 -"
+answered "sig-comm: refused: unknown_method" "refused 2 -"
+bash scripts/long-run.sh note "$temp/run" "lid closed for an hour"
+grep -q " note - lid closed for an hour$" "$temp/run/log" || fail "the note is not there"
+
+# --- The evidence index ---
+
+requirements="PF-2 RS-1 RS-2 RS-3 RS-4 RS-5 RS-6 RS-7 RS-8 RS-9 NF-1 NF-2 NF-3 NF-4 NF-5 NF-6 NF-7 \
+NF-8 SL-1 SL-2"
+cases=$(awk '/^### Cases that must survive failure/ { on = 1; next } /^## / { on = 0 }
+    on && /^\|/ { rows++ } END { print rows - 2 }' docs/requirements.md)
+steps=$(awk '/^## Report/ { on = 1 } on && /^\|/ { rows++ } END { print rows - 2 }' \
+    specs/023-verify-service-release/quickstart.md)
+[ "$cases" -gt 15 ] && [ "$steps" -gt 5 ] || fail "the required cases were not found: $cases $steps"
+
+complete_report() {
+    echo "| Case | What | Result | Date | Owner | Evidence |"
+    echo "| --- | --- | --- | --- | --- | --- |"
+    for id in $requirements $(seq -f 'C-%g' 1 "$cases") $(seq -f 'Q-%g' 1 "$steps"); do
+        echo "| $id | something | Passed | 2027-01-05 | the owner | [run](m3.md) |"
+    done
+    echo
+    echo "Owner review: accepted by the owner on 2027-01-06"
+}
+
+report() {
+    bash scripts/check-evidence.sh "$temp/report.md"
+}
+
+# Changes the complete report with a `sed` script and expects the release refused.
+refuses() {
+    complete_report | sed "$1" > "$temp/report.md"
+    expect 1 "$2
+release: not approved" report
+}
+
+complete_report > "$temp/report.md"
+expect 0 "release: approved" report
+# Only the case that needs groups can be left out, and only with the reason for it.
+complete_report | sed 's/^| C-9 | something | Passed/| C-9 | something | Excluded/' > "$temp/report.md"
+expect 0 "release: approved" report
+refuses 's/| Passed |/| Excluded |/' "NF-1 may not be excluded"
+for id in PF-2 RS-8 NF-3 SL-2 C-3 C-11 Q-7; do
+    refuses "s/^\(| $id | something | \)Passed/\1Excluded/" "$id may not be excluded"
+done
+refuses 's/^\(| C-9 | something | \)Passed\(.*\)\[run\](m3.md)/\1Excluded\2-/' "C-9 has no evidence"
+
+refuses '/^| RS-8 /d' "RS-8 has no entry"
+refuses '/^| C-4 /d' "C-4 has no entry"
+refuses '/^| Q-3 /d' "Q-3 has no entry"
+refuses 's/^\(| NF-3 | something | \)Passed/\1Missed/' "NF-3 is missed"
+refuses 's/^\(| RS-1 | something | \)Passed/\1Simulated only/' "RS-1 is simulated only"
+refuses 's/^\(| NF-1 | something | \)Passed/\1Not run/' "NF-1 is not run"
+refuses 's/^\(| NF-2 .*\)2027-01-05/\1-/' "NF-2 has no date"
+refuses 's/^\(| NF-2 .*\)the owner/\1-/' "NF-2 has no owner"
+refuses 's/^\(| NF-2 .*\)\[run\](m3.md)/\1-/' "NF-2 has no evidence"
+refuses '/^Owner review:/d' "no owner review"
+refuses '/^| RS-2 /p' "RS-2 has more than one entry"
+refuses '$a\
+Sent to +14155550123.' "a phone number"
+refuses '$a\
+Contact 5b0c9a52-0000-4000-8000-000000000001.' "an account ID"
+refuses '$a\
+Key BQdc3Z9qVxk1h2mT8yR4uJw6sN0aLpE7fGiHjKlMnOpQ=' "what may be a key"
+
+echo "measure-test: passed"
