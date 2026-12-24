@@ -79,8 +79,8 @@ The operator or a script sends one text and sees that it was queued.
 ### Functional Requirements
 
 - **FR-001**: `send`, `inbox`, `listen` and `chat` MUST behave as defined in the baseline command table.
-- **FR-002**: The terminal MUST run under its own ordinary account and use the same connection, trust checks
-  and limits as every app.
+- **FR-002**: The terminal MUST run under the account set for it, which may be the person's own login, and
+  use the same connection, trust checks and limits as every app.
 - **FR-003**: It MUST NOT need administrator rights, direct storage access or a background process.
 - **FR-004**: The administrator MUST assign chats to it explicitly. It MUST NOT take over unassigned or
   offline apps' chats.
@@ -101,7 +101,7 @@ The operator or a script sends one text and sees that it was queued.
 ### Security and Failure Behavior *(mandatory)*
 
 - **Requirements covered**: CLI-1, CLI-2, CLI-3, CLI-4
-- **Trust boundaries**: The terminal is an ordinary app. Received text and names are untrusted.
+- **Trust boundaries**: The terminal is an app like any other. Received text and names are untrusted.
 - **Denied cases**: Chats of other apps, unassigned chats and a second simultaneous messaging command are
   refused.
 - **Limits**: One messaging command at a time, with the same text and queue limits as every app.

@@ -10,6 +10,7 @@ use sig_comm_core::readiness::BlockReason;
 use sig_comm_core::trust::{
     ApprovalId, ApprovalRefusal, Contact, Identity, Standing, may_approve, standing,
 };
+use sig_comm_core::withdrawal::Withdrawn;
 use sig_comm_platform::random::random_bytes;
 use sig_comm_signal::identity::public_identity;
 use sig_comm_store::{LinkRecord, Store, StoreError};
@@ -59,7 +60,7 @@ pub enum TrustCommand {
     /// whether they are suspended.
     Judge(Subject, Identity, Reply<bool>),
     Verify(Verification, Identity, Reply<()>),
-    Untrust(Name, Reply<()>),
+    Untrust(Name, Reply<Withdrawn>),
     Pending(Reply<PendingList>),
     List(Reply<ContactList>),
 }
@@ -120,7 +121,10 @@ impl DaemonState {
                 let _nobody_waits = reply.send(self.verify(verification, identity));
             }
             TrustCommand::Untrust(name, reply) => {
-                let _nobody_waits = reply.send(self.untrust(&name));
+                let outcome = self.untrust(&name);
+                // Before the answer, so that no app can use the chat once removal is reported.
+                self.prune_routes();
+                let _nobody_waits = reply.send(outcome);
             }
             TrustCommand::Pending(reply) => {
                 let _nobody_waits = reply.send(self.pending_list());
@@ -168,12 +172,15 @@ impl DaemonState {
         });
     }
 
-    fn is_suspended(&self, ours: AccountId, contact: AccountId) -> Result<bool, TrustDenial> {
-        let is_unsaved = self
-            .unsaved_denials
+    /// Whether a suspension of `contact` has yet to be saved, so that the data does not show it.
+    pub(super) fn is_denial_unsaved(&self, ours: AccountId, contact: AccountId) -> bool {
+        self.unsaved_denials
             .iter()
-            .any(|denial| (denial.ours, denial.contact) == (ours, contact));
-        Ok(is_unsaved
+            .any(|denial| (denial.ours, denial.contact) == (ours, contact))
+    }
+
+    fn is_suspended(&self, ours: AccountId, contact: AccountId) -> Result<bool, TrustDenial> {
+        Ok(self.is_denial_unsaved(ours, contact)
             || self
                 .data()?
                 .is_suspended(ours, contact)
@@ -300,6 +307,7 @@ impl DaemonState {
         verification: Verification,
         identity: Identity,
     ) -> Result<(), TrustDenial> {
+        let now = self.clock.now();
         let Subject {
             link,
             account,
@@ -317,7 +325,7 @@ impl DaemonState {
             identity,
             ..contact
         };
-        store.verify(link, ours, &verified).map_err(refusal)?;
+        store.verify(link, ours, &verified, now).map_err(refusal)?;
         self.unsaved_denials
             .retain(|denial| (denial.ours, denial.contact) != (ours, account));
         record(LogEvent::ContactVerified);
@@ -326,7 +334,7 @@ impl DaemonState {
         Ok(())
     }
 
-    fn untrust(&mut self, name: &Name) -> Result<(), TrustDenial> {
+    fn untrust(&mut self, name: &Name) -> Result<Withdrawn, TrustDenial> {
         let now = self.clock.now();
         let (store, link) = self.linked()?;
         let number = link.number;
@@ -334,11 +342,12 @@ impl DaemonState {
         let Operation::Running { store, .. } = &mut self.operation else {
             return Err(TrustDenial::Unavailable);
         };
-        store
+        let withdrawn = store
             .remove_contact(number, account, now)
             .map_err(refusal)?;
+        self.awaited_by_change.extend(&withdrawn.awaited);
         record(LogEvent::ContactRemoved);
-        Ok(())
+        Ok(withdrawn)
     }
 
     /// Those who wrote last come first.

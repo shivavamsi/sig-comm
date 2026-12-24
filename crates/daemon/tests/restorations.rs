@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use sig_comm_contract::status::StatusReport;
 use sig_comm_core::signal_service::ConnectFailure;
-use sig_comm_daemon::state::StateCommand;
+use sig_comm_core::withdrawal::Withdrawn;
+use sig_comm_daemon::state::{Reloaded, StateCommand};
 use support::connection::{Computer, within};
 use tokio::sync::oneshot;
 use tokio::time::sleep;
@@ -182,8 +183,8 @@ async fn keeps_trying_offline_without_hurrying_and_stays_usable() {
         "being offline blocks nothing"
     );
     let (reply, answered) = oneshot::channel();
-    daemon.state.handle(StateCommand::Reload(reply));
-    assert_eq!(answered.await, Ok(Ok(())));
+    daemon.state.handle(StateCommand::Reload(Vec::new(), reply));
+    assert_eq!(answered.await, Ok(Ok(Reloaded::Done(Withdrawn::default()))));
     daemon.stop().await;
 }
 
@@ -338,7 +339,7 @@ async fn does_not_connect_while_blocked() {
 
     computer.base.write_settings("");
     let (reply, _answer) = oneshot::channel();
-    daemon.state.handle(StateCommand::Reload(reply));
+    daemon.state.handle(StateCommand::Reload(Vec::new(), reply));
     computer.connects().await;
     daemon.stop().await;
 }

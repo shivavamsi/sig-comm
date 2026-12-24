@@ -9,8 +9,10 @@ use libsignal_protocol::IdentityKeyPair;
 use memory_records::MemoryRecords;
 use rand::TryRngCore as _;
 use sig_comm_core::account::{Credentials, DeviceId};
+use sig_comm_core::formatting::{Style, StyleRange};
 use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::{OurIdentity, PeerDevice, ProtocolRecords, RecordKey};
+use sig_comm_core::send_state::Quoted;
 use sig_comm_core::signal_service::{SignalConnection, SignalRequests, SignalService};
 use sig_comm_core::submission::{DeviceMessage, Submission};
 use sig_comm_core::submission_answer::SubmissionAnswer;
@@ -110,6 +112,8 @@ impl Daemon {
 
 fn read_by_first_device(text: &str) -> Received {
     Received {
+        styles: Vec::new(),
+        quoted: None,
         device: 1,
         sent_milliseconds: SENT,
         copy_of_message_to: None,
@@ -124,7 +128,7 @@ async fn writes_a_text_the_contact_reads_with_its_time_and_timer_version() {
     let signal = SimulatedSignal::new(SystemTime::now);
     let alex = signal.contact(ALEX);
     let (mut daemon, _connection) = linked(&signal).await;
-    let content = outgoing_text("hello", SENT, 3, None);
+    let content = outgoing_text("hello", &[], SENT, 3, None, None);
 
     let answer = daemon.writes(ALEX, &content).await;
 
@@ -141,7 +145,7 @@ async fn ties_the_phone_number_to_the_account_when_asked_to() {
     let (mut daemon, _connection) = linked(&signal).await;
     let link = phone_link(&daemon.records, OUR_PHONE_NUMBER_ID).expect("signed");
 
-    let content = outgoing_text("hello", SENT, 3, Some(&link));
+    let content = outgoing_text("hello", &[], SENT, 3, None, Some(&link));
     daemon.writes(ALEX, &content).await;
 
     let (phone_number_id, signature) = alex.reads()[0].phone_link.clone().expect("a link");
@@ -161,7 +165,7 @@ async fn shows_the_phone_what_was_sent_and_to_whom() {
     let (mut daemon, _connection) = linked(&signal).await;
 
     let answer = daemon
-        .writes(OURS, &sent_copy(ALEX, "hello", SENT, 3))
+        .writes(OURS, &sent_copy(ALEX, "hello", &[], SENT, 3, None))
         .await;
 
     assert_eq!(answer, SubmissionAnswer::Accepted);
@@ -170,6 +174,59 @@ async fn shows_the_phone_what_was_sent_and_to_whom() {
         ..read_by_first_device("hello")
     };
     assert_eq!(phone.reads(), [copy]);
+}
+
+#[tokio::test]
+async fn quotes_a_message_by_its_author_and_time_alone() {
+    let signal = SimulatedSignal::new(SystemTime::now);
+    let alex = signal.contact(ALEX);
+    let phone = signal.own_phone(OURS);
+    let (mut daemon, _connection) = linked(&signal).await;
+    let quoted = Some(Quoted {
+        author: ALEX,
+        sent_milliseconds: SENT - 1_000,
+    });
+
+    let content = outgoing_text("hello", &[], SENT, 3, quoted, None);
+    daemon.writes(ALEX, &content).await;
+    daemon
+        .writes(OURS, &sent_copy(ALEX, "hello", &[], SENT, 3, quoted))
+        .await;
+
+    assert_eq!(alex.reads()[0].quoted, quoted);
+    assert_eq!(phone.reads()[0].quoted, quoted);
+}
+
+#[tokio::test]
+async fn shows_each_style_where_it_applies() {
+    let signal = SimulatedSignal::new(SystemTime::now);
+    let alex = signal.contact(ALEX);
+    let phone = signal.own_phone(OURS);
+    let (mut daemon, _connection) = linked(&signal).await;
+    let styles = [
+        Style::Bold,
+        Style::Italic,
+        Style::Strikethrough,
+        Style::Monospace,
+        Style::Spoiler,
+    ]
+    .iter()
+    .zip(0..)
+    .map(|(&style, start)| StyleRange {
+        style,
+        start,
+        length: 1,
+    })
+    .collect::<Vec<_>>();
+
+    let content = outgoing_text("hello", &styles, SENT, 3, None, None);
+    daemon.writes(ALEX, &content).await;
+    daemon
+        .writes(OURS, &sent_copy(ALEX, "hello", &styles, SENT, 3, None))
+        .await;
+
+    assert_eq!(alex.reads()[0].styles, styles);
+    assert_eq!(phone.reads()[0].styles, styles);
 }
 
 #[tokio::test]
@@ -194,7 +251,7 @@ async fn copies_a_sent_message_to_every_other_device_of_ours() {
             .expect("a session");
     }
 
-    let content = sent_copy(ALEX, "hello", SENT, 3);
+    let content = sent_copy(ALEX, "hello", &[], SENT, 3, None);
     let messages = copy_for_our_devices(&mut daemon.records, US, &content, SystemTime::now())
         .expect("written");
     let devices: Vec<u8> = messages

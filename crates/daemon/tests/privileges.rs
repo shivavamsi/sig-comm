@@ -14,11 +14,12 @@ use sig_comm_core::health::Warnings;
 use sig_comm_core::host::Caller;
 use sig_comm_core::limits::{CONTROL_LINE_BYTES, STATE_QUEUE_LENGTH};
 use sig_comm_core::readiness::BlockReason;
+use sig_comm_core::withdrawal::Withdrawn;
 use sig_comm_daemon::control_socket::{
     ControlHandler, ControlLimits, Outcome, bind_control_socket, serve_control,
 };
 use sig_comm_daemon::serve::{DaemonHandler, StateCommand};
-use sig_comm_daemon::state::DaemonState;
+use sig_comm_daemon::state::{DaemonState, Reloaded};
 use sig_comm_daemon::state_thread::{StateQueue, Worker};
 use sig_comm_platform::awake_time::SystemClock;
 use sig_comm_signal::simulation::SimulatedSignal;
@@ -353,15 +354,15 @@ fn applies_a_whole_valid_change_and_nothing_of_an_invalid_one() {
     assert_eq!(values(&state), (40_000_000, 10, 2));
 
     base.write_settings(&format!("{SECOND}[apps.agent]\nuser_id = 0\nunknown = 1\n"));
-    assert!(state.reload().is_err());
+    assert!(state.reload(&[]).is_err());
     assert_eq!(values(&state), (40_000_000, 10, 2));
 
     base.write_settings("data_budget_mb = 4\nsender_messages_per_minute = 30\n");
-    assert_eq!(state.reload(), Err(BlockReason::DataBudgetTooSmall));
+    assert_eq!(state.reload(&[]), Err(BlockReason::DataBudgetTooSmall));
     assert_eq!(values(&state), (40_000_000, 10, 2));
 
     base.write_settings(SECOND);
-    assert_eq!(state.reload(), Ok(()));
+    assert_eq!(state.reload(&[]), Ok(Reloaded::Done(Withdrawn::default())));
     assert_eq!(values(&state), (60_000_000, 30, 8));
 }
 
@@ -374,7 +375,7 @@ fn does_not_create_data_until_the_settings_can_be_used() {
     assert!(!base.layout().data_folder().join("sig-comm.db").exists());
 
     base.write_settings("");
-    assert_eq!(state.reload(), Ok(()));
+    assert_eq!(state.reload(&[]), Ok(Reloaded::Done(Withdrawn::default())));
     assert!(base.layout().data_folder().join("sig-comm.db").exists());
 }
 
@@ -394,7 +395,7 @@ fn child_reloads_until_stopped() {
         } else {
             FIRST
         });
-        state.reload().expect("applied");
+        state.reload(&[]).expect("applied");
         support::report(&format!("reloaded {round}"));
     }
 }

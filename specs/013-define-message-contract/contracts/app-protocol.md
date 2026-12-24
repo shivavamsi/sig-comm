@@ -6,7 +6,9 @@ one UTF-8 JSON object on one line that ends with LF. A line has at most 1,048,57
 ## Rules
 
 - `jsonrpc` is `"2.0"`. `id` is text of 1 to 64 bytes or a whole number from 0 to 9007199254740991.
-- `params` is an object with named fields. Batches, missing IDs and `null` IDs are refused.
+- `params` is an object with named fields, `{}` when there are none. Batches, missing IDs and `null` IDs are
+  refused.
+- Objects and lists stand at most 4 deep, counting the line's own object. Deeper is `invalid_json`.
 - Unknown and repeated fields are refused.
 - Times are whole milliseconds since 1970 in UTC.
 - `hello` comes first and only once.
@@ -60,7 +62,8 @@ Before any dispatch, use the intended audience at acceptance and zero accepted m
 - Reasons in `blocked_chats`: `suspended`, `timer_active`, `timer_unknown`, `membership_unconfirmed`,
   `audience_changed`, `left_group`.
 - Reasons in `discarded`: `rate_limited`, `text_too_large`, `long_text`, `disappearing`, `unsupported`,
-  `unreadable`, `withdrawn`, `internal_fault`.
+  `unreadable`, `withdrawn`, `internal_fault`,
+  `unassigned`.
 
 ```json
 {"jsonrpc":"2.0","id":4,"result":{"health":{"ready":true,"connection":"connected","daemon_version":"0.1.0","libsignal_version":"0.108.8","waiting_events":2,"waiting_bytes":310,"unfinished_parts":0,"oldest_age_ms":4200,"blocked_chats":{"sam":"timer_unknown"},"discarded":{"long_text":1},"recovery_failures":0,"warnings":["disk_encryption_unknown"]}}}

@@ -12,12 +12,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/019-report-health/spec.md` and `specs/019-report-health/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Compare `specs/019-report-health/contracts/status-format.md` with `specs/013-define-message-contract/contracts/app-protocol.md` and the 018 change reports. Keep read-only status separate from app and control requests.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/019-report-health/spec.md` and `specs/019-report-health/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Compare `specs/019-report-health/contracts/status-format.md` with `specs/013-define-message-contract/contracts/app-protocol.md` and the 018 change reports. Keep read-only status separate from app and control requests.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Build a failing role-by-fault matrix in `crates/core/tests/health_visibility.rs` using synthetic text, identities and keys. Check every expected warning and next step, including when stored data is unreadable.
+- [X] T003 Build a failing role-by-fault matrix in `crates/core/tests/health_visibility.rs` using synthetic text, identities and keys. Check every expected warning and next step, including when stored data is unreadable.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -33,14 +33,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add contract tests for `specs/019-report-health/contracts/status-format.md` in `crates/daemon/tests/status_format.rs`. Verify status schema for root, configured users, app sessions and denied callers. Check unknown facts, readiness, counters, versions, queue pressure, encryption states and next steps. Verify the same UID cannot learn other apps’ totals through status.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/health_reporting.rs`. Model clean and abrupt exits, missing history, more than 100 starts, a rolling day and damaged data. Check scoped app statistics and offline inspection. Evict a start inside the window. Expect unknown until it ages out, then an exact count.
+- [X] T004 [P] [US1] Add contract tests for `specs/019-report-health/contracts/status-format.md` in `crates/daemon/tests/status_format.rs`. Verify status schema for root, configured users, app sessions and denied callers. Check unknown facts, readiness, counters, versions, queue pressure, encryption states and next steps. Verify the same UID cannot learn other apps’ totals through status.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/health_reporting.rs`. Model clean and abrupt exits, missing history, more than 100 starts, a rolling day and damaged data. Check scoped app statistics and offline inspection. Evict a start inside the window. Expect unknown until it ages out, then an exact count.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Define role-specific projections in `crates/core/src/health.rs`. Persist the newest 100 run records in `crates/store/src/history.rs` with `crates/core/src/run_history.rs` counting 24-hour restarts and treating incomplete exits as unknown. Track the last evicted start time for FR-003.
-- [ ] T007 [US1] Implement safe reporting in `crates/daemon/src/health_reporting.rs` and `crates/cli/src/commands/status.rs` through the 014 socket. Limit global totals and named app usage to root and expose no message or contact identities.
-- [ ] T008 [US1] Run both focused checks and the independent test for US1 in `specs/019-report-health/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T006 [US1] Define role-specific projections in `crates/core/src/health.rs`. Persist the newest 100 run records in `crates/store/src/history.rs` with `crates/core/src/run_history.rs` counting 24-hour restarts and treating incomplete exits as unknown. Track the last evicted start time for FR-003.
+- [X] T007 [US1] Implement safe reporting in `crates/daemon/src/health_reporting.rs` and `crates/cli/src/commands/status.rs` through the 014 socket. Limit global totals and named app usage to root and expose no message or contact identities.
+- [X] T008 [US1] Run both focused checks and the independent test for US1 in `specs/019-report-health/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Warn connected apps (Priority: P2)
 
@@ -52,13 +52,13 @@
 
 ### Tests for User Story 2
 
-- [ ] T009 [P] [US2] Add contract tests for `specs/019-report-health/contracts/status-format.md` in `crates/daemon/tests/status_format.rs`. Verify health notifications at five awake minutes offline, through sleep and reconnect, and on storage warning entry and recovery.
-- [ ] T010 [P] [US2] Add integration tests in `crates/daemon/tests/health_reporting.rs`. Send 1,000 rapid updates to a reading and a stalled app. Require only the latest pending state per app and at most one update every five seconds.
+- [X] T009 [P] [US2] Add contract tests for `specs/019-report-health/contracts/status-format.md` in `crates/daemon/tests/status_format.rs`. Verify health notifications at five awake minutes offline, through sleep and reconnect, and on storage warning entry and recovery.
+- [X] T010 [P] [US2] Add integration tests in `crates/daemon/tests/health_reporting.rs`. Send 1,000 rapid updates to a reading and a stalled app. Require only the latest pending state per app and at most one update every five seconds.
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] Coalesce pending health in `crates/core/src/combined_updates.rs`. Drive fault transitions and recovery in `crates/daemon/src/health_reporting.rs` with awake-time accounting and scope per connection.
-- [ ] T012 [US2] Run both focused checks and the independent test for US2 in `specs/019-report-health/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T011 [US2] Coalesce pending health in `crates/core/src/combined_updates.rs`. Drive fault transitions and recovery in `crates/daemon/src/health_reporting.rs` with awake-time accounting and scope per connection.
+- [X] T012 [US2] Run both focused checks and the independent test for US2 in `specs/019-report-health/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Know when to update (Priority: P2)
 
@@ -70,17 +70,17 @@
 
 ### Tests for User Story 3
 
-- [ ] T013 [P] [US3] Add contract tests for `specs/019-report-health/contracts/status-format.md` in `crates/daemon/tests/status_format.rs`. Check release age at 30 days and immediately above it against pinned publication time, even after rebuilding.
-- [ ] T014 [P] [US3] Add integration tests in `crates/daemon/tests/health_reporting.rs`. Compare health and status on both sides of the cutoff with network unavailable. Verify no release check or download.
+- [X] T013 [P] [US3] Add contract tests for `specs/019-report-health/contracts/status-format.md` in `crates/daemon/tests/status_format.rs`. Check release age at 30 days and immediately above it against pinned publication time, even after rebuilding.
+- [X] T014 [P] [US3] Add integration tests in `crates/daemon/tests/health_reporting.rs`. Compare health and status on both sides of the cutoff with network unavailable. Verify no release check or download.
 
 ### Implementation for User Story 3
 
-- [ ] T015 [US3] Read the release date from `crates/signal/src/release.rs` in `crates/daemon/src/health_reporting.rs` and generate the same actionable warning in both views via `crates/core/src/health.rs`.
-- [ ] T016 [US3] Run both focused checks and the independent test for US3 in `specs/019-report-health/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T015 [US3] Read the release date from `crates/signal/src/release.rs` in `crates/daemon/src/health_reporting.rs` and generate the same actionable warning in both views via `crates/core/src/health.rs`.
+- [X] T016 [US3] Run both focused checks and the independent test for US3 in `specs/019-report-health/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T017 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check that health and status expose only authorized fields and never reveal another app’s records.
+- [X] T017 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check that health and status expose only authorized fields and never reveal another app’s records.
 - [ ] T018 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/019-report-health/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/019-report-health/spec.md`. List failures and skipped checks with reasons.
 - [ ] T019 Follow `specs/019-report-health/quickstart.md` offline and across restart. Verify one-second status responses, operator recovery identification within a minute and no private test values in any output. Record the FileVault service-user check for 021 in `docs/evidence/m2.md`.
 

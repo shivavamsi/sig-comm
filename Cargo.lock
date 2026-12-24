@@ -3073,6 +3073,7 @@ dependencies = [
 name = "sig-comm-contract"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "serde",
  "serde_json",
  "sig-comm-core",
@@ -3083,6 +3084,8 @@ name = "sig-comm-core"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "serde_json",
+ "unicode-segmentation",
 ]
 
 [[package]]

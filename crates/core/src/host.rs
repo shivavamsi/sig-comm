@@ -4,6 +4,7 @@ use std::fs::File;
 use std::os::fd::BorrowedFd;
 use std::path::Path;
 
+use crate::assignment::AccountIdentity;
 use crate::health::DiskEncryption;
 
 pub const ROOT_USER: u32 = 0;
@@ -23,7 +24,7 @@ impl Caller {
     }
 }
 
-/// What kind of account a user ID belongs to. Apps may only run as ordinary ones.
+/// What kind of account a user ID belongs to. Apps run as a person's: ordinary or administrator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Account {
     Ordinary,
@@ -57,4 +58,20 @@ pub trait HostSystem: Send + Sync {
 
     /// Whether any network could carry a connection. Assumed so when the system cannot say.
     fn has_usable_network(&self) -> bool;
+
+    /// The name of the account, if there is one. Cheap enough to ask before every request.
+    fn account_name(&self, _user_id: u32) -> Option<String> {
+        None
+    }
+
+    /// The permanent identifier of the account, when it can be had.
+    fn account_identity(&self, _user_id: u32) -> Option<AccountIdentity> {
+        None
+    }
+
+    /// Lets exactly these accounts and the administrators enter `folder`, without seeing or
+    /// changing what it holds. Says whether it did.
+    fn admit_to_folder(&self, _folder: &Path, _account_names: &[String]) -> bool {
+        false
+    }
 }

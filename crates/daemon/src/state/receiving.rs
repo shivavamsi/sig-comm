@@ -7,8 +7,10 @@ use sig_comm_core::account::RecordKind;
 use sig_comm_core::admission::{Admission, DiscardReason, Meaning, admit};
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::delivery_identity::ServerId;
+use sig_comm_core::limits::MAXIMUM_TEXT_BYTES;
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::log_event::LogEvent;
+use sig_comm_core::name::Name;
 use sig_comm_core::protocol_error::{ProtocolFailure, StepFailure};
 use sig_comm_core::protocol_records::{
     OurIdentity, PeerDevice, ProtocolRecords, RecordKey, RecordsFailure,
@@ -27,6 +29,7 @@ use sig_comm_signal::sessions::{
 };
 use sig_comm_store::{LinkChange, LinkRecord, StoreError};
 
+use super::apps::Shares;
 use super::{DaemonState, Operation};
 use crate::log_files::record;
 use crate::panic_hook::contain;
@@ -235,12 +238,26 @@ fn heed_resend_request(
     }
 }
 
+/// What became of a text that was for an app.
+enum Placed {
+    NotForAnApp,
+    /// `has_spare` is whether a text of any length would still fit after it.
+    Saved {
+        app: Name,
+        has_spare: bool,
+    },
+    /// Its app's share of the room is used up, so it waits at Signal.
+    NoRoom(Name),
+}
+
 /// Saves what a message that was read amounts to.
 fn save(
     change: &mut LinkChange<'_, '_>,
     us: Us,
     heard: &Heard,
     limit: u32,
+    shares: Shares<'_>,
+    placed: &mut Placed,
 ) -> Result<(), StepFailure> {
     let meaning = meaning_of(change, us, heard)?;
     let sender = heard.from.sender.account;
@@ -252,6 +269,23 @@ fn save(
             let Correspondent::Contact(contact) = &heard.correspondent else {
                 return Ok(());
             };
+            // A chat that no app has is disabled.
+            let Some(assignment) = shares.routes.assignment_of(sender) else {
+                return change
+                    .count_discard(DiscardReason::Unassigned, None, heard.arrived)
+                    .map_err(unsaved);
+            };
+            let waiting = change.waiting_sizes().map_err(unsaved)?;
+            if !shares.have_room(&assignment.app, &waiting, text.as_str().len()) {
+                *placed = Placed::NoRoom(assignment.app.clone());
+                // Failing undoes the session step, so that Signal can deliver it again.
+                return Err(StepFailure::Records(RecordsFailure));
+            }
+            let bytes = text.as_str().len() + MAXIMUM_TEXT_BYTES;
+            *placed = Placed::Saved {
+                app: assignment.app.clone(),
+                has_spare: shares.have_room(&assignment.app, &waiting, bytes),
+            };
             let sent_at = heard.sent_milliseconds.and_then(|milliseconds| {
                 SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(milliseconds))
             });
@@ -260,6 +294,7 @@ fn save(
                 server_id: heard.server_id,
                 sender,
                 approval: contact.approval,
+                assignment: Some(assignment.id),
                 sent_at,
                 received_at: heard.arrived,
                 text,
@@ -269,7 +304,12 @@ fn save(
                 .map_err(unsaved)?;
             change.save_event(&event).map_err(unsaved)
         }
-        Admission::Discard(reason) => change.count_discard(reason, heard.arrived).map_err(unsaved),
+        Admission::Discard(reason) => {
+            let app = shares.routes.assignment_of(sender).map(|found| &found.app);
+            change
+                .count_discard(reason, app, heard.arrived)
+                .map_err(unsaved)
+        }
         Admission::Nothing => Ok(()),
     }
 }
@@ -382,27 +422,44 @@ impl DaemonState {
 
     /// Changes the session and keeps what the message amounts to in one step, or neither.
     fn read_and_save(&mut self, address: Address, heard: &Heard) -> Result<bool, StoreError> {
+        let mut placed = Placed::NotForAnApp;
+        let Self {
+            operation, routes, ..
+        } = self;
         let Operation::Running {
             settings,
             store,
             link: Some(active),
-        } = &mut self.operation
+        } = operation
         else {
             return Ok(false);
         };
         let (link, us) = (active.number, addressed(active, address));
         let limit = settings.sender_messages_per_minute();
+        let shares = Shares::new(routes, settings);
         let taken = store.take_in(link, |change| {
             match us {
-                Some(us) => save(change, us, heard, limit)?,
+                Some(us) => save(change, us, heard, limit, shares, &mut placed)?,
                 None => change
-                    .count_discard(DiscardReason::Unreadable, heard.arrived)
+                    .count_discard(DiscardReason::Unreadable, None, heard.arrived)
                     .map_err(unsaved)?,
             }
             change
                 .remember(heard.server_id, heard.arrived)
                 .map_err(unsaved)
         })?;
+        if matches!((&placed, &taken), (Placed::Saved { .. }, Ok(()))) {
+            self.delivery_changes.send_replace(());
+        }
+        match placed {
+            Placed::NoRoom(app) => self.note_queue(app, true),
+            // A short text can fit while a longer one of the same app still waits.
+            Placed::Saved {
+                app,
+                has_spare: true,
+            } if matches!(taken, Ok(())) => self.note_queue(app, false),
+            Placed::Saved { .. } | Placed::NotForAnApp => {}
+        }
         match (taken, us) {
             (Ok(()) | Err(StepFailure::Protocol(ProtocolFailure::Duplicate)), _) => Ok(true),
             // Whatever the attempt changed is gone.
@@ -427,10 +484,18 @@ impl DaemonState {
         let Operation::Running { store, .. } = &mut self.operation else {
             return Ok(());
         };
+        let app = self
+            .routes
+            .assignment_of(heard.from.sender.account)
+            .map(|found| &found.app);
         let repaired = store.attempt(link, |change| {
-            change.count_discard(DiscardReason::Unreadable, heard.arrived)?;
+            change.count_discard(DiscardReason::Unreadable, app, heard.arrived)?;
             change.remember(heard.server_id, heard.arrived)?;
-            repair(change, identity, heard, failure)
+            let repaired = repair(change, identity, heard, failure)?;
+            if matches!(repaired, Repair::UsedUp) {
+                change.count_repair_failure(app, heard.arrived)?;
+            }
+            Ok(repaired)
         })??;
         match repaired {
             Repair::Ask(request) => {

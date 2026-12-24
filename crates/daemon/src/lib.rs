@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
+mod app_connection;
+pub mod app_socket;
 pub mod connection_task;
 pub mod control_socket;
+mod handover;
 pub mod instance_lock;
 pub mod link_session;
 pub mod log_files;
@@ -13,6 +16,7 @@ pub mod settings_file;
 pub mod shutdown;
 pub mod state;
 pub mod state_thread;
+mod status_socket;
 mod trust_commands;
 mod upkeep;
 
@@ -56,7 +60,9 @@ pub fn run() -> ExitCode {
 fn run_daemon(base_folder: &Path) -> ExitCode {
     panic_hook::install();
     let layout = Layout::new(base_folder);
-    let warnings = start_log(&layout);
+    let mut warnings = start_log(&layout);
+    // Its age counts from when Signal published it, not from when this program was built.
+    warnings.record_release(sig_comm_signal::release::LIBSIGNAL.published());
     let surroundings = || Surroundings {
         signal: SignalNetwork::new(),
         host: Arc::new(Host),

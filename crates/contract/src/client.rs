@@ -34,7 +34,7 @@ impl fmt::Display for ClientError {
             Self::Unreachable => "the daemon is not running or cannot be reached",
             Self::NotPermitted => "this needs administrator rights; run it with sudo",
             Self::NotTheDaemon => {
-                "the control socket does not belong to the sig-comm account, so nothing was sent"
+                "the socket does not belong to the sig-comm account, so nothing was sent"
             }
             Self::BadAnswer => "the daemon gave no usable answer",
         })
@@ -42,6 +42,27 @@ impl fmt::Display for ClientError {
 }
 
 impl std::error::Error for ClientError {}
+
+/// Connects to one of the daemon's sockets, and only if `service_user` owns it and is listening
+/// on it. Nothing is sent.
+///
+/// # Errors
+/// Fails when the daemon cannot be reached or verified.
+pub fn connect_to_daemon(
+    socket: &Path,
+    service_user: u32,
+    host: &impl HostSystem,
+) -> Result<UnixStream, ClientError> {
+    let metadata = fs::symlink_metadata(socket).map_err(|error| unreachable(&error))?;
+    if !metadata.file_type().is_socket() || metadata.uid() != service_user {
+        return Err(ClientError::NotTheDaemon);
+    }
+    let stream = UnixStream::connect(socket).map_err(|error| unreachable(&error))?;
+    if host.caller(stream.as_fd()) != Caller::User(service_user) {
+        return Err(ClientError::NotTheDaemon);
+    }
+    Ok(stream)
+}
 
 #[derive(Debug)]
 pub struct ControlClient {
@@ -59,14 +80,7 @@ impl ControlClient {
         service_user: u32,
         host: &impl HostSystem,
     ) -> Result<Self, ClientError> {
-        let metadata = fs::symlink_metadata(socket).map_err(|error| unreachable(&error))?;
-        if !metadata.file_type().is_socket() || metadata.uid() != service_user {
-            return Err(ClientError::NotTheDaemon);
-        }
-        let stream = UnixStream::connect(socket).map_err(|error| unreachable(&error))?;
-        if host.caller(stream.as_fd()) != Caller::User(service_user) {
-            return Err(ClientError::NotTheDaemon);
-        }
+        let stream = connect_to_daemon(socket, service_user, host)?;
         // Fails once the daemon has hung up, which it does at once on a caller it refuses.
         stream
             .set_read_timeout(Some(ANSWER_TIME_LIMIT))

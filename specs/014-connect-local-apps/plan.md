@@ -42,7 +42,7 @@ wait for the stated evidence.
 | III. Safe, bounded Rust | Is unsafe code forbidden, input parsed at the edge, and every limit listed with its behavior when reached? | PASS | PASS: Connections, partial lines, output and queue shares are limited |
 | IV. Commit first, never guess | Are commit points before acknowledgements identified, with crash, cancellation and `unknown` outcomes defined? | PASS | PASS: A changed assignment is one transaction and ends affected connections before new requests |
 | V. Least privilege, private | Do the right OS users own each part, and do logs, errors and stored data exclude prohibited content? | PASS | PASS: The run folder admits only configured users, administrators and the service. Settings are not readable by apps |
-| VI. Test first | Is there a failing-first test for each behavior, refusal, limit and crash point, runnable without a live account? | PASS | PASS: Wrong, shared, administrator and unknown accounts each have a test |
+| VI. Test first | Is there a failing-first test for each behavior, refusal, limit and crash point, runnable without a live account? | PASS | PASS: Wrong, service and unknown accounts each have a refusal test, and apps sharing an administrator's login have one of their own |
 | VII. Lightweight, minimal | Is this the smallest design that works, with each new dependency justified and budget impact estimated? | PASS | PASS: Operating system permissions do the work. No tokens or passwords |
 | VIII. Reads like prose | Do domain rules stay free of I/O, with dependencies pointing inward and names that explain themselves? | PASS | PASS: `assignment.rs` and `fair_share.rs` hold the rules without sockets |
 | IX. Clear scope | Is every requirement unambiguous, every key assumption confirmed, and the spec small enough to review in one sitting? | PASS | PASS: One connection for each app is confirmed for M2 validation |
@@ -51,8 +51,9 @@ wait for the stated evidence.
 
 **Requirements covered**: IN-5, IPC-1, IPC-2, IPC-6
 
-**Threat model changes**: One app acting as another, replacing the socket or filling the queue. Mitigations
-are the caller identity, a protected folder and guaranteed shares. Test: every cross-app attempt is refused.
+**Threat model changes**: A caller acting as an app of another account, replacing the socket or filling the
+queue. Mitigations are the caller identity, a protected folder and guaranteed shares. Test: every attempt
+outside the connected app's chats is refused.
 
 ## Project Structure
 

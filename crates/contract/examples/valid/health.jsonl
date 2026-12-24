@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":"check-1","method":"health","params":{}}
+{"jsonrpc":"2.0","id":"check-1","result":{"health":{"ready":false,"connection":"blocked","daemon_version":"0.1.0","libsignal_version":"0.108.8","waiting_events":0,"waiting_bytes":0,"unfinished_parts":0,"oldest_age_ms":null,"blocked_chats":{},"discarded":{},"recovery_failures":0,"warnings":[]}}}

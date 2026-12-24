@@ -4,7 +4,7 @@
 
 ## Before you start
 
-Complete 017 and 019. Create one ordinary account and assign it as `terminal`.
+Complete 017 and 019. Assign your own login as `terminal`.
 
 ## Validate
 

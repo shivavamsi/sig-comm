@@ -175,6 +175,28 @@ impl<'store> Transaction<'store> {
         rows.map(|row| row.map_err(storage_failure)).collect()
     }
 
+    /// How many records have a key that starts with `prefix`, which ends in visible ASCII.
+    pub(crate) fn count_with_prefix(
+        &self,
+        collection: Collection,
+        prefix: &[u8],
+    ) -> Result<usize, StoreError> {
+        // One more in the last byte is just past all that start with the prefix.
+        let mut past = prefix.to_vec();
+        if let Some(last) = past.last_mut() {
+            *last = last.saturating_add(1);
+        }
+        let count: i64 = self
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM records WHERE collection = ?1 AND key >= ?2 AND key < ?3",
+                params![collection.stored_code(), prefix, past],
+                |row| row.get(0),
+            )
+            .map_err(storage_failure)?;
+        usize::try_from(count).map_err(unavailable)
+    }
+
     /// Whether this many more changes of this many bytes still fit.
     pub(crate) const fn has_room(&self, changes: usize, bytes: usize) -> bool {
         self.changes.saturating_add(changes) <= MAXIMUM_TRANSACTION_CHANGES

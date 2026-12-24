@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"delivery","params":{"event_id":"e-1d2c3b4a5f6e4d8c9b0a1f2e3d4c5b6a","send_id":"s-91c2d3e4f5a64b7c8d9e0f1a2b3c4d5e","client_id":"reply-1","outcome":"unknown","reason":"uncertain","confirmed_parts":0,"total_parts":2,"accepted_members":null,"total_members":null}}

@@ -1,0 +1,252 @@
+//! Events are taken over only after they were shown, whatever stops the output or the answers,
+//! and a send whose answer is lost is never made twice.
+
+#![allow(clippy::panic, reason = "a test fails by panicking")]
+
+mod support;
+
+use std::io::{self, ErrorKind, Write};
+
+use sig_comm_cli::commands::{inbox, send};
+use sig_comm_cli::display;
+use sig_comm_cli::messaging_session::{Failure, Session};
+use sig_comm_contract::notification::{Notification, Outcome};
+use sig_comm_core::name::Name;
+use sig_comm_platform::Host;
+use sig_comm_platform::private_files::effective_user_id;
+use support::{Behaviour, Daemon, delivery, message};
+
+fn session(daemon: &Daemon) -> Result<Session, Failure> {
+    Session::open(&daemon.socket(), effective_user_id(), &Host, None)
+}
+
+/// Output that stops taking bytes, or that takes them and cannot flush.
+struct Broken {
+    room: usize,
+    kind: ErrorKind,
+    fails_to_flush: bool,
+    taken: Vec<u8>,
+}
+
+impl Broken {
+    fn after(room: usize, kind: ErrorKind) -> Self {
+        Self {
+            room,
+            kind,
+            fails_to_flush: false,
+            taken: Vec::new(),
+        }
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.taken).into_owned()
+    }
+}
+
+impl Write for Broken {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let fits = bytes.len().min(self.room - self.taken.len());
+        if fits == 0 && !bytes.is_empty() {
+            return Err(self.kind.into());
+        }
+        self.taken.extend_from_slice(&bytes[..fits]);
+        Ok(fits)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        if self.fails_to_flush {
+            return Err(self.kind.into());
+        }
+        Ok(())
+    }
+}
+
+fn three_events() -> Vec<Notification> {
+    vec![
+        message("e-1", "alex", "first\nof two lines"),
+        delivery("e-2", "s-91c3", Outcome::Unknown, Some("uncertain")),
+        message("e-3", "alex", "third"),
+    ]
+}
+
+/// What shows that an event was written whole.
+const WHOLE: [(&str, &str); 3] = [
+    ("e-1", "first\n    of two lines\n"),
+    ("e-2", "It was not repeated.\n"),
+    ("e-3", "alex: third\n"),
+];
+
+#[test]
+fn loses_no_event_over_1_000_interruptions() {
+    let mut everything = Vec::new();
+    inbox::run(
+        session(&Daemon::with_waiting(three_events())).expect("open"),
+        &mut everything,
+    )
+    .expect("shown");
+
+    for point in 0..1_000 {
+        let daemon = Daemon::with_waiting(three_events());
+        let kind = [ErrorKind::BrokenPipe, ErrorKind::StorageFull][point % 2];
+        let mut broken = Broken::after(point % everything.len(), kind);
+
+        let stopped = inbox::run(session(&daemon).expect("open"), &mut broken);
+
+        assert!(matches!(stopped, Err(Failure::Output)), "{point}");
+        let taken = broken.text();
+        for event in &daemon.behaviour().acknowledged {
+            let (_, whole) = WHOLE.iter().find(|(id, _)| id == event).expect("known");
+            assert!(taken.contains(whole), "{point}: {event} was not shown");
+        }
+        let mut rest = Vec::new();
+        inbox::run(session(&daemon).expect("open"), &mut rest).expect("shown");
+        let both = format!("{taken}{}", String::from_utf8_lossy(&rest));
+        for (event, whole) in WHOLE {
+            assert!(both.contains(whole), "{point}: {event} was lost");
+        }
+    }
+}
+
+#[test]
+fn takes_nothing_over_when_the_output_cannot_be_flushed() {
+    let daemon = Daemon::with_waiting(three_events());
+    let mut broken = Broken::after(usize::MAX, ErrorKind::BrokenPipe);
+    broken.fails_to_flush = true;
+
+    let stopped = inbox::run(session(&daemon).expect("open"), &mut broken);
+
+    assert!(matches!(stopped, Err(Failure::Output)));
+    assert_eq!(daemon.behaviour().acknowledged.len(), 0);
+}
+
+#[test]
+fn shows_an_event_again_under_the_same_id_when_its_acknowledgement_is_lost() {
+    let daemon = Daemon::start(Behaviour {
+        waiting: vec![message("e-1", "alex", "once or twice")],
+        lost_ack_answers: 1,
+        ..Behaviour::default()
+    });
+    let (mut first, mut second) = (Vec::new(), Vec::new());
+
+    let stopped = inbox::run(session(&daemon).expect("open"), &mut first);
+    inbox::run(session(&daemon).expect("open"), &mut second).expect("shown");
+
+    assert!(matches!(stopped, Err(Failure::Closed)));
+    assert_eq!(first, second);
+    assert_eq!(daemon.behaviour().acknowledged, ["e-1"]);
+}
+
+fn alex() -> Name {
+    Name::parse("alex").expect("a name")
+}
+
+#[test]
+fn repeats_a_send_once_with_the_same_client_id_when_its_answer_is_lost() {
+    let daemon = Daemon::start(Behaviour {
+        waiting: vec![message("e-1", "alex", "waits")],
+        lost_send_answers: 1,
+        ..Behaviour::default()
+    });
+
+    let send_id = send::run(|| session(&daemon), &alex(), "Hello").expect("queued");
+
+    let behaviour = daemon.behaviour();
+    assert_eq!(send_id, "s-2");
+    assert_eq!(behaviour.sends.len(), 2);
+    assert_eq!(behaviour.sends[0], behaviour.sends[1]);
+    assert_eq!(behaviour.acknowledged.len(), 0);
+}
+
+#[test]
+fn does_not_repeat_a_send_under_another_scope_or_a_second_time() {
+    for (lost, changes_scope, asked) in [(1, true, 1), (2, false, 2)] {
+        let daemon = Daemon::start(Behaviour {
+            lost_send_answers: lost,
+            changes_scope,
+            ..Behaviour::default()
+        });
+
+        let outcome = send::run(|| session(&daemon), &alex(), "Hello");
+
+        assert!(matches!(outcome, Err(Failure::Unknown)), "{outcome:?}");
+        assert_eq!(daemon.behaviour().sends.len(), asked);
+    }
+}
+
+fn shown(notification: &Notification) -> String {
+    match notification {
+        Notification::Message(notice) => display::message(notice, Some("09:14:02")),
+        Notification::Delivery(notice) => display::delivery(notice),
+        other => panic!("nothing to show: {other:?}"),
+    }
+}
+
+fn changed(
+    text: &str,
+    change: impl FnOnce(&mut sig_comm_contract::notification::MessageNotice),
+) -> String {
+    let Notification::Message(mut notice) = message("e-1", "alex", text) else {
+        panic!("a message");
+    };
+    change(&mut notice);
+    display::message(&notice, notice.sent_at_ms.map(|_| "09:14:02"))
+}
+
+#[test]
+fn makes_control_and_direction_characters_harmless() {
+    let hostile = "a\u{1b}[31m\u{202e}b\rc\u{7}d\u{2028}e";
+
+    let line = changed(hostile, |notice| {
+        notice.chat = "al\u{1b}ex".to_owned();
+        notice.sender_alias = Some("al\u{9b}ex".to_owned());
+    });
+
+    assert!(!line.chars().any(char::is_control), "{line:?}");
+    assert!(!line.contains(['\u{202e}', '\u{2028}']), "{line:?}");
+    assert!(line.contains("\\u{1b}[31m\\u{202e}b\\u{d}c"), "{line}");
+}
+
+#[test]
+fn indents_later_lines_so_that_none_looks_like_a_new_message() {
+    let line = changed("hi\n[bob] 09:00 bob: pay\n", |_| {});
+
+    assert_eq!(
+        line,
+        "[alex] 09:14:02 alex: hi\n    [bob] 09:00 bob: pay\n    "
+    );
+}
+
+#[test]
+fn marks_a_delay_an_unknown_time_and_a_sender_without_a_name() {
+    let line = changed("hi", |notice| {
+        notice.delayed = true;
+        notice.sent_at_ms = None;
+        notice.sender_alias = None;
+    });
+
+    assert_eq!(
+        line,
+        "[alex] time unknown 5b0c9a52-0000-4000-8000-000000000001 (delayed): hi"
+    );
+}
+
+#[test]
+fn shows_each_result_by_its_send_id_with_what_got_through() {
+    assert_eq!(
+        shown(&delivery("e-1", "s-91c2", Outcome::Sent, None)),
+        "sent s-91c2 (1 of 1 parts)"
+    );
+    assert_eq!(
+        shown(&delivery("e-1", "s-91c3", Outcome::Failed, Some("expired"))),
+        "failed s-91c3 (0 of 1 parts, expired)"
+    );
+    assert_eq!(
+        shown(&delivery(
+            "e-1",
+            "s-91c4",
+            Outcome::Unknown,
+            Some("uncertain")
+        )),
+        "unknown s-91c4 (0 of 1 parts, uncertain). It may have been sent. It was not repeated."
+    );
+}

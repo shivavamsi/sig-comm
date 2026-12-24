@@ -14,7 +14,7 @@ configured users, administrators and the service account can enter it, and only 
 1. The client connects and asks the operating system who owns the other end. It must be the service account.
    Otherwise the client closes the connection without sending anything.
 2. The daemon asks the operating system for the caller's user ID.
-3. The app sends `hello` within 5 seconds. The claimed app must belong to that user ID.
+3. The app sends `hello` within 5 seconds. The claimed app must belong to that user ID, which may have several.
 4. A second connection for the same app is refused. The first continues.
 
 ## Limits

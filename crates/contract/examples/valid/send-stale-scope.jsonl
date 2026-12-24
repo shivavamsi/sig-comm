@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":5,"method":"send","params":{"scope_id":"scope-of-an-earlier-link","client_id":"reply-1","chat":"alex","text":"Yes, all checks passed."}}
+{"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":"Request refused","data":{"reason":"stale_scope"}}}

@@ -11,6 +11,7 @@ use sig_comm_contract::control::{Answer, Confirmation, Request, parse, to_line};
 use sig_comm_contract::link::{LinkDetails, LinkResult, Retirement};
 use sig_comm_contract::status::StatusReport;
 use sig_comm_core::chat_timer::ChatTimer;
+use sig_comm_core::formatting::Part;
 use sig_comm_core::limits::{Collection, LINK_ATTEMPT_TIME_LIMIT, LINK_CODE_LIFETIME};
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::name::Name;
@@ -657,14 +658,16 @@ fn give_work(computer: &Computer) {
         .attempt(link, |change| change.save_chat_timer(WRITTEN_TO, timer))
         .expect("saved")
         .expect("saved");
-    let texts = [TextMessage::new("waiting to go".to_owned()).expect("a text")];
+    let texts = [Part::plain(
+        TextMessage::new("waiting to go".to_owned()).expect("a text"),
+    )];
     let send = NewSend {
         id: UNFINISHED,
         event: EventId::from_bytes([9; 16]),
         approval: APPROVAL,
         chat: WRITTEN_TO,
         expires: far_ahead(),
-        texts: &texts,
+        parts: &texts,
     };
     store
         .queue_send(link, &send, SystemTime::UNIX_EPOCH)
@@ -673,6 +676,7 @@ fn give_work(computer: &Computer) {
     let hold = SendHold {
         until: Some(far_ahead()),
         challenged: None,
+        is_attempt_allowed: false,
     };
     store.save_send_hold(hold).expect("held");
     let suspension = Store::suspension_key(FIRST_ACCOUNT, CONTACT);

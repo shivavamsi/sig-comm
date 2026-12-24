@@ -12,12 +12,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/018-handle-trust-changes/spec.md` and `specs/018-handle-trust-changes/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Check approval and assignment IDs from 009 and 014 against `specs/018-handle-trust-changes/data-model.md` and `docs/app-guide.md`. Confirm the 015 and 016 tests preserve result ownership and do not rely on aliases.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/018-handle-trust-changes/spec.md` and `specs/018-handle-trust-changes/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Check approval and assignment IDs from 009 and 014 against `specs/018-handle-trust-changes/data-model.md` and `docs/app-guide.md`. Confirm the 015 and 016 tests preserve result ownership and do not rely on aliases.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Create a failing test matrix covering each kind of trust or assignment change in `crates/core/tests/withdrawal.rs` for unacknowledged input, queued parts, active submissions, partial writes and completed results. Use generation IDs and independent controlled clocks.
+- [X] T003 Create a failing test matrix covering each kind of trust or assignment change in `crates/core/tests/withdrawal.rs` for unacknowledged input, queued parts, active submissions, partial writes and completed results. Use generation IDs and independent controlled clocks.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -33,14 +33,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/core/tests/withdrawal.rs`. Test removal, identity suspension, reapproval and an unchanged contact. Require discard counts and correct sent, failed or unknown results.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/handover.rs`. Race a partial socket write and Signal submission against withdrawal. Test answer just before and after one second and crashes on both sides of commit.
+- [X] T004 [P] [US1] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/core/tests/withdrawal.rs`. Test removal, identity suspension, reapproval and an unchanged contact. Require discard counts and correct sent, failed or unknown results.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/handover.rs`. Race a partial socket write and Signal submission against withdrawal. Test answer just before and after one second and crashes on both sides of commit.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Compute exact withdrawal effects in `crates/core/src/withdrawal.rs` and atomically revoke, delete affected text and finalize sends in `crates/store/src/withdrawal.rs`. Preserve extra group review for 025.
-- [ ] T007 [US1] Stop affected writers and close partial lines in `crates/daemon/src/handover.rs`. Wait at most one second for an in-flight answer, then record unknown and never retry. Report effects via `crates/cli/src/commands/untrust.rs` and `crates/cli/src/commands/trust.rs`.
-- [ ] T008 [US1] Run both focused checks and the independent test for US1 in `specs/018-handle-trust-changes/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T006 [US1] Compute exact withdrawal effects in `crates/core/src/withdrawal.rs` and atomically revoke, delete affected text and finalize sends in `crates/store/src/withdrawal.rs`. Preserve extra group review for 025.
+- [X] T007 [US1] Stop affected writers and close partial lines in `crates/daemon/src/handover.rs`. Wait at most one second for an in-flight answer, then record unknown and never retry. Report effects via `crates/cli/src/commands/untrust.rs` and `crates/cli/src/commands/trust.rs`.
+- [X] T008 [US1] Run both focused checks and the independent test for US1 in `specs/018-handle-trust-changes/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Move a chat to another app (Priority: P1)
 
@@ -52,13 +52,13 @@
 
 ### Tests for User Story 2
 
-- [ ] T009 [P] [US2] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/core/tests/withdrawal.rs`. Test reassignment, UID change and alias reuse with unrelated bindings. Preserve unchanged IDs and results for the original app.
-- [ ] T010 [P] [US2] Add integration tests in `crates/daemon/tests/handover.rs`. Move a chat between apps during delivery and restart. Confirm the new app sees only newly authorized traffic and the prior scoped connection ends.
+- [X] T009 [P] [US2] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/core/tests/withdrawal.rs`. Test reassignment, UID change and alias reuse with unrelated bindings. Preserve unchanged IDs and results for the original app.
+- [X] T010 [P] [US2] Add integration tests in `crates/daemon/tests/handover.rs`. Move a chat between apps during delivery and restart. Confirm the new app sees only newly authorized traffic and the prior scoped connection ends.
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] Compare complete assignment sets in `crates/core/src/withdrawal.rs`. Apply only differences in `crates/store/src/withdrawal.rs` and invalidate affected routes and sessions through `crates/daemon/src/handover.rs` before reporting success.
-- [ ] T012 [US2] Run both focused checks and the independent test for US2 in `specs/018-handle-trust-changes/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T011 [US2] Compare complete assignment sets in `crates/core/src/withdrawal.rs`. Apply only differences in `crates/store/src/withdrawal.rs` and invalidate affected routes and sessions through `crates/daemon/src/handover.rs` before reporting success.
+- [X] T012 [US2] Run both focused checks and the independent test for US2 in `specs/018-handle-trust-changes/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Refuse a bad change (Priority: P2)
 
@@ -70,19 +70,19 @@
 
 ### Tests for User Story 3
 
-- [ ] T013 [P] [US3] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/core/tests/withdrawal.rs`. Reject a single invalid entry in a valid batch and ensure no partial counts or misleading success.
-- [ ] T014 [P] [US3] Add integration tests in `crates/daemon/tests/handover.rs`. Mix failed reloads, no-op changes and forced stops while traffic flows. Check every durable state is entirely before or after a valid change.
+- [X] T013 [P] [US3] Add contract tests for `specs/006-setup-privileges/contracts/admin-control.md` in `crates/core/tests/withdrawal.rs`. Reject a single invalid entry in a valid batch and ensure no partial counts or misleading success.
+- [X] T014 [P] [US3] Add integration tests in `crates/daemon/tests/handover.rs`. Mix failed reloads, no-op changes and forced stops while traffic flows. Check every durable state is entirely before or after a valid change.
 
 ### Implementation for User Story 3
 
-- [ ] T015 [US3] Wire all-or-nothing settings validation and effect commits into `crates/daemon/src/settings_file.rs`. Display safe counts, reasons and uncertain results in `crates/cli/src/commands/reload.rs` only after success.
-- [ ] T016 [US3] Run both focused checks and the independent test for US3 in `specs/018-handle-trust-changes/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
+- [X] T015 [US3] Wire all-or-nothing settings validation and effect commits into `crates/daemon/src/settings_file.rs`. Display safe counts, reasons and uncertain results in `crates/cli/src/commands/reload.rs` only after success.
+- [X] T016 [US3] Run both focused checks and the independent test for US3 in `specs/018-handle-trust-changes/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T017 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify that stale aliases, old assignment IDs, partially written lines and reapproval cannot restore withdrawn access.
+- [X] T017 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify that stale aliases, old assignment IDs, partially written lines and reapproval cannot restore withdrawn access.
 - [ ] T018 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/018-handle-trust-changes/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/018-handle-trust-changes/spec.md`. List failures and skipped checks with reasons.
-- [ ] T019 Exercise 1,000 changes under traffic and a full 500-message plus 500-part queue. Verify the two-second bound and no cross-owner transfer using `specs/018-handle-trust-changes/quickstart.md`. Document irretrievable handoffs in `docs/app-guide.md`.
+- [X] T019 Exercise 1,000 changes under traffic and a full 500-message plus 500-part queue. Verify the two-second bound and no cross-owner transfer using `specs/018-handle-trust-changes/quickstart.md`. Document irretrievable handoffs in `docs/app-guide.md`.
 
 ## Dependencies & Execution Order
 

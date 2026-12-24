@@ -34,7 +34,10 @@ use sig_comm_signal::simulation::messages::{Carried, Flag, Other, Written, other
 use sig_comm_signal::simulation::{SimulatedContact, SimulatedSignal};
 use sig_comm_store::{Purpose, Store};
 use support::connection::{Computer, ConnectionDaemon, within};
-use support::{Base, FIRST_ACCOUNT, FakeHost, fill_new_work, linked_to, report, run_again};
+use support::{
+    APP_WITH_ALEX, Base, FIRST_ACCOUNT, FakeHost, app_with_alex_and, fill_new_work, linked_to,
+    report, run_again,
+};
 use tokio::sync::oneshot;
 use tokio::time::sleep;
 
@@ -139,7 +142,9 @@ impl Gateway {
 
     async fn with(settings: &str) -> Self {
         let computer = Computer::unlinked();
-        computer.base.write_settings(settings);
+        computer
+            .base
+            .write_settings(&format!("{settings}{APP_WITH_ALEX}"));
         let link = registered(&computer.signal).await;
         computer
             .base
@@ -188,6 +193,7 @@ impl Gateway {
     async fn befriend(&mut self, account: AccountId, name: &str) -> SimulatedContact {
         let mut friend = self.computer.signal.contact(account);
         approve(&mut self.stop().await, &friend, name);
+        self.computer.base.write_settings(&app_with_alex_and(name));
         self.start().await;
         friend.start_session(FIRST_ACCOUNT, OurIdentity::Account);
         friend
@@ -207,7 +213,7 @@ impl Gateway {
 
     fn reload(&self) {
         let (reply, mut answer) = oneshot::channel();
-        self.state().handle(StateCommand::Reload(reply));
+        self.state().handle(StateCommand::Reload(Vec::new(), reply));
         answer.try_recv().expect("answered").expect("reloaded");
     }
 
@@ -395,7 +401,7 @@ async fn holds_a_message_while_storage_is_full_and_saves_it_once_there_is_room()
     gateway
         .computer
         .base
-        .write_settings("data_budget_mb = 20\n");
+        .write_settings(&format!("data_budget_mb = 20\n{APP_WITH_ALEX}"));
     gateway.reload();
     let signal = &gateway.computer.signal;
     within(A_WHILE, || signal.acknowledged() > 0).await;
@@ -426,6 +432,7 @@ fn waiting_event(number: u32, sender: AccountId) -> IncomingEvent {
         server_id: ServerId::from_bytes(id),
         sender,
         approval: APPROVAL,
+        assignment: None,
         sent_at: None,
         received_at: SystemTime::UNIX_EPOCH,
         text: TextMessage::new("waiting".to_owned()).expect("a text"),

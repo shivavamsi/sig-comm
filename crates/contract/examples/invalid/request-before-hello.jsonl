@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"health","params":{}}
+{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Invalid Request","data":{"reason":"invalid_request"}}}

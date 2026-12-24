@@ -9,7 +9,10 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::DeviceId;
+use sig_comm_core::assignment::Routes;
 use sig_comm_core::chat_timer::ChatTimer;
+use sig_comm_core::client_request::ScopeId;
+use sig_comm_core::formatting::Part;
 use sig_comm_core::health::Warning;
 use sig_comm_core::key_supply::DeviceBundle;
 use sig_comm_core::limits::DEFAULT_SEND_LIFETIME;
@@ -19,6 +22,7 @@ use sig_comm_core::protocol_error::StepFailure;
 use sig_comm_core::protocol_records::{
     OurIdentity, PeerDevice, ProtocolRecords, RecordKey, RecordsFailure,
 };
+use sig_comm_core::rate_limit::{counted, wait_for_room};
 use sig_comm_core::repair::REPAIRS_PER_CONTACT_EACH_DAY;
 use sig_comm_core::retry::{next_attempt, wait_after};
 use sig_comm_core::send_permission::{
@@ -195,21 +199,25 @@ impl From<Unwritten> for Unready {
 
 /// The link whose sends are being worked, and who we are on it.
 #[derive(Clone, Copy)]
-struct SendingLink {
+pub(super) struct SendingLink {
     link: LinkNumber,
     us: Us,
     phone_identity: AccountId,
 }
 
 /// What is known of a chat.
-struct Chat {
-    contact: Option<Contact>,
+pub(super) struct Chat {
+    pub(super) contact: Option<Contact>,
     is_suspended: bool,
     timer: Option<ChatTimer>,
 }
 
 impl Chat {
-    fn read(store: &Store, from: SendingLink, account: AccountId) -> Result<Self, StoreError> {
+    pub(super) fn read(
+        store: &Store,
+        from: SendingLink,
+        account: AccountId,
+    ) -> Result<Self, StoreError> {
         Ok(Self {
             contact: store.contact(from.link, account)?,
             is_suspended: store.is_suspended(from.us.account, account)?,
@@ -217,7 +225,7 @@ impl Chat {
         })
     }
 
-    const fn state(&self) -> ChatState<'_> {
+    pub(super) const fn state(&self) -> ChatState<'_> {
         ChatState {
             contact: self.contact.as_ref(),
             is_suspended: self.is_suspended,
@@ -230,6 +238,7 @@ impl Chat {
 fn end_what_may_not_go(
     store: &mut Store,
     from: SendingLink,
+    routes: &Routes,
     now: SystemTime,
 ) -> Result<(), NotSaved> {
     // A wait may have outlasted a copy, which nothing else would notice while connected.
@@ -253,12 +262,15 @@ fn end_what_may_not_go(
         let found = stopped.iter().find(|(id, _)| *id == send.id);
         found.map(|&(_, reason)| reason)
     })?;
+    // The chat may have moved while its part was with Signal.
+    store.stop_unrouted_sends(from.link, routes)?;
     Ok(())
 }
 
-/// The oldest part that is due among those that come next in their chats, or how long until one is.
-fn due(parts: &[SendPart], now: SystemTime) -> Result<&SendPart, Duration> {
+/// The parts that come next in their chats and are due, oldest first, or how long until one is.
+fn due(parts: &[SendPart], now: SystemTime) -> Result<Vec<&SendPart>, Duration> {
     let mut chats = Vec::new();
+    let mut ready = Vec::new();
     let mut soonest = Duration::MAX;
     for part in parts
         .iter()
@@ -273,10 +285,14 @@ fn due(parts: &[SendPart], now: SystemTime) -> Result<&SendPart, Duration> {
         }
         match part.next_attempt.duration_since(now) {
             Ok(wait) if !wait.is_zero() => soonest = soonest.min(wait),
-            _ => return Ok(part),
+            _ => ready.push(part),
         }
     }
-    Err(soonest)
+    if ready.is_empty() {
+        Err(soonest)
+    } else {
+        Ok(ready)
+    }
 }
 
 /// The signature that ties our two identities together, for a contact who writes to the phone
@@ -310,11 +326,15 @@ fn prepare_submission(
     if !change.hand_over(part.send.id, part.number)? {
         return Err(Unready::Data);
     }
+    change.note_attempt(now)?;
+    change.spend_allowed_attempt()?;
     let link = vouching_for(change, from.phone_identity, chat)?;
     let content = outgoing_text(
         part.text.as_str(),
+        &part.styles,
         part.sent_milliseconds,
         timer_version,
+        change.quoted_by(part.send.id)?,
         link.as_ref(),
     );
     let messages = write_to_devices(change, from.us, chat, contact.identity, &content, now)?;
@@ -373,8 +393,10 @@ fn keep_copy(
     let content = sent_copy(
         part.send.chat,
         part.text.as_str(),
+        &part.styles,
         part.sent_milliseconds,
         timer_version,
+        change.quoted_by(part.send.id)?,
     );
     let copy = SyncCopy {
         send: part.send.id,
@@ -453,6 +475,10 @@ fn heed(
             Ok(Some(*length))
         }
         SubmissionAnswer::Challenged(length) => {
+            // It holds every chat, and the one attempt the administrator may allow.
+            if let Some(length) = length {
+                hold_for(store, *length, now)?;
+            }
             hold_for_verification(store, link)?;
             Ok(*length)
         }
@@ -510,6 +536,17 @@ fn hold_for_verification(store: &mut Store, link: LinkNumber) -> Result<(), NotS
     hold.challenged = Some(link);
     store.save_send_hold(hold)?;
     record(LogEvent::SendChallenged);
+    Ok(())
+}
+
+/// Signal took a part, so it no longer asks for a verification.
+fn end_verification(store: &mut Store, link: LinkNumber) -> Result<(), NotSaved> {
+    let mut hold = store.send_hold()?;
+    if hold.challenged == Some(link) {
+        hold.challenged = None;
+        hold.is_attempt_allowed = false;
+        store.save_send_hold(hold)?;
+    }
     Ok(())
 }
 
@@ -591,6 +628,61 @@ impl DaemonState {
         }
     }
 
+    /// Whether Signal asks for a verification and no attempt has been allowed since.
+    /// Ends what is left of `sends`, whose answer did not come while a change waited for it.
+    /// Returns how many were stopped, and which of those Signal may have taken.
+    pub(super) fn abandon_sends(&mut self, sends: &[SendId]) -> Option<(u64, Vec<SendId>)> {
+        // Their results go to the apps once this change has had its say.
+        for send in sends {
+            let held = self.awaited_by_change.iter().position(|held| held == send);
+            if let Some(held) = held {
+                self.awaited_by_change.swap_remove(held);
+            }
+        }
+        let Operation::Running {
+            store,
+            link: Some(link),
+            ..
+        } = &mut self.operation
+        else {
+            return None;
+        };
+        store.abandon_sends(link.number, sends).ok()
+    }
+
+    pub(super) fn is_held_for_verification(&self) -> bool {
+        let Operation::Running {
+            store,
+            link: Some(link),
+            ..
+        } = &self.operation
+        else {
+            return false;
+        };
+        store
+            .send_hold()
+            .is_ok_and(|hold| hold.challenged == Some(link.number) && !hold.is_attempt_allowed)
+    }
+
+    /// Lets the next part be attempted once in spite of the verification Signal asks for. False
+    /// when nothing is held for it, or that cannot be saved.
+    pub(super) fn allow_attempt(&mut self) -> bool {
+        if !self.is_held_for_verification() {
+            return false;
+        }
+        let Operation::Running { store, .. } = &mut self.operation else {
+            return false;
+        };
+        let is_saved = store.send_hold().is_ok_and(|mut hold| {
+            hold.is_attempt_allowed = true;
+            store.save_send_hold(hold).is_ok()
+        });
+        if is_saved {
+            self.send_changes.send_replace(());
+        }
+        is_saved
+    }
+
     /// Set while Signal asks for a verification before it takes more.
     pub(super) fn send_warning(&self) -> Option<Warning> {
         let Operation::Running {
@@ -625,7 +717,7 @@ impl DaemonState {
     }
 
     /// The data and our side of the link `link`, while it is the current one.
-    fn current_link(&mut self, link: LinkNumber) -> Option<(&mut Store, SendingLink)> {
+    pub(super) fn current_link(&mut self, link: LinkNumber) -> Option<(&mut Store, SendingLink)> {
         match &mut self.operation {
             Operation::Running {
                 store,
@@ -647,15 +739,13 @@ impl DaemonState {
         }
     }
 
-    /// The link that may be sent over now.
-    fn link_to_send_over(&mut self) -> Option<LinkNumber> {
+    /// The link whose sends may be accepted, whether or not one can go out now.
+    pub(super) fn link_to_accept_for(&mut self) -> Option<LinkNumber> {
         self.save_denials();
-        // While a suspension is unsaved, a relink is under way or the time is in doubt, what may be
-        // sent is not known.
+        // While a suspension is unsaved or a relink is under way, what may be sent is not known.
         if !self.unsaved_denials.is_empty()
             || self.is_version_expired
             || self.attempts.is_registering()
-            || !self.clock_watch.is_certain()
         {
             return None;
         }
@@ -667,6 +757,12 @@ impl DaemonState {
         }
     }
 
+    /// The link that may be sent over now: while the time is in doubt, nothing goes out.
+    fn link_to_send_over(&mut self) -> Option<LinkNumber> {
+        self.link_to_accept_for()
+            .filter(|_| self.clock_watch.is_certain())
+    }
+
     fn queue(&mut self, chat: AccountId, text: &str) -> Result<SendId, SendRefusal> {
         let link = self.link_to_send_over().ok_or(SendRefusal::Unavailable)?;
         let now = self.clock.now();
@@ -676,7 +772,7 @@ impl DaemonState {
             return Err(refusal);
         }
         let contact = known.contact.ok_or(SendRefusal::DeniedChat)?;
-        let text = text_to_send(text)?;
+        let part = Part::plain(text_to_send(text)?);
         let random = || random_bytes().map_err(|_cause| SendRefusal::Unavailable);
         let send = NewSend {
             id: SendId::from_bytes(random()?),
@@ -686,7 +782,7 @@ impl DaemonState {
             expires: now
                 .checked_add(DEFAULT_SEND_LIFETIME)
                 .ok_or(SendRefusal::Unavailable)?,
-            texts: std::slice::from_ref(&text),
+            parts: std::slice::from_ref(&part),
         };
         store
             .queue_send(link, &send, now)
@@ -713,36 +809,75 @@ impl DaemonState {
 
     fn try_next_step(&mut self, link: LinkNumber) -> Result<SendStep, NotSaved> {
         let now = self.clock.now();
+        let routes = self.routes.clone();
         let Some((store, from)) = self.current_link(link) else {
             return Ok(UNTIL_SOMETHING_CHANGES);
         };
         // The next step is asked for only once the last answer was reported, so an attempt that
         // is still open here lost its answer to a save that failed.
         store.settle_interrupted(link)?;
-        end_what_may_not_go(store, from, now)?;
+        end_what_may_not_go(store, from, &routes, now)?;
         let hold = store.send_hold()?;
-        if hold.challenged == Some(link) {
+        // While Signal asks for a verification, only the one attempt the administrator allowed
+        // goes out, and it is the next part.
+        let is_challenged = hold.challenged == Some(link);
+        if is_challenged && !hold.is_attempt_allowed {
             return Ok(UNTIL_SOMETHING_CHANGES);
         }
         let asked = hold.until.and_then(|until| until.duration_since(now).ok());
         if let Some(wait) = asked.filter(|wait| !wait.is_zero()) {
             return Ok(SendStep::Wait(wait));
         }
-        if let Some(copy) = store.waiting_copies(link)?.into_iter().next() {
-            return hand_over_copy(store, from, copy);
+        if !is_challenged {
+            if let Some(copy) = store.waiting_copies(link)?.into_iter().next() {
+                return hand_over_copy(store, from, copy);
+            }
+            // Before the parts, so that a part does not come upon a session that was just set
+            // aside.
+            if let Some(step) = self.next_resend_request(link)? {
+                return Ok(step);
+            }
         }
-        // Before the parts, so that a part does not come upon a session that was just set aside.
-        if let Some(step) = self.next_resend_request(link)? {
-            return Ok(step);
-        }
+        self.next_part(link, now)
+    }
+
+    /// The due part whose turn it is, once the pace allows one more attempt.
+    fn next_part(&mut self, link: LinkNumber, now: SystemTime) -> Result<SendStep, NotSaved> {
         let Some((store, _)) = self.current_link(link) else {
             return Ok(UNTIL_SOMETHING_CHANGES);
         };
         let parts = store.unfinished_parts(link)?;
-        match due(&parts, now) {
-            Ok(part) => self.prepare(link, part),
-            Err(wait) => Ok(SendStep::Wait(wait)),
+        let ready = match due(&parts, now) {
+            Ok(ready) => ready,
+            Err(wait) => return Ok(SendStep::Wait(wait)),
+        };
+        let attempts = counted(&store.send_attempts()?, now);
+        if let Some(wait) = wait_for_room(&attempts, now) {
+            return Ok(SendStep::Wait(wait));
         }
+        let asked_by = store.app_sends(link)?;
+        let waiting: Vec<(Option<ScopeId>, AccountId)> = ready
+            .iter()
+            .map(|part| {
+                let asked = asked_by.iter().find(|(send, _)| *send == part.send.id);
+                (asked.map(|(_, scope)| scope.clone()), part.send.chat)
+            })
+            .collect();
+        let Some((index, (app, chat))) = self
+            .turns
+            .next(&waiting)
+            .and_then(|index| Some((index, waiting.get(index)?.clone())))
+        else {
+            return Ok(UNTIL_SOMETHING_CHANGES);
+        };
+        let Some(part) = ready.get(index) else {
+            return Ok(UNTIL_SOMETHING_CHANGES);
+        };
+        let step = self.prepare(link, part)?;
+        if matches!(step, SendStep::Submit { .. }) {
+            self.turns.took(app, chat);
+        }
+        Ok(step)
     }
 
     /// A session that got no answer for a month cannot be written in. It is set aside here, so
@@ -935,6 +1070,12 @@ impl DaemonState {
         let Some(part) = parts.iter().find(|part| {
             part.send.id == send && part.number == number && part.state == PartState::Attempting
         }) else {
+            // A change gave up on this part, and its outcome stays unknown. What Signal asks, or
+            // no longer asks, holds all the same.
+            heed(store, link, answer, now)?;
+            if *answer == SubmissionAnswer::Accepted {
+                end_verification(store, link)?;
+            }
             return Ok(());
         };
         if *answer == SubmissionAnswer::Accepted {
@@ -958,6 +1099,7 @@ impl DaemonState {
             return Ok(());
         };
         let failure = save_accepted(store, from, part, version, now)?;
+        end_verification(store, link)?;
         match failure {
             Some(Unready::Unusable(device)) => {
                 let peer = PeerDevice {
@@ -1034,7 +1176,8 @@ impl DaemonState {
         let outcome = match looked_up {
             Ok(bundles) => self.start_sessions(link, account, &bundles),
             Err(DeviceLookupFailure::NoSuchAccount) => {
-                Ok(store.stop_chat_sends(link, account, FailureReason::AccountNotFound)?)
+                store.stop_chat_sends(link, account, FailureReason::AccountNotFound)?;
+                Ok(())
             }
             Err(DeviceLookupFailure::WaitRequested(length)) => hold_for(store, length, now),
             Err(DeviceLookupFailure::Unavailable) => put_off(store, link, account, now),

@@ -1,15 +1,15 @@
 <!--
 Sync Impact Report
-- Version change: 1.4.1 → 1.5.0 (MINOR: one narrow exception added to Principle X)
-- Reason: Signal's networking libraries depend on `boring-sys`, whose build script runs git. The project
-  owner allowed git for `boring-sys` only on 2026-12-22
-- Modified principles: X. The Project Owner Controls Git (same title)
+- Version change: 1.5.0 → 2.0.0 (MAJOR: part of Principle V redefined incompatibly)
+- Reason: the project owner agreed on one service account, for the daemon, with apps running under their
+  own login. A later draft gave each app its own OS user without saying so. Restored on 2026-12-23
+- Modified principles: V. Least Privilege and Private by Default (same title)
 - Added sections: none
 - Removed sections: none
 - Templates and specs:
-  ✅ .specify/templates/plan-template.md, the row for Principle X
-  ✅ specs/004-setup-dependencies/plan.md, the row for Principle X
-  ✅ spec and tasks templates reviewed, no change needed
+  ✅ docs/requirements.md (section 3, IPC-2, CLI-1, section 6 and the acceptance table)
+  ✅ specs 006, 014, 019 and 020
+  ✅ plan, spec and tasks templates reviewed, no change needed
 - Deferred TODOs: none
 -->
 
@@ -89,8 +89,9 @@ growth, lost work or logic errors.
 
 ### V. Least Privilege and Private by Default
 
-- The daemon MUST run as its own non-interactive service account, and each app MUST run under its own
-  OS user (IPC-2).
+- The daemon MUST run as its own non-interactive service account. An app MAY run under a person's login,
+  an administrator's included, and several apps MAY share one account (IPC-2). Anything running under an
+  app's account can act as that app.
 - Trust, routing and account changes MUST require administrator rights through a separate local control
   path. No app-facing method may reach them.
 - There MUST be no remote management, telemetry or network service other than Signal.
@@ -100,8 +101,9 @@ growth, lost work or logic errors.
   to the service account.
 - Untrusted text MUST be escaped before it reaches a terminal (CLI-3).
 
-**Rationale**: OS permissions apply to users, not programs. Separate users keep a misled or compromised
-app away from the Signal keys, the trust list and other apps' conversations.
+**Rationale**: OS permissions apply to users, not programs. The daemon's own account keeps the Signal keys
+and the trust list from any program without administrator rights. Apps that share an account are not kept
+apart.
 
 ### VI. Test First, Prove Failure Behavior
 
@@ -283,4 +285,4 @@ excluded.
 - **Compliance**: Every plan and review MUST check compliance. The constitution MUST be reviewed at the end of
   each milestone and whenever the baseline changes.
 
-**Version**: 1.5.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-22
+**Version**: 2.0.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-23

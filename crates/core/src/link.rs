@@ -33,7 +33,7 @@ impl LinkNumber {
 }
 
 /// Signal's permanent identifier of an account.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AccountId([u8; 16]);
 
 /// Where the hyphens stand in the written form.

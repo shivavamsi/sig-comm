@@ -16,6 +16,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::time::timeout;
 
 use crate::control_socket::{Outcome, refused, stopping_refusal};
+use crate::handover;
 use crate::serve::ask_state;
 use crate::state::{StateCommand, Subject, TrustCommand, TrustDenial};
 use crate::state_thread::StateQueue;
@@ -258,7 +259,10 @@ impl<Signal: SignalService> TrustCommands<Signal> {
             Err(refusal) => return Outcome::Answer(refusal),
         };
         let removed = self.state(|reply| TrustCommand::Untrust(name, reply)).await;
-        Outcome::Answer(removed.map_or_else(|refusal| refusal, |()| Answer::done()))
+        Outcome::Answer(match removed {
+            Ok(withdrawn) => handover::answer(handover::finish(&self.queue, withdrawn).await),
+            Err(refusal) => refusal,
+        })
     }
 
     pub async fn pending(self) -> Outcome {

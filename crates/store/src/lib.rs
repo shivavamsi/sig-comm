@@ -3,17 +3,22 @@
 //! The daemon's durable data: whole changes only, synced before they are confirmed, inside a budget.
 
 mod account;
+mod assignments;
 mod budget;
 mod connection;
 mod copies;
+mod delivery;
 mod duplicates;
+mod history;
 mod incoming;
 mod outgoing;
 mod owner_lock;
 mod protocol;
 mod schema;
+mod send_requests;
 mod transaction;
 mod trust;
+mod withdrawal;
 
 use std::convert::Infallible;
 use std::fmt;
@@ -25,10 +30,12 @@ use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 use sig_comm_core::limits::Collection;
 
 pub use crate::account::LinkRecord;
-pub use crate::incoming::DiscardCount;
+pub use crate::delivery::{AppResult, Owed, Owner};
+pub use crate::incoming::{DiscardCount, WaitingText};
 pub use crate::outgoing::{NewSend, PartOutcome, SendHold};
 use crate::owner_lock::OwnerLock;
 pub use crate::protocol::LinkChange;
+pub use crate::send_requests::AppSend;
 pub use crate::transaction::Transaction;
 
 pub const DATABASE_FILE: &str = "sig-comm.db";

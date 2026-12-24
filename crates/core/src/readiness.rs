@@ -84,6 +84,27 @@ impl BlockReason {
         }
     }
 
+    /// The name under which apps are warned of it.
+    #[must_use]
+    pub const fn warning_name(&self) -> &'static str {
+        match self {
+            Self::SettingsMissing
+            | Self::SettingsUnprotected
+            | Self::SettingsUnreadable
+            | Self::SettingsInvalid(_) => "settings_invalid",
+            Self::DataUnexpectedFile
+            | Self::DataUnprotected
+            | Self::DataDamaged
+            | Self::DataNewer
+            | Self::DataBudgetTooSmall
+            | Self::DataUnavailable => "data_unavailable",
+            Self::NotLinked => "not_linked",
+            Self::DeviceRemoved => "unlinked_by_phone",
+            Self::SignalVersionExpired => "app_expired",
+            Self::DenialUnsaved => "denial_unsaved",
+        }
+    }
+
     #[must_use]
     pub fn description(&self) -> String {
         let text = match self {

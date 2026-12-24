@@ -1,0 +1,317 @@
+[
+  {
+    "name": "italic inside bold",
+    "format": "markdown",
+    "input": "**a _b_**",
+    "parts": [
+      {
+        "text": "a b",
+        "styles": [
+          [
+            "bold",
+            0,
+            3
+          ],
+          [
+            "italic",
+            2,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "crossing pairs stay as written",
+    "format": "markdown",
+    "input": "**a _b** c_",
+    "parts": [
+      {
+        "text": "**a _b** c_",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "quoted marks",
+    "format": "markdown",
+    "input": "\\**x\\**",
+    "parts": [
+      {
+        "text": "**x**",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "an empty pair stays as written",
+    "format": "markdown",
+    "input": "****",
+    "parts": [
+      {
+        "text": "****",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "nothing is styled inside code",
+    "format": "markdown",
+    "input": "`_x_`",
+    "parts": [
+      {
+        "text": "_x_",
+        "styles": [
+          [
+            "monospace",
+            0,
+            3
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "every style",
+    "format": "markdown",
+    "input": "**b** _i_ ~~s~~ `m` ||p||",
+    "parts": [
+      {
+        "text": "b i s m p",
+        "styles": [
+          [
+            "bold",
+            0,
+            1
+          ],
+          [
+            "italic",
+            2,
+            1
+          ],
+          [
+            "strikethrough",
+            4,
+            1
+          ],
+          [
+            "monospace",
+            6,
+            1
+          ],
+          [
+            "spoiler",
+            8,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "the same without asking",
+    "format": "plain",
+    "input": "**b** _i_ ~~s~~ `m` ||p||",
+    "parts": [
+      {
+        "text": "**b** _i_ ~~s~~ `m` ||p||",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "unmatched marks",
+    "format": "markdown",
+    "input": "a ** b _ c ~~ d ` e || f",
+    "parts": [
+      {
+        "text": "a ** b _ c ~~ d ` e || f",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "marks that are not supported",
+    "format": "markdown",
+    "input": "# t [l](u) *one* > q ~x |y",
+    "parts": [
+      {
+        "text": "# t [l](u) *one* > q ~x |y",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "a backslash quotes a mark or a backslash",
+    "format": "markdown",
+    "input": "\\\\ \\_a\\_ \\n \\*",
+    "parts": [
+      {
+        "text": "\\ _a_ \\n \\*",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "a quoted backtick starts no code",
+    "format": "markdown",
+    "input": "\\`_a_`",
+    "parts": [
+      {
+        "text": "`a`",
+        "styles": [
+          [
+            "italic",
+            1,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a backslash is literal inside code",
+    "format": "markdown",
+    "input": "`a\\`b",
+    "parts": [
+      {
+        "text": "a\\b",
+        "styles": [
+          [
+            "monospace",
+            0,
+            2
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "empty code stays as written",
+    "format": "markdown",
+    "input": "a `` b",
+    "parts": [
+      {
+        "text": "a `` b",
+        "styles": []
+      }
+    ]
+  },
+  {
+    "name": "code inside bold",
+    "format": "markdown",
+    "input": "**a `b` c**",
+    "parts": [
+      {
+        "text": "a b c",
+        "styles": [
+          [
+            "bold",
+            0,
+            5
+          ],
+          [
+            "monospace",
+            2,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a mark inside code closes nothing",
+    "format": "markdown",
+    "input": "**a `b** c`",
+    "parts": [
+      {
+        "text": "**a b** c",
+        "styles": [
+          [
+            "monospace",
+            4,
+            5
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "offsets count UTF-16 units",
+    "format": "markdown",
+    "input": "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67 **\u00e9** \ud83c\uddee\ud83c\uddf3 _x_",
+    "parts": [
+      {
+        "text": "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67 \u00e9 \ud83c\uddee\ud83c\uddf3 x",
+        "styles": [
+          [
+            "bold",
+            9,
+            1
+          ],
+          [
+            "italic",
+            16,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a composed character",
+    "format": "markdown",
+    "input": "_e\u0301_",
+    "parts": [
+      {
+        "text": "e\u0301",
+        "styles": [
+          [
+            "italic",
+            0,
+            2
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "several lines",
+    "format": "markdown",
+    "input": "**a\nb**\n_c_",
+    "parts": [
+      {
+        "text": "a\nb\nc",
+        "styles": [
+          [
+            "bold",
+            0,
+            3
+          ],
+          [
+            "italic",
+            4,
+            1
+          ]
+        ]
+      }
+    ]
+  },
+  {
+    "name": "three asterisks",
+    "format": "markdown",
+    "input": "***x***",
+    "parts": [
+      {
+        "text": "*x*",
+        "styles": [
+          [
+            "bold",
+            0,
+            2
+          ]
+        ]
+      }
+    ]
+  }
+]

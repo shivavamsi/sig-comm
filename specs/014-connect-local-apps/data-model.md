@@ -4,7 +4,7 @@
 
 ## App
 
-- **In memory**: At most 16 unique app names and ordinary UIDs, rebuilt from validated settings
+- **In memory**: At most 16 unique app names and their UIDs, rebuilt from validated settings
 - **Owner**: Keep the opaque `scope_id` and stable OS account identifier on the existing saved binding.
   Recheck the account before access. Deny access if it cannot be verified.
 - **Lifetime**: Keep the scope across restarts and route edits. Replace it under FR-010.

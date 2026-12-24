@@ -83,6 +83,7 @@ fn event(number: u32, text: &str) -> IncomingEvent {
         server_id: delivery(number),
         sender: ALEX,
         approval: ApprovalId::from_bytes([3; 16]),
+        assignment: None,
         sent_at: Some(at(1)),
         received_at: at(2),
         text: TextMessage::new(text.to_owned()).expect("a text"),

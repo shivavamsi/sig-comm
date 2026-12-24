@@ -3,6 +3,7 @@
 use std::fmt;
 use std::time::SystemTime;
 
+use crate::assignment::AssignmentId;
 use crate::delivery_identity::ServerId;
 use crate::limits::MAXIMUM_TEXT_BYTES;
 use crate::link::AccountId;
@@ -35,7 +36,7 @@ impl fmt::Debug for TextMessage {
 }
 
 /// The ID under which an app knows an event. It never changes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct EventId([u8; 16]);
 
 impl EventId {
@@ -48,6 +49,20 @@ impl EventId {
     pub const fn bytes(&self) -> &[u8; 16] {
         &self.0
     }
+
+    /// Reads the written form, and no other that would mean the same.
+    #[must_use]
+    pub fn as_written(text: &str) -> Option<Self> {
+        let digits = text.strip_prefix("e-")?;
+        let id = Self(u128::from_str_radix(digits, 16).ok()?.to_be_bytes());
+        (id.to_string() == text).then_some(id)
+    }
+}
+
+impl fmt::Display for EventId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "e-{:032x}", u128::from_be_bytes(self.0))
+    }
 }
 
 /// A saved message that waits for its app. In a direct chat the sender names the chat.
@@ -58,6 +73,8 @@ pub struct IncomingEvent {
     pub sender: AccountId,
     /// The approval under which it was accepted.
     pub approval: ApprovalId,
+    /// The route to the one app that may have it. None only for a text saved before apps existed.
+    pub assignment: Option<AssignmentId>,
     /// When the sender says it was sent, which nothing proves.
     pub sent_at: Option<SystemTime>,
     pub received_at: SystemTime,

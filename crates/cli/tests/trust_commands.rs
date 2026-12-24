@@ -11,11 +11,12 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 
-use sig_comm_cli::commands::{Outcome, list, pending, trust, untrust, verify};
+use sig_comm_cli::commands::{Outcome, list, pending, reload, trust, untrust, verify};
 use sig_comm_cli::terminal::Terminal;
 use sig_comm_contract::client::{ClientError, ControlClient};
 use sig_comm_contract::control::{Answer, Details, to_line};
-use sig_comm_contract::status::StatusReport;
+use sig_comm_contract::reload::{OneAttempt, Removal, RemovedApp, Withdrawal};
+use sig_comm_contract::status::{Facts, StatusReport};
 use sig_comm_contract::trust::{
     ContactEntry, ContactList, PendingEntry, PendingList, SafetyCheck, Verified,
 };
@@ -304,6 +305,7 @@ fn ready() -> Answer {
         ready: true,
         blocked: Vec::new(),
         warnings: Vec::new(),
+        facts: Facts::default(),
     }
     .into_answer()
 }
@@ -439,6 +441,42 @@ fn removes_a_contact_without_asking() {
     assert_eq!(completed(outcome), "alex is no longer trusted.\n");
 }
 
+/// Two messages gone, two sends stopped, one of which Signal may have.
+fn withdrawn() -> Details {
+    Withdrawal {
+        discarded_messages: 2,
+        stopped_sends: 2,
+        uncertain_sends: vec!["s-91c2".to_owned()],
+    }
+    .into_value()
+}
+
+const WITHDRAWN: &str = "Discarded 2 messages that no app had taken over.\n\
+                         Stopped 2 sends.\n\
+                         Signal may have taken s-91c2. It is not sent again.\n";
+
+#[test]
+fn says_what_removing_a_contact_took_back() {
+    let (outcome, _) = converse(vec![done(withdrawn())], |client| {
+        untrust::run(client, "alex")
+    });
+
+    let written = format!("alex is no longer trusted.\n{WITHDRAWN}");
+    assert_eq!(completed(outcome), written);
+}
+
+#[test]
+fn says_what_a_reload_took_back() {
+    let mut terminal = FakeTerminal::typing(&[]);
+
+    let (outcome, _) = converse(vec![done(withdrawn())], |client| {
+        reload::run(client, &mut terminal)
+    });
+
+    let written = format!("Settings reloaded.\n{WITHDRAWN}");
+    assert_eq!(completed(outcome), written);
+}
+
 #[test]
 fn shows_control_characters_as_text() {
     let entry = ContactEntry {
@@ -529,4 +567,117 @@ fn asks_nothing_when_output_is_not_a_terminal() {
         assert_eq!(output.stdout, b"");
         assert_eq!(served.join().expect("served"), Vec::<String>::new());
     }
+}
+
+fn asking_to_remove() -> Answer {
+    let app = |app: &str, waiting_events| RemovedApp {
+        app: app.to_owned(),
+        waiting_events,
+    };
+    let removal = Removal {
+        apps: vec![app("agent", 2), app("terminal", 1)],
+    };
+    Answer::Confirm {
+        token: "t0ken".to_owned(),
+        details: removal.into_value(),
+    }
+}
+
+#[test]
+fn says_what_a_reload_would_discard_and_goes_on_only_after_yes() {
+    for (typed, accepted) in [("yes", true), ("y", false)] {
+        let mut terminal = FakeTerminal::typing(&[typed]);
+        let answers = vec![asking_to_remove(), done(Details::Null)];
+
+        let (outcome, received) = converse(answers, |client| reload::run(client, &mut terminal));
+
+        assert_eq!(
+            received,
+            [
+                r#"{"command":"reload"}"#.to_owned(),
+                format!(r#"{{"token":"t0ken","accepted":{accepted}}}"#),
+            ]
+        );
+        for line in [
+            "agent: 2 waiting events",
+            "terminal: 1 waiting event",
+            "Type yes",
+        ] {
+            assert!(terminal.written.contains(line), "{}", terminal.written);
+        }
+        assert_eq!(completed(outcome), "Settings reloaded.\n");
+    }
+}
+
+#[test]
+fn asks_about_what_a_reload_discards_only_on_a_terminal() {
+    let mut terminal = FakeTerminal::typing(&["yes"]);
+    terminal.is_interactive = false;
+
+    let (outcome, received) = converse(vec![asking_to_remove()], |client| {
+        reload::run(client, &mut terminal)
+    });
+
+    assert!(refused(outcome).contains("terminal"));
+    assert_eq!(received, [r#"{"command":"reload"}"#.to_owned()]);
+}
+
+fn asking_to_attempt() -> Answer {
+    Answer::Confirm {
+        token: "t0ken".to_owned(),
+        details: OneAttempt {
+            one_attempt: true,
+            withdrawn: Withdrawal::default(),
+        }
+        .into_value(),
+    }
+}
+
+#[test]
+fn allows_one_attempt_after_a_reload_only_after_yes() {
+    for (typed, accepted, said) in [
+        ("yes", true, "Settings reloaded."),
+        ("y", false, "Sending stays held."),
+    ] {
+        let mut terminal = FakeTerminal::typing(&[typed]);
+        // A declined question is refused by the daemon, but the settings are reloaded all the same.
+        let answer = if accepted {
+            done(Details::Null)
+        } else {
+            Answer::Refused {
+                reason: "Not confirmed.".to_owned(),
+                next_step: "Run the command again.".to_owned(),
+            }
+        };
+        let answers = vec![asking_to_attempt(), answer];
+
+        let (outcome, received) = converse(answers, |client| reload::run(client, &mut terminal));
+
+        assert_eq!(
+            received,
+            [
+                r#"{"command":"reload"}"#.to_owned(),
+                format!(r#"{{"token":"t0ken","accepted":{accepted}}}"#),
+            ]
+        );
+        assert!(
+            terminal.written.contains("verification"),
+            "{}",
+            terminal.written
+        );
+        assert!(completed(outcome).contains(said), "{said}");
+    }
+}
+
+#[test]
+fn says_that_sending_stays_held_when_nobody_can_be_asked() {
+    let mut terminal = FakeTerminal::typing(&[]);
+    terminal.is_interactive = false;
+
+    let (outcome, received) = converse(vec![asking_to_attempt()], |client| {
+        reload::run(client, &mut terminal)
+    });
+
+    assert!(completed(outcome).contains("Sending is held"));
+    assert_eq!(received, [r#"{"command":"reload"}"#.to_owned()]);
 }

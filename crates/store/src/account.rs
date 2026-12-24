@@ -12,6 +12,7 @@ use sig_comm_core::limits::{Collection, MAXIMUM_TRANSACTION_CHANGES};
 use sig_comm_core::link::{AccountId, LinkNumber, RetirementSummary};
 use sig_comm_core::send_state::{FailureReason, PartState, SEND_ID_BYTES, SendResult};
 
+use crate::delivery::result_from;
 use crate::outgoing::{save_result, state_and_event};
 use crate::{Purpose, Store, StoreError, Transaction, unavailable};
 
@@ -128,6 +129,14 @@ fn end_send(transaction: &mut Transaction<'_>, part_key: &[u8]) -> Result<(), St
     save_result(transaction, send, event, result)
 }
 
+/// A result that no app will take over must not stay among the results of sends.
+fn forget_result_of(transaction: &mut Transaction<'_>, key: &[u8]) -> Result<(), StoreError> {
+    let Some(value) = transaction.record(Collection::AppResults, key)? else {
+        return Ok(());
+    };
+    transaction.delete_record(Collection::Results, result_from(&value)?.send.bytes())
+}
+
 /// Removes as much of what came before `link` as one change holds. True once nothing is left.
 fn retire_some(transaction: &mut Transaction<'_>, link: LinkNumber) -> Result<bool, StoreError> {
     let bound = link.key(&[]);
@@ -143,6 +152,14 @@ fn retire_some(transaction: &mut Transaction<'_>, link: LinkNumber) -> Result<bo
             }
             if collection == Collection::OutgoingParts {
                 end_send(transaction, key)?;
+            }
+            if collection == Collection::AppResults {
+                forget_result_of(transaction, key)?;
+            }
+            // Its send was ended above, or earlier, and no app will ask for the result.
+            if collection == Collection::AppSends {
+                let send = key.get(NUMBER_BYTES..).ok_or(StoreError::Unavailable)?;
+                transaction.delete_record(Collection::Results, send)?;
             }
             transaction.delete_record(collection, key)?;
         }

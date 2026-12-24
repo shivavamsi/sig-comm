@@ -1,7 +1,9 @@
 //! A send, its parts and how far each got, and the one result the send ends with.
 
+use std::fmt;
 use std::time::SystemTime;
 
+use crate::formatting::StyleRange;
 use crate::link::{AccountId, LinkNumber};
 use crate::submission::DeviceMessage;
 use crate::text_message::{EventId, TextMessage};
@@ -31,6 +33,19 @@ impl SendId {
     }
 }
 
+impl fmt::Display for SendId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "s-{:032x}", u128::from_be_bytes(self.0))
+    }
+}
+
+/// The message a send quotes, which Signal knows by its author and the time it carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quoted {
+    pub author: AccountId,
+    pub sent_milliseconds: u64,
+}
+
 /// A send as it was accepted. Nothing in it changes afterwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AcceptedSend {
@@ -57,6 +72,7 @@ pub struct SendPart {
     pub attempts: u32,
     pub next_attempt: SystemTime,
     pub text: TextMessage,
+    pub styles: Vec<StyleRange>,
 }
 
 /// The copy of an accepted part for our other devices, as it is kept until it has been tried.

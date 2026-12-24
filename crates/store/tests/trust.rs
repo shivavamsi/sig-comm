@@ -167,7 +167,9 @@ fn ends_a_suspension_only_together_with_the_new_identity() {
         identity: identity(9),
         ..contact(1, "alex")
     };
-    store.verify(link, OURS, &verified).expect("verified");
+    store
+        .verify(link, OURS, &verified, at(3))
+        .expect("verified");
     drop(store);
 
     let store = open(&folder);

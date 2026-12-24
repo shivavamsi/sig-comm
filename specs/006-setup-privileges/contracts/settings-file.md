@@ -24,8 +24,7 @@ chats = ["sam"]
 | `sender_messages_per_minute` | 1 to 1,000 | 20 |
 | `status_max_connections` | 1 to 16 simultaneous read-only status requests | 4 |
 | `apps.<name>` | 1 to 32 lowercase letters, digits or hyphens. At most 16 apps | None |
-| `user_id` | An existing ordinary account, used by one app only | Required |
+| `user_id` | An existing person's account, an administrator's included. Apps may share it. Not root or a service account | Required |
 | `chats` | Trusted short names, each assigned to one app only | Empty |
 
-Before 014 the `apps` section is checked but has no effect.
 `sudo sig-comm reload` applies the complete file or refuses it and names the first problem.

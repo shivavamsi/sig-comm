@@ -122,9 +122,8 @@ fn refuses_names_outside_one_to_thirty_two_lowercase_letters_digits_and_hyphens(
 }
 
 #[test]
-fn refuses_a_user_or_a_chat_that_is_used_twice() {
+fn refuses_a_name_or_a_chat_that_is_used_twice() {
     for declared in [
-        with_apps(vec![app("agent", 600, &[]), app("terminal", 600, &[])]),
         with_apps(vec![
             app("agent", 600, &["alex"]),
             app("terminal", 601, &["alex"]),
@@ -154,17 +153,25 @@ fn requires_a_user_id_that_fits_the_system() {
 }
 
 #[test]
-fn refuses_every_account_that_is_not_an_ordinary_one() {
+fn refuses_every_account_that_is_not_a_persons() {
     for account in [
         Account::Root,
         Account::Service,
-        Account::Administrator,
         Account::Missing,
         Account::Unknown,
     ] {
         let declared = with_apps(vec![app("agent", 600, &[])]);
         let problem = Settings::check(&declared, |_| account).expect_err("refused");
         assert_eq!(problem.setting, "apps.agent.user_id");
-        assert_eq!(problem.problem, Problem::NotAnOrdinaryAccount(account));
+        assert_eq!(problem.problem, Problem::NotAPersonsAccount(account));
     }
+}
+
+#[test]
+fn lets_apps_run_under_a_persons_login_and_share_it() {
+    let apps = vec![app("agent", 501, &["alex"]), app("terminal", 501, &["sam"])];
+
+    let settings = Settings::check(&with_apps(apps), |_| Account::Administrator).expect("valid");
+
+    assert_eq!(settings.apps().len(), 2);
 }

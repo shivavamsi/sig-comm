@@ -325,7 +325,9 @@ fn forgets_the_sessions_of_a_contact_who_is_removed_or_verified_anew() {
     assert_eq!(read(&mut store, link, alex[0]), None);
     assert_eq!(read(&mut store, link, alex[1]), None);
     assert_eq!(read(&mut store, link, sam), Some(b"c".to_vec()));
-    store.verify(link, OURS, &contact(SAM)).expect("verified");
+    store
+        .verify(link, OURS, &contact(SAM), at(6))
+        .expect("verified");
     assert_eq!(read(&mut store, link, sam), None);
 }
 
