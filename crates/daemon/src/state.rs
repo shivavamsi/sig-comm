@@ -1,23 +1,32 @@
 //! Everything the state thread owns: the settings in force, the data and the warnings.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use sig_comm_contract::status::{Problem, StatusReport};
+use sig_comm_contract::notification::Connection;
+use sig_comm_contract::reload::{Removal, RemovedApp};
+use sig_comm_contract::status::StatusReport;
 use sig_comm_core::account::Credentials;
+use sig_comm_core::assignment::{Occasion, Routes};
+use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::clock::{Clock, ClockWatch, Passage, Stopwatch};
+use sig_comm_core::fair_turns::Turns;
 use sig_comm_core::health::{DiskEncryption, Warnings};
 use sig_comm_core::host::HostSystem;
+use sig_comm_core::host::ROOT_USER;
 use sig_comm_core::layout::Layout;
 use sig_comm_core::limits::{UNKNOWN_SENDER_CHECK_WINDOW, UNKNOWN_SENDER_CHECKS};
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::log_event::LogEvent;
+use sig_comm_core::name::Name;
 use sig_comm_core::pending::RollingAllowance;
 use sig_comm_core::readiness::{BlockReason, Readiness};
 use sig_comm_core::reconnect::RequestedDelay;
+use sig_comm_core::run_history::RunHistory;
+use sig_comm_core::send_state::SendId;
 use sig_comm_core::settings::Settings;
 use sig_comm_core::signal_service::Envelope;
 use sig_comm_core::trust::IDENTITY_BYTES;
@@ -31,12 +40,18 @@ use crate::log_files::record;
 use crate::settings_file;
 use crate::state_thread::Worker;
 
+mod accepting;
+mod apps;
+mod delivering;
+mod health_reporting;
 mod linking;
 mod receiving;
 mod sending;
 mod trust;
 mod upkeep;
 
+pub use apps::{Admitted, AppCommand, Directory, Reloaded, SessionKey, Welcome};
+pub use health_reporting::Condition;
 pub use linking::{AttemptId, Begun, LinkCommand, LinkDenial};
 pub use receiving::Verdict;
 pub use sending::{SendCommand, SendStep};
@@ -45,8 +60,23 @@ pub use upkeep::UpkeepCommand;
 
 #[derive(Debug)]
 pub enum StateCommand {
+    /// What the administrator is told by `status`.
     Status(oneshot::Sender<StatusReport>),
-    Reload(oneshot::Sender<Result<(), BlockReason>>),
+    /// What the caller with this user ID is told.
+    StatusFor(u32, oneshot::Sender<StatusReport>),
+    /// Records that the daemon stops as asked, and answers once it has.
+    Stopping(oneshot::Sender<()>),
+    /// Reads the settings again. The apps given are the ones the administrator has accepted to
+    /// remove with what waits for them.
+    Reload(
+        Vec<RemovedApp>,
+        oneshot::Sender<Result<Reloaded, BlockReason>>,
+    ),
+    /// One attempt in spite of the verification Signal asks for. Answers whether it was held.
+    AllowAttempt(oneshot::Sender<bool>),
+    /// Ends the sends that a change took back and Signal has not answered for. Answers how many
+    /// were stopped and which may have been taken, or nothing when that could not be recorded.
+    Abandon(Vec<SendId>, oneshot::Sender<Option<(u64, Vec<SendId>)>>),
     DiskEncryption(DiskEncryption),
     MayConnect(oneshot::Sender<ConnectPermission>),
     SignalAskedToWait(Duration),
@@ -60,6 +90,7 @@ pub enum StateCommand {
     Trust(TrustCommand),
     Upkeep(UpkeepCommand),
     Send(SendCommand),
+    App(AppCommand),
     /// A message Signal delivered over the connection of this link.
     Incoming {
         link: LinkNumber,
@@ -121,6 +152,8 @@ pub struct DaemonState {
     link_changes: watch::Sender<()>,
     /// Tells the connection task that something was queued.
     send_changes: watch::Sender<()>,
+    /// Tells app connections that something new may be owed to them.
+    delivery_changes: watch::Sender<()>,
     /// Accounts whose devices Signal has to list before the next attempt.
     devices_to_look_up: Vec<AccountId>,
     /// The link for which our own other devices have been looked up, and nothing has shown the
@@ -130,6 +163,25 @@ pub struct DaemonState {
     has_unsaved_sending: bool,
     /// The chat timer version the part with Signal carries, which its copy has to carry too.
     submitted_timer_version: u32,
+    /// Whose attempt was last, so that no app's queue holds back another's.
+    turns: Turns<Option<ScopeId>>,
+    /// The routes in force, as saved.
+    routes: Routes,
+    /// The apps whose accounts could be verified.
+    admitted: Vec<Name>,
+    /// Each configured app's account name.
+    account_names: Vec<(Name, String)>,
+    directory: watch::Sender<Arc<apps::Directory>>,
+    /// Apps with a message waiting at Signal for want of room.
+    held_apps: BTreeSet<Name>,
+    connection: Connection,
+    /// Since when the connection has been there, or been gone.
+    connected_since: SystemTime,
+    /// The awake time at which it was last lost. Nothing while connected.
+    lost_at: Option<Duration>,
+    started_at: SystemTime,
+    /// The daemon's runs, this one among them. Nothing while the data cannot be read.
+    history: Option<RunHistory>,
     /// What contacts are still to be asked to send again, the oldest first. Their allowances
     /// bound it.
     resend_requests: VecDeque<sending::ResendRequest>,
@@ -146,6 +198,7 @@ impl DaemonState {
         trust_roots: Vec<[u8; IDENTITY_BYTES]>,
     ) -> Self {
         let clock_watch = ClockWatch::new(None, clock.now());
+        let (started_at, awake) = (clock.now(), clock.awake());
         let mut state = Self {
             layout,
             host,
@@ -166,15 +219,32 @@ impl DaemonState {
             unsaved_denials: Vec::new(),
             link_changes: watch::Sender::new(()),
             send_changes: watch::Sender::new(()),
+            delivery_changes: watch::Sender::new(()),
             devices_to_look_up: Vec::new(),
             own_devices_known: None,
             has_unsaved_sending: false,
             submitted_timer_version: 0,
+            turns: Turns::default(),
+            routes: Routes::default(),
+            admitted: Vec::new(),
+            account_names: Vec::new(),
+            directory: watch::Sender::default(),
+            held_apps: BTreeSet::new(),
+            connection: Connection::Waiting,
+            connected_since: started_at,
+            lost_at: Some(awake),
+            started_at,
+            history: None,
             resend_requests: VecDeque::new(),
         };
-        if let Err(reason) = state.load_and_apply() {
+        if let Err(reason) = state.load_and_apply(Occasion::Start, &[]) {
             record(LogEvent::Blocked(reason.code()));
+            // Whoever an earlier run let in stays out until settings are in force again.
+            state.admit_to_run_folder();
         }
+        state.record_start();
+        // A send may have ended as the last run did, or as this one began.
+        state.conclude_app_sends();
         state
     }
 
@@ -188,13 +258,24 @@ impl DaemonState {
 
     /// # Errors
     /// Keeps everything in force as it was when any part of the new settings cannot be applied.
-    pub fn reload(&mut self) -> Result<(), BlockReason> {
-        let outcome = self.load_and_apply();
+    pub fn reload(&mut self, accepted: &[RemovedApp]) -> Result<Reloaded, BlockReason> {
+        let mut outcome = self.load_and_apply(Occasion::Reload, accepted);
         self.save_denials();
-        record(match &outcome {
-            Ok(()) => LogEvent::Reloaded,
-            Err(reason) => LogEvent::ReloadRefused(reason.code()),
-        });
+        // A reload may be what first opens the data.
+        self.record_start();
+        // Asked once all else is done, as one more thing the administrator may allow.
+        if self.is_held_for_verification() {
+            outcome = outcome.map(|done| match done {
+                Reloaded::Done(withdrawn) => Reloaded::Challenged(withdrawn),
+                other => other,
+            });
+        }
+        match &outcome {
+            Ok(Reloaded::Done(_) | Reloaded::Challenged(_)) => record(LogEvent::Reloaded),
+            // Nothing happened yet: the administrator is being asked.
+            Ok(Reloaded::Unconfirmed(_)) => {}
+            Err(reason) => record(LogEvent::ReloadRefused(reason.code())),
+        }
         outcome
     }
 
@@ -208,6 +289,12 @@ impl DaemonState {
     #[must_use]
     pub fn send_changes(&self) -> watch::Receiver<()> {
         self.send_changes.subscribe()
+    }
+
+    /// Changes whenever something new may be owed to an app.
+    #[must_use]
+    pub fn delivery_changes(&self) -> watch::Receiver<()> {
+        self.delivery_changes.subscribe()
     }
 
     #[must_use]
@@ -226,32 +313,19 @@ impl DaemonState {
         fault.into_iter().chain(expired).chain(unsaved).collect()
     }
 
+    /// The report the administrator gets.
     #[must_use]
     pub fn report(&self) -> StatusReport {
-        let readiness = self.readiness();
-        StatusReport {
-            ready: readiness.is_ready(),
-            blocked: readiness
-                .reasons()
-                .iter()
-                .map(|reason| Problem {
-                    reason: reason.description(),
-                    next_step: reason.next_step().to_owned(),
-                })
-                .collect(),
-            warnings: self
-                .warnings
-                .active()
-                .chain(self.upkeep_warning())
-                .chain(self.send_warning())
-                .map(|warning| warning.description().to_owned())
-                .collect(),
-        }
+        self.report_for(ROOT_USER)
     }
 
-    fn load_and_apply(&mut self) -> Result<(), BlockReason> {
+    fn load_and_apply(
+        &mut self,
+        occasion: Occasion,
+        accepted: &[RemovedApp],
+    ) -> Result<Reloaded, BlockReason> {
         let outcome = settings_file::load(&self.layout.settings_file(), self.host.as_ref())
-            .and_then(|settings| self.apply(settings));
+            .and_then(|settings| self.apply(settings, occasion, accepted));
         // While nothing is in force, status explains the latest attempt.
         if let (Err(latest), Operation::Blocked(reason)) = (&outcome, &mut self.operation) {
             reason.clone_from(latest);
@@ -259,17 +333,31 @@ impl DaemonState {
         outcome
     }
 
-    fn apply(&mut self, settings: Settings) -> Result<(), BlockReason> {
-        match &mut self.operation {
+    /// Nothing changes unless the whole of `settings` can be applied.
+    fn apply(
+        &mut self,
+        settings: Settings,
+        occasion: Occasion,
+        accepted: &[RemovedApp],
+    ) -> Result<Reloaded, BlockReason> {
+        let is_accepted = |removed: &[RemovedApp]| removed.is_empty() || removed == accepted;
+        let unconfirmed = |apps| Ok(Reloaded::Unconfirmed(Removal { apps }));
+        let planned = match &mut self.operation {
             Operation::Running {
                 settings: in_force,
                 store,
-                ..
+                link,
             } => {
+                let host = self.host.as_ref();
+                let planned = apps::plan_routes(host, &settings, store, link.as_ref(), occasion)?;
+                if !is_accepted(&planned.removed) {
+                    return unconfirmed(planned.removed);
+                }
                 store
                     .set_budget(settings.data_budget_bytes())
                     .map_err(budget_refusal)?;
                 *in_force = settings;
+                planned
             }
             Operation::Blocked(_) => {
                 let budget = settings.data_budget_bytes();
@@ -291,14 +379,20 @@ impl DaemonState {
                         })
                         .map_err(|_cause| BlockReason::DataUnavailable)?;
                 }
+                let host = self.host.as_ref();
+                let planned = apps::plan_routes(host, &settings, &store, link.as_ref(), occasion)?;
+                if !is_accepted(&planned.removed) {
+                    return unconfirmed(planned.removed);
+                }
                 self.operation = Operation::Running {
                     settings,
                     store,
                     link,
                 };
+                planned
             }
-        }
-        Ok(())
+        };
+        Ok(Reloaded::Done(self.install_routes(planned)?))
     }
 
     /// Takes up the delay and the trusted time that were saved.
@@ -407,6 +501,7 @@ impl DaemonState {
             record(LogEvent::Blocked(reason.code()));
             self.operation = Operation::Blocked(reason);
             self.link_changes.send_replace(());
+            self.forget_routes();
         }
     }
 
@@ -431,9 +526,22 @@ impl Worker for DaemonState {
             StateCommand::Status(reply) => {
                 let _nobody_waits = reply.send(self.report());
             }
-            StateCommand::Reload(reply) => {
-                let outcome = self.reload();
+            StateCommand::StatusFor(user_id, reply) => {
+                let _nobody_waits = reply.send(self.report_for(user_id));
+            }
+            StateCommand::Stopping(reply) => {
+                self.record_stop();
+                let _nobody_waits = reply.send(());
+            }
+            StateCommand::Reload(accepted, reply) => {
+                let outcome = self.reload(&accepted);
                 let _nobody_waits = reply.send(outcome);
+            }
+            StateCommand::AllowAttempt(reply) => {
+                let _nobody_waits = reply.send(self.allow_attempt());
+            }
+            StateCommand::Abandon(sends, reply) => {
+                let _nobody_waits = reply.send(self.abandon_sends(&sends));
             }
             StateCommand::DiskEncryption(answer) => {
                 record(LogEvent::DiskEncryptionChecked(answer));
@@ -457,6 +565,7 @@ impl Worker for DaemonState {
             StateCommand::Trust(command) => self.handle_trust(command),
             StateCommand::Upkeep(command) => self.handle_upkeep(command),
             StateCommand::Send(command) => self.handle_send(command),
+            StateCommand::App(command) => self.handle_app(command),
             StateCommand::Incoming {
                 link,
                 envelope,
@@ -468,6 +577,8 @@ impl Worker for DaemonState {
             }
             StateCommand::ReceivingPaused(is_paused) => self.note_receiving(is_paused),
         }
+        // Whatever ended a send, the app that asked for it is owed the result.
+        self.conclude_app_sends();
         self.close_failed_store();
     }
 }

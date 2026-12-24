@@ -67,6 +67,8 @@ macro_rules! carried_as_details {
     )+};
 }
 
+pub(crate) use carried_as_details;
+
 carried_as_details!(
     PendingList,
     ContactList,

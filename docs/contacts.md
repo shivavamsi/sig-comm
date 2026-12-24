@@ -32,6 +32,34 @@ country code and the remaining digits. The number stays in your shell history.
 - `sudo sig-comm untrust <name>` removes a contact at once. If they write again, they appear in `pending`.
   Removing a contact does not end a suspension.
 
+## Give a chat to an app
+
+A contact's texts are kept only while one app has their chat. Each app needs its own ordinary macOS account,
+not an administrator's.
+
+1. Approve the contact, as above.
+2. In the [settings file](../specs/006-setup-privileges/contracts/settings-file.md), add the app with its
+   account's user ID (`id -u <account>` prints it) and the contact's name:
+
+   ```toml
+   [apps.agent]
+   user_id = 502
+   chats = ["alex"]
+   ```
+
+3. Run `sudo sig-comm reload`.
+
+A chat belongs to one app. Removing a contact takes the chat from its app, and approving the contact again
+does not give it back until you reload. At a start, sig-comm leaves out a chat whose contact is not trusted
+and an app whose account has changed. A reload refuses the file instead, and nothing changes.
+
+Removing an app, or giving it another account, discards what it has not taken over. `sudo sig-comm reload`
+shows how many events that is and asks you to type `yes`. A restart discards nothing.
+
+`reload` and `untrust` take effect before they return. They say how many waiting messages they discarded, how
+many sends they stopped, and which sends Signal may already have taken. What an app has read and what Signal
+has taken cannot be recalled. Removing a contact does not remove them from a Signal group.
+
 ## What arrives from a contact
 
 sig-comm keeps plain text messages for your apps: up to 64 KiB each, and 20 a minute from each contact.
@@ -41,8 +69,10 @@ disappearing messages and long texts. Signal's apps send a text over 2 KiB as a 
 
 The limit of 20 a minute is `sender_messages_per_minute` in the settings file.
 
-Apps cannot connect yet, so texts wait in the data folder. After 500, or when storage is full, sig-comm stops
-receiving and `sudo sig-comm status` says so. Removing a contact drops what waits from them.
+A text for a chat that no app has is counted and discarded. A text for an app waits in the data folder until
+the app takes it over. Each app has a share of the room. When its share is full, its messages wait at Signal;
+when too many wait there, or storage is full, sig-comm stops receiving for everyone. `sudo sig-comm status`
+says so. Removing a contact drops what waits from them.
 
 ## When an identity changes
 

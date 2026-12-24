@@ -12,14 +12,14 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/016-accept-app-sends/spec.md` and `specs/016-accept-app-sends/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Check the 012 submission states and 015 result ownership against `specs/013-define-message-contract/contracts/app-protocol.md`. Keep one 2,048-byte part until 017.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/016-accept-app-sends/spec.md` and `specs/016-accept-app-sends/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T002 Check the 012 submission states and 015 result ownership against `specs/013-define-message-contract/contracts/app-protocol.md`. Keep one 2,048-byte part until 017.
 
 ## Phase 2: Foundation (blocking)
 
 Use isolated tests until deduplication, scope checks, rate limits and retry delays pass. Only then enable app sends.
 
-- [ ] T003 Build a failing two-app acceptance fixture in `crates/daemon/tests/send_admission.rs` with controlled time, one unacknowledged quote, a dropped IPC answer and independently controllable Signal responses.
+- [X] T003 Build a failing two-app acceptance fixture in `crates/daemon/tests/send_admission.rs` with controlled time, one unacknowledged quote, a dropped IPC answer and independently controllable Signal responses.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -35,15 +35,15 @@ Use isolated tests until deduplication, scope checks, rate limits and retry dela
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add contract tests for `specs/013-define-message-contract/contracts/app-protocol.md` in `crates/daemon/tests/send_requests.rs`. Check send parameters for one chat, TTL 1–86,400,000 ms, caller scope and quote ownership. Reject lists, patterns, unknown or suspended chats and deleted quotes. Reject a stale scope before lookup. Reject active and unknown timers with their own reasons before queuing.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/send_admission.rs`. Verify offline admission, 500/501 parts, 1,000/1,001 results and 50,000/50,001 client IDs, with another app still able to use its share, storage exhaustion, sleep expiry, stopped commits and one delivery result retained for the original app. Verify incomplete safeguards keep app sends disabled. Acknowledge the source after acceptance and restart before dispatch. Verify a reference-only quote and no retained source text.
+- [X] T004 [P] [US1] Add contract tests for `specs/013-define-message-contract/contracts/app-protocol.md` in `crates/daemon/tests/send_requests.rs`. Check send parameters for one chat, TTL 1–86,400,000 ms, caller scope and quote ownership. Reject lists, patterns, unknown or suspended chats and deleted quotes. Reject a stale scope before lookup. Reject active and unknown timers with their own reasons before queuing.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/send_admission.rs`. Verify offline admission, 500/501 parts, 1,000/1,001 results and 50,000/50,001 client IDs, with another app still able to use its share, storage exhaustion, sleep expiry, stopped commits and one delivery result retained for the original app. Verify incomplete safeguards keep app sends disabled. Acknowledge the source after acceptance and restart before dispatch. Verify a reference-only quote and no retained source text.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Validate typed send requests, plain text, quotes and a positive lifetime in `crates/core/src/send_request.rs`. Preserve permanent identity, scope and time checks from 012.
-- [ ] T007 [US1] Commit the unique app/link/client key with the complete request, reserved capacity, result and client ID limits, and result ownership in `crates/store/src/send_requests.rs`. Return the send ID only after durable acceptance. Check scope_id atomically against the active binding first. Capture the quote reference in this transaction and encode it via `crates/signal/src/submit.rs` without copying the source text.
-- [ ] T008 [US1] Connect `crates/daemon/src/accepting.rs` to 012 submission and 015 result delivery. Refuse at once unless the timer is known and inactive. Never recover deleted text or disclose another assignment.
-- [ ] T009 [US1] Run both focused checks and the independent test for US1 in `specs/016-accept-app-sends/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T006 [US1] Validate typed send requests, plain text, quotes and a positive lifetime in `crates/core/src/send_request.rs`. Preserve permanent identity, scope and time checks from 012.
+- [X] T007 [US1] Commit the unique app/link/client key with the complete request, reserved capacity, result and client ID limits, and result ownership in `crates/store/src/send_requests.rs`. Return the send ID only after durable acceptance. Check scope_id atomically against the active binding first. Capture the quote reference in this transaction and encode it via `crates/signal/src/submit.rs` without copying the source text.
+- [X] T008 [US1] Connect `crates/daemon/src/accepting.rs` to 012 submission and 015 result delivery. Refuse at once unless the timer is known and inactive. Never recover deleted text or disclose another assignment.
+- [X] T009 [US1] Run both focused checks and the independent test for US1 in `specs/016-accept-app-sends/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Repeat safely after a lost answer (Priority: P1)
 
@@ -55,13 +55,13 @@ Use isolated tests until deduplication, scope checks, rate limits and retry dela
 
 ### Tests for User Story 2
 
-- [ ] T010 [P] [US2] Add contract tests for `specs/013-define-message-contract/contracts/app-protocol.md` in `crates/daemon/tests/send_requests.rs`. Test key equality across apps and links, alias reuse, conflicting content while retained, final content deletion and expiry 24 hours after completion.
-- [ ] T011 [P] [US2] Add integration tests in `crates/daemon/tests/send_admission.rs`. Repeat 1,000 lost-response requests across restarts, including an unknown outcome. Each retained key in its original scope returns its original ID without any new send. After relink or app replacement with alias reuse, require stale_scope and zero new sends.
+- [X] T010 [P] [US2] Add contract tests for `specs/013-define-message-contract/contracts/app-protocol.md` in `crates/daemon/tests/send_requests.rs`. Test key equality across apps and links, alias reuse, conflicting content while retained, final content deletion and expiry 24 hours after completion.
+- [X] T011 [P] [US2] Add integration tests in `crates/daemon/tests/send_admission.rs`. Repeat 1,000 lost-response requests across restarts, including an unknown outcome. Each retained key in its original scope returns its original ID without any new send. After relink or app replacement with alias reuse, require stale_scope and zero new sends.
 
 ### Implementation for User Story 2
 
-- [ ] T012 [US2] Decide duplicate versus conflict in `crates/core/src/client_request.rs` before alias resolution. Look up and expire mappings in `crates/store/src/send_requests.rs` and integrate `crates/daemon/src/accepting.rs` without re-enqueuing results. Retire mappings with their link in `crates/store/src/account.rs`.
-- [ ] T013 [US2] Run both focused checks and the independent test for US2 in `specs/016-accept-app-sends/spec.md`. Verify scenarios 1–4 in isolation and rerun earlier stories for regressions.
+- [X] T012 [US2] Decide duplicate versus conflict in `crates/core/src/client_request.rs` before alias resolution. Look up and expire mappings in `crates/store/src/send_requests.rs` and integrate `crates/daemon/src/accepting.rs` without re-enqueuing results. Retire mappings with their link in `crates/store/src/account.rs`.
+- [X] T013 [US2] Run both focused checks and the independent test for US2 in `specs/016-accept-app-sends/spec.md`. Verify scenarios 1–4 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Prevent flooding (Priority: P2)
 
@@ -73,18 +73,18 @@ Use isolated tests until deduplication, scope checks, rate limits and retry dela
 
 ### Tests for User Story 3
 
-- [ ] T014 [P] [US3] Add contract tests for `specs/013-define-message-contract/contracts/app-protocol.md` in `crates/daemon/tests/send_requests.rs`. Test the rolling limit at 30/31 attempts, retries after restart and a server delay exceeding local backoff.
-- [ ] T015 [P] [US3] Add integration tests in `crates/daemon/tests/send_admission.rs`. Queue 60 parts from three apps across chats, introduce a challenge and verify fair turns and global suspension until resolved. Test restart, ordinary reload, explicit confirmation, failed attempt and successful recovery.
+- [X] T014 [P] [US3] Add contract tests for `specs/013-define-message-contract/contracts/app-protocol.md` in `crates/daemon/tests/send_requests.rs`. Test the rolling limit at 30/31 attempts, retries after restart and a server delay exceeding local backoff.
+- [X] T015 [P] [US3] Add integration tests in `crates/daemon/tests/send_admission.rs`. Queue 60 parts from three apps across chats, introduce a challenge and verify fair turns and global suspension until resolved. Test restart, ordinary reload, explicit confirmation, failed attempt and successful recovery.
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] Implement rolling attempt history and app then chat rotation in `crates/core/src/rate_limit.rs` and `crates/core/src/fair_turns.rs`. Keep oldest-first order within a chat.
-- [ ] T017 [US3] Persist each attempt with its timestamp and challenge state in `crates/store/src/send_requests.rs`. Gate `crates/daemon/src/sending.rs` on overrides, expiry, authorization and server delays. Enable app sends only after deduplication, scope checks, rate limits and retry delays pass. Use the 006 confirmation path in `crates/daemon/src/control_socket.rs` for FR-014.
-- [ ] T018 [US3] Run both focused checks and the independent test for US3 in `specs/016-accept-app-sends/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
+- [X] T016 [US3] Implement rolling attempt history and app then chat rotation in `crates/core/src/rate_limit.rs` and `crates/core/src/fair_turns.rs`. Keep oldest-first order within a chat.
+- [X] T017 [US3] Persist each attempt with its timestamp and challenge state in `crates/store/src/send_requests.rs`. Gate `crates/daemon/src/sending.rs` on overrides, expiry, authorization and server delays. Enable app sends only after deduplication, scope checks, rate limits and retry delays pass. Use the 006 confirmation path in `crates/daemon/src/control_socket.rs` for FR-014.
+- [X] T018 [US3] Run both focused checks and the independent test for US3 in `specs/016-accept-app-sends/spec.md`. Verify scenarios 1–2 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify ownership, quote lifetime, lost-response deduplication and full-queue behavior across restart.
+- [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify ownership, quote lifetime, lost-response deduplication and full-queue behavior across restart.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/016-accept-app-sends/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/016-accept-app-sends/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Measure durable admission below 15 ms p99 using `specs/016-accept-app-sends/quickstart.md`. Verify the 24-hour client ID rule with an integrating app and record results in `docs/evidence/m2.md`.
 

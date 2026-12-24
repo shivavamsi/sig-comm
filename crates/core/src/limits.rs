@@ -25,6 +25,18 @@ pub const MAXIMUM_STATUS_CONNECTIONS: u32 = 16;
 /// Commands that may wait for the state thread before new ones are refused.
 pub const STATE_QUEUE_LENGTH: usize = 64;
 pub const CONTROL_LINE_BYTES: usize = 64 * 1024;
+/// The longest line between an app and the daemon, without its newline.
+pub const APP_LINE_BYTES: usize = 1_048_576;
+/// App connections that may be open before they have introduced themselves.
+pub const PENDING_APP_CONNECTIONS: usize = 8;
+pub const APP_HELLO_TIME_LIMIT: Duration = Duration::from_secs(5);
+/// How long an app has to finish a line it has started, and to read what waits for it.
+pub const APP_STALL_TIME_LIMIT: Duration = Duration::from_secs(30);
+pub const STATUS_ANSWER_TIME_LIMIT: Duration = Duration::from_secs(1);
+/// How often an app is told of changed health at most.
+pub const APP_HEALTH_INTERVAL: Duration = Duration::from_secs(5);
+pub const MAXIMUM_CLIENT_ID_BYTES: usize = 128;
+pub const MAXIMUM_SCOPE_ID_BYTES: usize = 64;
 pub const CONTROL_CONNECTIONS: usize = 4;
 pub const CONTROL_REQUEST_TIME_LIMIT: Duration = Duration::from_secs(5);
 pub const CONFIRMATION_TIME_LIMIT: Duration = Duration::from_mins(5);
@@ -75,10 +87,19 @@ pub const DEFAULT_SEND_LIFETIME: Duration = Duration::from_hours(24);
 pub const MAXIMUM_DEVICE_KEYS_BYTES: usize = 64 * 1024;
 /// More devices than Signal lets an account have.
 pub const MAXIMUM_PEER_DEVICES: usize = 32;
+/// How long a change that takes a send back waits for Signal's answer to it.
+pub const WITHDRAWN_ANSWER_WAIT: Duration = Duration::from_secs(1);
 /// How long Signal has to answer one submission.
 pub const SUBMISSION_TIME_LIMIT: Duration = Duration::from_secs(30);
 /// How long a delivery is remembered, so that a repeat of it makes nothing.
 pub const DUPLICATE_WINDOW: Duration = Duration::from_hours(45 * 24);
+/// How long an app may repeat that it has taken an event over.
+pub const ACKNOWLEDGED_WINDOW: Duration = Duration::from_hours(24);
+/// How long after its result a client ID still stands for its send.
+pub const CLIENT_ID_WINDOW: Duration = Duration::from_hours(24);
+/// Part attempts that may be made in any stretch of the window, retries among them.
+pub const SEND_ATTEMPTS_PER_WINDOW: usize = 30;
+pub const SEND_RATE_WINDOW: Duration = Duration::from_mins(1);
 /// The stretch of time over which one sender's messages are counted.
 pub const SENDER_RATE_WINDOW: Duration = Duration::from_mins(1);
 
@@ -135,10 +156,22 @@ pub enum Collection {
     DiscardedOrder,
     /// The budget applied last, which tells a smaller one from the same one.
     DataBudget,
+    /// Which app has which chat, and what ties each app to its computer account.
+    Routes,
+    /// The results of what apps sent, until each app takes its own over.
+    AppResults,
+    /// The acknowledged IDs again, by when they were acknowledged.
+    AcknowledgedOrder,
+    /// The client IDs of sends that have their result, by when they got it.
+    ClientIdOrder,
+    /// Which app asked for each send that has no result yet.
+    AppSends,
+    /// When the daemon started and how each run ended.
+    RunHistory,
 }
 
 impl Collection {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 28] = [
         Self::IncomingMessages,
         Self::OutgoingParts,
         Self::PendingSenders,
@@ -161,6 +194,12 @@ impl Collection {
         Self::DiscardedDeliveries,
         Self::DiscardedOrder,
         Self::DataBudget,
+        Self::Routes,
+        Self::AppResults,
+        Self::AcknowledgedOrder,
+        Self::ClientIdOrder,
+        Self::AppSends,
+        Self::RunHistory,
     ];
 
     #[must_use]
@@ -172,17 +211,26 @@ impl Collection {
             | Self::IncomingIndex
             | Self::ChatTimers
             | Self::SenderRates
-            | Self::SyncCopies => 500,
+            | Self::SyncCopies
+            | Self::AppSends => 500,
             Self::PendingSenders => 100,
-            Self::DuplicateRecords | Self::ClientIds | Self::DuplicateOrder => 50_000,
-            Self::DiscardCounters => 16,
+            Self::DuplicateRecords
+            | Self::ClientIds
+            | Self::DuplicateOrder
+            | Self::ClientIdOrder => 50_000,
+            // Each reason and the repairs, in all and for each app.
+            Self::DiscardCounters => 200,
             Self::Results
             | Self::Suspensions
             | Self::DiscardedDeliveries
-            | Self::DiscardedOrder => 1_000,
-            Self::AcknowledgedIds | Self::ProtocolRecords => 10_000,
-            Self::ConnectionState | Self::SendState => 3,
-            Self::Account | Self::DataBudget => 1,
+            | Self::DiscardedOrder
+            | Self::AppResults => 1_000,
+            Self::AcknowledgedIds | Self::ProtocolRecords | Self::AcknowledgedOrder => 10_000,
+            Self::ConnectionState => 3,
+            Self::SendState => 4,
+            // One record, and room for that of a new link before the old one is retired.
+            Self::Routes => 2,
+            Self::Account | Self::DataBudget | Self::RunHistory => 1,
         }
     }
 
@@ -205,6 +253,12 @@ impl Collection {
                 | Self::SyncCopies
                 | Self::DiscardedDeliveries
                 | Self::DiscardedOrder
+                | Self::Routes
+                | Self::AppResults
+                | Self::AcknowledgedOrder
+                | Self::ClientIds
+                | Self::ClientIdOrder
+                | Self::AppSends
         )
     }
 
@@ -219,6 +273,7 @@ impl Collection {
                 | Self::Account
                 | Self::ProtocolRecords
                 | Self::SyncCopies
+                | Self::ClientIds
         )
     }
 
@@ -248,6 +303,12 @@ impl Collection {
             Self::DiscardedDeliveries => 20,
             Self::DiscardedOrder => 21,
             Self::DataBudget => 22,
+            Self::Routes => 23,
+            Self::AppResults => 24,
+            Self::AcknowledgedOrder => 25,
+            Self::ClientIdOrder => 26,
+            Self::AppSends => 27,
+            Self::RunHistory => 28,
         }
     }
 }

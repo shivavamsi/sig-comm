@@ -10,12 +10,13 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::{DeviceId, RecordKind};
 use sig_comm_core::clock::Clock;
+use sig_comm_core::formatting::Part;
 use sig_comm_core::health::Warnings;
 use sig_comm_core::limits::Collection;
 use sig_comm_core::link::{AccountId, LinkNumber};
@@ -25,7 +26,8 @@ use sig_comm_core::send_state::{FailureReason, SendId, SendOutcome, SendResult};
 use sig_comm_core::submission::DeviceLookupFailure;
 use sig_comm_core::submission_answer::SubmissionAnswer;
 use sig_comm_core::text_message::{EventId, TextMessage};
-use sig_comm_daemon::state::{DaemonState, SendCommand, SendStep, StateCommand};
+use sig_comm_core::withdrawal::Withdrawn;
+use sig_comm_daemon::state::{DaemonState, Reloaded, SendCommand, SendStep, StateCommand};
 use sig_comm_daemon::state_thread::Worker as _;
 use sig_comm_signal::identity::public_identity;
 use sig_comm_signal::simulation::messages::{Flag, Written};
@@ -154,8 +156,8 @@ async fn calls_a_send_unknown_when_the_answer_is_lost_and_never_sends_it_again()
 async fn skips_the_rest_of_a_send_whose_answer_was_lost_halfway() {
     let mut gateway = Gateway::new().await;
     let send = SendId::from_bytes([7; 16]);
-    let texts =
-        ["one", "two", "three"].map(|text| TextMessage::new(text.to_owned()).expect("a text"));
+    let texts = ["one", "two", "three"]
+        .map(|text| Part::plain(TextMessage::new(text.to_owned()).expect("a text")));
     let now = gateway.computer.clock.true_time();
     let mut store = gateway.stop().await;
     let new = NewSend {
@@ -164,7 +166,7 @@ async fn skips_the_rest_of_a_send_whose_answer_was_lost_halfway() {
         approval: APPROVAL,
         chat: ALEX,
         expires: now + AN_HOUR,
-        texts: &texts,
+        parts: &texts,
     };
     store
         .queue_send(link_of(&store), &new, now)
@@ -283,6 +285,26 @@ async fn holds_every_chat_back_for_as_long_as_signal_asks() {
     sleep(AN_HOUR).await;
     assert_eq!(texts(&blake.reads()), ["for blake"]);
     assert_eq!(texts(&gateway.alex.reads()), ["for alex"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn keeps_every_chat_waiting_as_long_as_signal_asked_across_a_restart() {
+    let mut gateway = Gateway::new().await;
+    let mut blake = gateway.with_blake().await;
+    gateway.delivers(&blake.writes(&Written::text("hi"))).await;
+    let wait = SubmissionAnswer::WaitRequested(AN_HOUR);
+    gateway.signal().answer_next_submission(wait);
+    gateway.send("for alex");
+    sleep(A_WHILE).await;
+
+    drop(gateway.stop().await);
+    gateway.start().await;
+    gateway.try_send(BLAKE, "for blake").expect("accepted");
+    sleep(AN_HOUR / 2).await;
+    assert_eq!(gateway.signal().submissions(), 1);
+    sleep(AN_HOUR).await;
+
+    assert_eq!(texts(&blake.reads()), ["for blake"]);
 }
 
 #[tokio::test(start_paused = true)]
@@ -979,6 +1001,7 @@ async fn drops_a_copy_that_expires_while_signal_asks_to_wait() {
     let hold = SendHold {
         until: Some(until),
         challenged: None,
+        is_attempt_allowed: false,
     };
     store.save_send_hold(hold).expect("saved");
     drop(store);
@@ -999,7 +1022,8 @@ async fn makes_no_second_copy_when_an_answer_is_told_twice() {
     gateway.computer.set_network(false);
     sleep(A_WHILE).await;
     let send = SendId::from_bytes([7; 16]);
-    let texts = ["one", "two"].map(|text| TextMessage::new(text.to_owned()).expect("a text"));
+    let texts =
+        ["one", "two"].map(|text| Part::plain(TextMessage::new(text.to_owned()).expect("a text")));
     let now = gateway.computer.clock.true_time();
     let mut store = gateway.stop().await;
     let new = NewSend {
@@ -1008,7 +1032,7 @@ async fn makes_no_second_copy_when_an_answer_is_told_twice() {
         approval: APPROVAL,
         chat: ALEX,
         expires: now + AN_HOUR,
-        texts: &texts,
+        parts: &texts,
     };
     store
         .queue_send(link_of(&store), &new, now)
@@ -1119,21 +1143,25 @@ const WORKERS: u32 = 8;
 /// More than a worker's stops can get through.
 const SENDS: u32 = 2 * STOPS / WORKERS + 1;
 
-/// The computer's clock in a child, going on from when the sends were accepted.
+/// The computer's clock in a child, going on from the last attempt before it.
 struct FromThen {
     then: SystemTime,
     started: std::time::Instant,
+    moved_on: Mutex<Duration>,
 }
 
 impl Clock for FromThen {
     fn now(&self) -> SystemTime {
-        self.then + self.started.elapsed()
+        self.then + self.awake()
     }
 
     fn awake(&self) -> Duration {
-        self.started.elapsed()
+        self.started.elapsed() + *self.moved_on.lock().expect("unpoisoned")
     }
 }
+
+/// Far enough apart that the pace of 30 a minute holds no attempt back.
+const BETWEEN_ATTEMPTS: Duration = Duration::from_millis(2_100);
 
 fn name_of(send: SendId) -> String {
     format!("{:032x}", u128::from_be_bytes(*send.bytes()))
@@ -1148,10 +1176,16 @@ fn child_sends_until_stopped() {
     };
     let base = Base::existing(path.into());
     let then = fs::read_to_string(base.path().join("time")).expect("a time");
-    let then = Duration::from_millis(then.parse().expect("a number"));
+    let then = SystemTime::UNIX_EPOCH + Duration::from_millis(then.parse().expect("a number"));
+    let attempts = base.store().send_attempts().expect("read");
+    let after_the_last = attempts
+        .into_iter()
+        .max()
+        .map(|last| last + BETWEEN_ATTEMPTS);
     let clock = Arc::new(FromThen {
-        then: SystemTime::UNIX_EPOCH + then,
+        then: after_the_last.map_or(then, |next| next.max(then)),
         started: std::time::Instant::now(),
+        moved_on: Mutex::default(),
     });
     let mut state = DaemonState::start(
         base.layout(),
@@ -1169,6 +1203,7 @@ fn child_sends_until_stopped() {
         state.handle(StateCommand::Send(SendCommand::Next { link, reply }));
         match step.try_recv().expect("a step") {
             SendStep::Submit { send, number, .. } => {
+                *clock.moved_on.lock().expect("unpoisoned") += BETWEEN_ATTEMPTS;
                 report(&format!("submitting {}", name_of(send)));
                 state.handle(StateCommand::Send(SendCommand::Answered {
                     link,
@@ -1500,8 +1535,11 @@ async fn is_blocked_once_its_data_cannot_be_written_until_a_reload_opens_it_agai
     assert_eq!(blocked.blocked.len(), 1);
     drop(fault);
     let (reply, mut reloaded) = oneshot::channel();
-    gateway.handle(StateCommand::Reload(reply));
-    assert_eq!(reloaded.try_recv(), Ok(Ok(())));
+    gateway.handle(StateCommand::Reload(Vec::new(), reply));
+    assert_eq!(
+        reloaded.try_recv(),
+        Ok(Ok(Reloaded::Done(Withdrawn::default())))
+    );
     assert!(report().ready);
     let send = gateway.send("saved");
     sleep(A_WHILE).await;

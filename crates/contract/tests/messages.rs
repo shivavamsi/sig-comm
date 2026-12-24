@@ -1,7 +1,7 @@
 use sig_comm_contract::control::{Answer, Confirmation, Request, parse, to_line};
 use sig_comm_contract::lines::{LineBuffer, LineTooLong};
 use sig_comm_contract::link::{LinkDetails, LinkResult, Retirement};
-use sig_comm_contract::status::{Problem, StatusReport};
+use sig_comm_contract::status::{Facts, Problem, StatusReport};
 use sig_comm_contract::trust::{
     ContactEntry, ContactList, PendingEntry, PendingList, SafetyCheck, Verified,
 };
@@ -109,6 +109,7 @@ fn writes_one_line_for_each_answer() {
             next_step: "Link it.".to_owned(),
         }],
         warnings: vec!["Disk encryption is off.".to_owned()],
+        facts: Facts::default(),
     };
     let line = to_line(&report);
     assert_eq!(line.split(|&byte| byte == b'\n').count(), 2);

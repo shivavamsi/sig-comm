@@ -79,6 +79,7 @@ pub enum Problem {
     Repeated,
     TooMany,
     NotAnOrdinaryAccount(Account),
+    UntrustedChat,
 }
 
 impl fmt::Display for Problem {
@@ -95,6 +96,7 @@ impl fmt::Display for Problem {
             }
             Self::Repeated => formatter.write_str("is used more than once"),
             Self::TooMany => formatter.write_str("has more entries than are allowed"),
+            Self::UntrustedChat => formatter.write_str("names a chat that is not trusted"),
             Self::NotAnOrdinaryAccount(account) => formatter.write_str(match account {
                 Account::Missing => "names a user that does not exist",
                 Account::Root => "names root",

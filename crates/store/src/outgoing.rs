@@ -5,14 +5,17 @@
 
 use std::time::SystemTime;
 
+use sig_comm_core::formatting::{Part, Style, StyleRange};
 use sig_comm_core::limits::{Collection, MAXIMUM_PARTS_PER_SEND};
 use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::rate_limit::counted;
 use sig_comm_core::retry::is_expired;
 use sig_comm_core::send_state::{
     AcceptedSend, FailureReason, PartState, SendId, SendPart, SendResult,
 };
 use sig_comm_core::text_message::{EventId, TextMessage};
 use sig_comm_core::trust::ApprovalId;
+use sig_comm_core::withdrawal::Withdrawn;
 
 use crate::account::milliseconds_since_1970;
 use crate::protocol::{LinkChange, Reader};
@@ -24,6 +27,9 @@ const RESULTS: Collection = Collection::Results;
 const STATE: Collection = Collection::SendState;
 const HOLD: &[u8] = b"hold";
 const LAST_STAMP: &[u8] = b"stamp";
+const ATTEMPTS: &[u8] = b"attempts";
+/// The version of a part's record that holds styles before the text.
+const STYLED_PART_VERSION: u8 = 2;
 /// A part's record without its text, and its key.
 const PART_OVERHEAD_BYTES: usize = 128;
 /// A result's record and its key.
@@ -37,8 +43,8 @@ pub struct NewSend<'texts> {
     pub approval: ApprovalId,
     pub chat: AccountId,
     pub expires: SystemTime,
-    /// One for each part, in order.
-    pub texts: &'texts [TextMessage],
+    /// The parts, in order.
+    pub parts: &'texts [Part],
 }
 
 /// How an attempt on a part ended.
@@ -59,6 +65,8 @@ pub struct SendHold {
     pub until: Option<SystemTime>,
     /// The link for which Signal asks the operator to verify.
     pub challenged: Option<LinkNumber>,
+    /// Set while the operator has allowed one attempt in spite of that.
+    pub is_attempt_allowed: bool,
 }
 
 fn part_key(link: LinkNumber, send: SendId, number: u16) -> Vec<u8> {
@@ -66,9 +74,23 @@ fn part_key(link: LinkNumber, send: SendId, number: u16) -> Vec<u8> {
 }
 
 /// The state and the event ID stand first, so that a send can be ended without reading the rest.
+/// A part without styles is saved as before there were any.
 fn part_record(part: &SendPart) -> Vec<u8> {
+    let mut styles = Vec::new();
+    let mut version = RECORD_VERSION;
+    if !part.styles.is_empty() {
+        version = STYLED_PART_VERSION;
+        // A part of 2,048 bytes holds far fewer than 65,536.
+        let count = u16::try_from(part.styles.len()).unwrap_or(u16::MAX);
+        styles.extend(count.to_be_bytes());
+        for range in part.styles.iter().take(usize::from(count)) {
+            styles.push(range.style.code());
+            styles.extend(range.start.to_be_bytes());
+            styles.extend(range.length.to_be_bytes());
+        }
+    }
     [
-        &[part.state.code(), RECORD_VERSION],
+        &[part.state.code(), version],
         part.send.event.bytes().as_slice(),
         part.send.approval.bytes(),
         part.send.chat.bytes(),
@@ -78,6 +100,7 @@ fn part_record(part: &SendPart) -> Vec<u8> {
         &part.sent_milliseconds.to_be_bytes(),
         &part.attempts.to_be_bytes(),
         &milliseconds_since_1970(part.next_attempt).to_be_bytes(),
+        &styles,
         part.text.as_str().as_bytes(),
     ]
     .concat()
@@ -86,7 +109,7 @@ fn part_record(part: &SendPart) -> Vec<u8> {
 pub(crate) fn state_and_event(value: &[u8]) -> Option<(PartState, EventId)> {
     let (&[state, version], rest) = value.split_first_chunk()?;
     let (event, _) = rest.split_first_chunk()?;
-    (version == RECORD_VERSION).then_some(())?;
+    matches!(version, RECORD_VERSION | STYLED_PART_VERSION).then_some(())?;
     Some((PartState::from_code(state)?, EventId::from_bytes(*event)))
 }
 
@@ -105,6 +128,17 @@ fn part_from(link: LinkNumber, key: &[u8], value: &[u8]) -> Result<SendPart, Sto
     let sent_milliseconds = u64::from_be_bytes(reader.take()?);
     let attempts = reader.number()?;
     let next_attempt = reader.time()?;
+    let mut styles = Vec::new();
+    if value.get(1) == Some(&STYLED_PART_VERSION) {
+        for _ in 0..u16::from_be_bytes(reader.take()?) {
+            let [code] = reader.take()?;
+            styles.push(StyleRange {
+                style: Style::from_code(code).ok_or(damaged)?,
+                start: u32::from_be_bytes(reader.take()?),
+                length: u32::from_be_bytes(reader.take()?),
+            });
+        }
+    }
     let text = String::from_utf8(reader.0.to_vec())
         .ok()
         .and_then(TextMessage::new)
@@ -126,6 +160,7 @@ fn part_from(link: LinkNumber, key: &[u8], value: &[u8]) -> Result<SendPart, Sto
         attempts,
         next_attempt,
         text,
+        styles,
     })
 }
 
@@ -250,6 +285,40 @@ fn settle(
 }
 
 impl LinkChange<'_, '_> {
+    /// Counts an attempt made at `now`, and forgets those that no longer count.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written.
+    pub fn note_attempt(&mut self, now: SystemTime) -> Result<(), StoreError> {
+        let noted = saved_attempts(self.transaction).and_then(|saved| {
+            let mut record = vec![RECORD_VERSION];
+            for at in counted(&saved, now).into_iter().chain([now]) {
+                record.extend(milliseconds_since_1970(at).to_be_bytes());
+            }
+            self.transaction.put_record(STATE, ATTEMPTS, &record)
+        });
+        self.noted(noted)
+    }
+
+    /// Uses up the one attempt the operator allowed, when there is one.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written.
+    pub fn spend_allowed_attempt(&mut self) -> Result<(), StoreError> {
+        let spent = self.transaction.record(STATE, HOLD).and_then(|record| {
+            let Some(record) = record else {
+                return Ok(());
+            };
+            let mut hold = hold_from(&record)?;
+            if !hold.is_attempt_allowed {
+                return Ok(());
+            }
+            hold.is_attempt_allowed = false;
+            self.transaction.put_record(STATE, HOLD, &hold_record(hold))
+        });
+        self.noted(spent)
+    }
+
     /// Marks the part as being with Signal, which is saved before anything is sent. False when the
     /// part is not waiting.
     ///
@@ -310,11 +379,102 @@ fn hold_from(record: &[u8]) -> Result<SendHold, StoreError> {
     }
     let until = reader.time()?;
     let challenged = u64::from_be_bytes(reader.take()?);
+    // A hold saved before attempts could be allowed ends here.
+    let is_attempt_allowed = !reader.0.is_empty() && reader.take::<1>()? == [1];
     // Neither a wait that ends in 1970 nor link 0 exists, so 0 stands for none.
     Ok(SendHold {
         until: (until != SystemTime::UNIX_EPOCH).then_some(until),
         challenged: (challenged != 0).then(|| LinkNumber::saved(challenged)),
+        is_attempt_allowed,
     })
+}
+
+/// How many sends have no result yet.
+pub(crate) fn unfinished_sends(
+    transaction: &Transaction<'_>,
+    link: LinkNumber,
+) -> Result<usize, StoreError> {
+    Ok(by_send(&parts_under(transaction, link, &[])?).count())
+}
+
+fn hold_record(hold: SendHold) -> Vec<u8> {
+    let until = hold.until.map_or(0, milliseconds_since_1970);
+    let challenged = hold.challenged.map_or(0, LinkNumber::value);
+    [
+        &[RECORD_VERSION],
+        until.to_be_bytes().as_slice(),
+        &challenged.to_be_bytes(),
+        &[u8::from(hold.is_attempt_allowed)],
+    ]
+    .concat()
+}
+
+/// The parts of a new send, which wait to be handed over.
+pub(crate) fn queue(
+    transaction: &mut Transaction<'_>,
+    link: LinkNumber,
+    send: &NewSend<'_>,
+    now: SystemTime,
+) -> Result<(), StoreError> {
+    let total_parts = u16::try_from(send.parts.len()).map_err(|_too_many| StoreError::TooLarge)?;
+    if !(1..=MAXIMUM_PARTS_PER_SEND).contains(&total_parts) {
+        return Err(StoreError::TooLarge);
+    }
+    // Each unfinished send still needs room for its result.
+    if transaction.count_records(RESULTS)? + unfinished_sends(transaction, link)? >= RESULTS.limit()
+    {
+        return Err(StoreError::LimitReached(RESULTS));
+    }
+    // The copies for our other devices take room from the parts.
+    let taken =
+        transaction.count_records(PARTS)? + transaction.count_records(Collection::SyncCopies)?;
+    if taken + send.parts.len() > PARTS.limit() {
+        return Err(StoreError::LimitReached(PARTS));
+    }
+    let mut stamp = last_stamp(transaction)?;
+    for (number, wanted) in (0..).zip(send.parts) {
+        stamp = milliseconds_since_1970(now).max(stamp.saturating_add(1));
+        let part = SendPart {
+            send: AcceptedSend {
+                id: send.id,
+                event: send.event,
+                link,
+                approval: send.approval,
+                chat: send.chat,
+                queued: now,
+                expires: send.expires,
+                total_parts,
+            },
+            number,
+            sent_milliseconds: stamp,
+            state: PartState::Waiting,
+            attempts: 0,
+            next_attempt: now,
+            text: wanted.text.clone(),
+            styles: wanted.styles.clone(),
+        };
+        let key = part_key(link, send.id, number);
+        transaction.put_record(PARTS, &key, &part_record(&part))?;
+    }
+    transaction.put_record(STATE, LAST_STAMP, &stamp.to_be_bytes())
+}
+
+fn attempts_from(record: &[u8]) -> Result<Vec<SystemTime>, StoreError> {
+    let mut reader = Reader(record);
+    if reader.take::<1>()? != [RECORD_VERSION] {
+        return Err(StoreError::Unavailable);
+    }
+    let mut attempts = Vec::new();
+    while !reader.0.is_empty() {
+        attempts.push(reader.time()?);
+    }
+    Ok(attempts)
+}
+
+fn saved_attempts(transaction: &Transaction<'_>) -> Result<Vec<SystemTime>, StoreError> {
+    transaction
+        .record(STATE, ATTEMPTS)?
+        .map_or(Ok(Vec::new()), |record| attempts_from(&record))
 }
 
 impl Store {
@@ -329,48 +489,8 @@ impl Store {
         send: &NewSend<'_>,
         now: SystemTime,
     ) -> Result<(), StoreError> {
-        let total_parts =
-            u16::try_from(send.texts.len()).map_err(|_too_many| StoreError::TooLarge)?;
-        if !(1..=MAXIMUM_PARTS_PER_SEND).contains(&total_parts) {
-            return Err(StoreError::TooLarge);
-        }
         self.write(Purpose::NewWork, |transaction| {
-            let unfinished = by_send(&parts_under(transaction, link, &[])?).count();
-            // Each unfinished send still needs room for its result.
-            if transaction.count_records(RESULTS)? + unfinished >= RESULTS.limit() {
-                return Err(StoreError::LimitReached(RESULTS));
-            }
-            // The copies for our other devices take room from the parts.
-            let taken = transaction.count_records(PARTS)?
-                + transaction.count_records(Collection::SyncCopies)?;
-            if taken + send.texts.len() > PARTS.limit() {
-                return Err(StoreError::LimitReached(PARTS));
-            }
-            let mut stamp = last_stamp(transaction)?;
-            for (number, text) in (0..).zip(send.texts) {
-                stamp = milliseconds_since_1970(now).max(stamp.saturating_add(1));
-                let part = SendPart {
-                    send: AcceptedSend {
-                        id: send.id,
-                        event: send.event,
-                        link,
-                        approval: send.approval,
-                        chat: send.chat,
-                        queued: now,
-                        expires: send.expires,
-                        total_parts,
-                    },
-                    number,
-                    sent_milliseconds: stamp,
-                    state: PartState::Waiting,
-                    attempts: 0,
-                    next_attempt: now,
-                    text: text.clone(),
-                };
-                let key = part_key(link, send.id, number);
-                transaction.put_record(PARTS, &key, &part_record(&part))?;
-            }
-            transaction.put_record(STATE, LAST_STAMP, &stamp.to_be_bytes())
+            queue(transaction, link, send, now)
         })
     }
 
@@ -406,11 +526,12 @@ impl Store {
         &mut self,
         link: LinkNumber,
         reason: impl Fn(&[SendPart]) -> Option<FailureReason>,
-    ) -> Result<(), StoreError> {
+    ) -> Result<u64, StoreError> {
         let parts = self.read(|transaction| parts_under(transaction, link, &[]))?;
         if !by_send(&parts).any(|send| reason(send).is_some()) {
-            return Ok(());
+            return Ok(0);
         }
+        let mut ended = 0;
         while !self.write(Purpose::Completion, |transaction| {
             let parts = parts_under(transaction, link, &[])?;
             for send in by_send(&parts) {
@@ -425,10 +546,11 @@ impl Store {
                     return Ok(false);
                 }
                 finish(transaction, send, reason)?;
+                ended += 1;
             }
             Ok(true)
         })? {}
-        Ok(())
+        Ok(ended)
     }
 
     /// Takes each part that was with Signal when the answer could no longer arrive as in doubt,
@@ -440,11 +562,32 @@ impl Store {
         self.lose_interrupted_copies(link)?;
         self.end_where(link, |send| {
             is_at_signal(send).then_some(FailureReason::Uncertain)
-        })
+        })?;
+        Ok(())
+    }
+
+    /// Ends each of `sends` that is still unfinished: as uncertain when a part is with Signal,
+    /// and otherwise for `reason`.
+    pub(crate) fn end_unanswered(
+        &mut self,
+        link: LinkNumber,
+        sends: &[SendId],
+        reason: FailureReason,
+    ) -> Result<(), StoreError> {
+        self.end_where(link, |parts| {
+            sends.contains(&parts.first()?.send.id).then(|| {
+                if is_at_signal(parts) {
+                    FailureReason::Uncertain
+                } else {
+                    reason
+                }
+            })
+        })?;
+        Ok(())
     }
 
     /// Ends each send for which `reason` names one and that has no part with Signal. The others end
-    /// with their answer.
+    /// with their answer, and are reported as awaited.
     ///
     /// # Errors
     /// Fails when the data cannot be read or written.
@@ -452,10 +595,22 @@ impl Store {
         &mut self,
         link: LinkNumber,
         reason: impl Fn(&AcceptedSend) -> Option<FailureReason>,
-    ) -> Result<(), StoreError> {
-        self.end_where(link, |parts| {
+    ) -> Result<Withdrawn, StoreError> {
+        let parts = self.read(|transaction| parts_under(transaction, link, &[]))?;
+        let awaited = by_send(&parts)
+            .filter(|parts| is_at_signal(parts))
+            .filter_map(<[SendPart]>::first)
+            .filter(|first| reason(&first.send).is_some())
+            .map(|first| first.send.id)
+            .collect();
+        let stopped_sends = self.end_where(link, |parts| {
             let named = reason(&parts.first()?.send)?;
             (!is_at_signal(parts)).then_some(named)
+        })?;
+        Ok(Withdrawn {
+            discarded_messages: 0,
+            stopped_sends,
+            awaited,
         })
     }
 
@@ -468,7 +623,7 @@ impl Store {
         link: LinkNumber,
         chat: AccountId,
         reason: FailureReason,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Withdrawn, StoreError> {
         self.end_sends(link, |send| (send.chat == chat).then_some(reason))
     }
 
@@ -480,7 +635,8 @@ impl Store {
         self.expire_copies(link, now)?;
         self.end_sends(link, |send| {
             is_expired(send.expires, now).then_some(FailureReason::Expired)
-        })
+        })?;
+        Ok(())
     }
 
     /// Why nothing more may be sent under the approval the send was accepted for.
@@ -519,7 +675,16 @@ impl Store {
         self.end_sends(link, |send| {
             let found = stopped.iter().find(|(id, _)| *id == send.id);
             found.map(|&(_, reason)| reason)
-        })
+        })?;
+        Ok(())
+    }
+
+    /// When the recent part attempts were made.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read.
+    pub fn send_attempts(&self) -> Result<Vec<SystemTime>, StoreError> {
+        self.read(saved_attempts)
     }
 
     /// # Errors
@@ -532,16 +697,8 @@ impl Store {
     /// # Errors
     /// Fails when the data cannot be written.
     pub fn save_send_hold(&mut self, hold: SendHold) -> Result<(), StoreError> {
-        let until = hold.until.map_or(0, milliseconds_since_1970);
-        let challenged = hold.challenged.map_or(0, LinkNumber::value);
-        let record = [
-            &[RECORD_VERSION],
-            until.to_be_bytes().as_slice(),
-            &challenged.to_be_bytes(),
-        ]
-        .concat();
         self.write(Purpose::Completion, |transaction| {
-            transaction.put_record(STATE, HOLD, &record)
+            transaction.put_record(STATE, HOLD, &hold_record(hold))
         })
     }
 }

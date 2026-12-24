@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":4,"method":"send","params":{"scope_id":"0f3c9a52b1d84e0f9a6c2d7e8b1a4c5d","client_id":"reply-3","chat":"alex","text":"Yes, all checks passed."}}
+{"jsonrpc":"2.0","id":4,"error":{"code":-32000,"message":"Request refused","data":{"reason":"denied_chat"}}}

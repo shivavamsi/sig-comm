@@ -36,8 +36,24 @@ Each answer names itself in `answer`, and answers are one line of at most 65,536
 {"answer":"show","details":{"stage":"registering"}}
 ```
 
-The `status` result has `ready`, `blocked` (each with `reason` and `next_step`) and `warnings`. The `reload`
-result is `null`. A caller that takes too long is disconnected without an answer.
+The `status` result has `ready`, `blocked` (each with `reason` and `next_step`), `warnings` and, from 019,
+`facts`. Which facts a caller gets is in the
+[status format](../../019-report-health/contracts/status-format.md). `sig-comm status` asks `status.sock`, so
+a configured account can run it without `sudo`. A caller that takes too long is disconnected without an
+answer.
+
+The `reload` and `untrust` results are `null` when the change took nothing back. Otherwise they are (018):
+
+```json
+{"discarded_messages":2,"stopped_sends":1,"uncertain_sends":["s-4f0a"]}
+```
+
+- `discarded_messages`: messages no app had taken over, now deleted.
+- `stopped_sends`: sends that ended without reaching their recipient in full.
+- `uncertain_sends`: of those, the ones Signal may have taken. They are not sent again.
+
+When Signal has been given a part and has not answered, the answer to the administrator waits one second
+for it.
 
 From 016, a reload during a challenge may offer a separate confirmation to resume one eligible
 send. A normal reload, refusal or missing terminal leaves the hold in place.

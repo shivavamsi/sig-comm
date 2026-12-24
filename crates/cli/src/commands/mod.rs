@@ -1,14 +1,19 @@
 //! What each command says once the daemon has answered it.
 
+pub mod chat;
+pub mod inbox;
 pub mod link;
 pub mod list;
+pub mod listen;
 pub mod pending;
 pub mod reload;
+pub mod send;
 pub mod status;
 pub mod trust;
 pub mod untrust;
 pub mod verify;
 
+use sig_comm_contract::reload::Withdrawal;
 use std::fmt::Write as _;
 
 use sig_comm_contract::control::{Answer, Confirmation, Details, Malformed};
@@ -51,6 +56,44 @@ impl Outcome {
             Answer::Confirm { .. } | Answer::Show { .. } => Self::NoUsableAnswer,
         }
     }
+}
+
+/// What the daemon says a change took back, one line for each kind, or nothing when it says none.
+fn taken_back(result: Details) -> Result<String, Malformed> {
+    if result == Details::Null {
+        return Ok(String::new());
+    }
+    Ok(told_of(&Withdrawal::from_value(result)?))
+}
+
+fn told_of(withdrawn: &Withdrawal) -> String {
+    let counted = |number: u64, one: &str| {
+        let ending = if number == 1 { "" } else { "s" };
+        format!("{number} {one}{ending}")
+    };
+    let mut told = String::new();
+    if withdrawn.discarded_messages > 0 {
+        let messages = counted(withdrawn.discarded_messages, "message");
+        told = format!("Discarded {messages} that no app had taken over.\n");
+    }
+    if withdrawn.stopped_sends > 0 {
+        let sends = counted(withdrawn.stopped_sends, "send");
+        // Writing to a string cannot fail.
+        let _written = writeln!(told, "Stopped {sends}.");
+    }
+    if !withdrawn.uncertain_sends.is_empty() {
+        let named = printable(&withdrawn.uncertain_sends.join(", "));
+        let not_again = if withdrawn.uncertain_sends.len() == 1 {
+            "It is"
+        } else {
+            "They are"
+        };
+        let _written = writeln!(
+            told,
+            "Signal may have taken {named}. {not_again} not sent again."
+        );
+    }
+    told
 }
 
 fn needs_a_terminal() -> Outcome {

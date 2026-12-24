@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod commands;
+pub mod display;
+pub mod messaging_session;
 pub mod terminal;
 
 use std::fs;
@@ -11,14 +13,20 @@ use std::process::ExitCode;
 
 use clap::error::ErrorKind as UsageErrorKind;
 use clap::{Parser, Subcommand};
-use sig_comm_contract::client::{ClientError, ControlClient};
+use sig_comm_contract::client::{ClientError, ControlClient, connect_to_daemon};
+use sig_comm_contract::rejection::Rejection;
 use sig_comm_core::host::ROOT_USER;
 use sig_comm_core::layout::{DEFAULT_BASE_FOLDER, Layout, SERVICE_ACCOUNT};
+use sig_comm_core::name::Name;
+use sig_comm_core::safe_text::printable;
 use sig_comm_platform::Host;
 use sig_comm_platform::accounts::user_id_of;
 use sig_comm_platform::private_files::effective_user_id;
 
-use crate::commands::{Outcome, link, list, pending, reload, status, trust, untrust, verify};
+use crate::commands::{
+    Outcome, chat, inbox, link, list, listen, pending, reload, send, status, trust, untrust, verify,
+};
+use crate::messaging_session::{Failure, Session};
 use crate::terminal::StandardTerminal;
 
 const PROGRAM: &str = sig_comm_core::PRODUCT;
@@ -26,7 +34,7 @@ const REFUSED: u8 = 1;
 const USAGE_ERROR: u8 = 2;
 const NO_DAEMON: u8 = 3;
 
-/// Administers the sig-comm daemon.
+/// Administers the sig-comm daemon, and exchanges messages as the app `terminal`.
 #[derive(Debug, Parser)]
 #[command(name = "sig-comm", version)]
 struct Arguments {
@@ -34,7 +42,35 @@ struct Arguments {
     #[arg(long, value_name = "PATH")]
     base_folder: Option<PathBuf>,
     #[command(subcommand)]
-    command: AdminCommand,
+    command: Command,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+enum Command {
+    #[command(flatten)]
+    Admin(AdminCommand),
+    #[command(flatten)]
+    Messaging(MessagingCommand),
+}
+
+/// Run under the account that the settings give the app `terminal`.
+#[derive(Debug, Clone, Subcommand)]
+enum MessagingCommand {
+    /// Queue one message, given here or on standard input.
+    Send {
+        /// The chat's name.
+        alias: String,
+        text: Option<String>,
+    },
+    /// Show what waits, then end.
+    Inbox,
+    /// Show what waits and what arrives, until interrupted.
+    Listen,
+    /// Talk in one chat: each line typed is sent, and /quit ends it.
+    Chat {
+        /// The chat's name.
+        alias: String,
+    },
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -83,23 +119,17 @@ pub fn run() -> ExitCode {
         Ok(arguments) => arguments,
         Err(usage) => return show_usage(&usage),
     };
-    let outcome = connect(arguments.base_folder).and_then(|mut client| match arguments.command {
-        AdminCommand::Status => status::run(&mut client),
-        AdminCommand::Reload => reload::run(&mut client),
-        AdminCommand::Link => link::run(&mut client, &mut StandardTerminal),
-        AdminCommand::Trust {
-            subject: TrustSubject::Contact { who, alias },
-        } => trust::contact(&mut client, &mut StandardTerminal, &who, &alias),
-        AdminCommand::Untrust { alias } => untrust::run(&mut client, &alias),
-        AdminCommand::Verify { alias } => verify::run(&mut client, &mut StandardTerminal, &alias),
-        AdminCommand::Pending => pending::run(&mut client),
-        AdminCommand::List => list::run(&mut client),
-    });
-    match outcome {
-        Ok(Outcome::Completed(text)) => print(io::stdout(), &text, ExitCode::SUCCESS),
-        Ok(Outcome::Refused(text)) => print(io::stderr(), &text, ExitCode::from(REFUSED)),
-        Ok(Outcome::NoUsableAnswer) => fail(ClientError::BadAnswer),
-        Err(error) => fail(error),
+    match arguments.command {
+        Command::Admin(command) => match administer(arguments.base_folder, command) {
+            Ok(Outcome::Completed(text)) => print(io::stdout(), &text, ExitCode::SUCCESS),
+            Ok(Outcome::Refused(text)) => print(io::stderr(), &text, ExitCode::from(REFUSED)),
+            Ok(Outcome::NoUsableAnswer) => fail(ClientError::BadAnswer),
+            Err(error) => fail(error),
+        },
+        Command::Messaging(command) => match exchange(arguments.base_folder, command) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(failure) => report(&failure),
+        },
     }
 }
 
@@ -114,9 +144,117 @@ fn show_usage(usage: &clap::Error) -> ExitCode {
     }
 }
 
+fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Outcome, ClientError> {
+    let (layout, service_user) = daemon(base_folder)?;
+    // Every command but `status` is the administrator's, over the control socket.
+    let control = || ControlClient::connect(&layout.control_socket(), service_user, &Host);
+    match command {
+        AdminCommand::Status => status::run(connect_to_daemon(
+            &layout.status_socket(),
+            service_user,
+            &Host,
+        )?),
+        AdminCommand::Reload => reload::run(&mut control()?, &mut StandardTerminal),
+        AdminCommand::Link => link::run(&mut control()?, &mut StandardTerminal),
+        AdminCommand::Trust {
+            subject: TrustSubject::Contact { who, alias },
+        } => trust::contact(&mut control()?, &mut StandardTerminal, &who, &alias),
+        AdminCommand::Untrust { alias } => untrust::run(&mut control()?, &alias),
+        AdminCommand::Verify { alias } => {
+            verify::run(&mut control()?, &mut StandardTerminal, &alias)
+        }
+        AdminCommand::Pending => pending::run(&mut control()?),
+        AdminCommand::List => list::run(&mut control()?),
+    }
+}
+
+fn exchange(base_folder: Option<PathBuf>, command: MessagingCommand) -> Result<(), Failure> {
+    let (layout, service_user) = daemon(base_folder).map_err(Failure::Unreachable)?;
+    let socket = layout.app_socket();
+    let open = |chat: Option<&Name>| Session::open(&socket, service_user, &Host, chat);
+    let named = |alias: &str| Name::parse(alias).ok_or(Failure::Input("that is not a chat name"));
+    let mut output = io::stdout().lock();
+    match command {
+        MessagingCommand::Send { alias, text } => {
+            let chat = named(&alias)?;
+            let text = send::text_from(text, io::stdin())?;
+            let send_id = send::run(|| open(None), &chat, &text)?;
+            writeln!(output, "queued {}", printable(&send_id))
+                .and_then(|()| output.flush())
+                .map_err(|_cause| Failure::Output)
+        }
+        MessagingCommand::Inbox => inbox::run(open(None)?, &mut output),
+        MessagingCommand::Listen => listen::run(open(None)?, &mut output),
+        MessagingCommand::Chat { alias } => {
+            let chat = named(&alias)?;
+            let session = open(Some(&chat))?;
+            chat::run(session, &chat, io::stdin(), &mut output, &mut io::stderr())
+        }
+    }
+}
+
+/// Says why a messaging command failed.
+fn report(failure: &Failure) -> ExitCode {
+    let why = match failure {
+        Failure::Unreachable(ClientError::NotPermitted) => {
+            "this account may not reach sig-comm. Run it under the account of the app `terminal`."
+                .to_owned()
+        }
+        Failure::Unreachable(error) => error.to_string(),
+        Failure::Refused(refusal) => format!("refused: {}", explain(*refusal)),
+        Failure::Closed => "sig-comm closed the connection. Run this under the account of the app \
+                            `terminal`, and see `sig-comm status`."
+            .to_owned(),
+        Failure::Output => {
+            "the output could not be written. What was not shown is still waiting.".to_owned()
+        }
+        Failure::Input(why) => (*why).to_owned(),
+        Failure::NotAllSent => "not every line was sent.".to_owned(),
+        Failure::Unknown => {
+            "the answer was lost, so the outcome is unknown. It may have been sent. It was not \
+             repeated."
+                .to_owned()
+        }
+    };
+    let status = match failure {
+        Failure::Unreachable(ClientError::NotPermitted) => REFUSED,
+        Failure::Unreachable(_) => NO_DAEMON,
+        _ => REFUSED,
+    };
+    print(
+        io::stderr(),
+        &format!("{PROGRAM}: {why}\n"),
+        ExitCode::from(status),
+    )
+}
+
+/// What a refusal means to the person at the terminal.
+const fn explain(refusal: Rejection) -> &'static str {
+    match refusal {
+        Rejection::DeniedChat => {
+            "that is not a chat of the terminal. The administrator assigns chats in the settings."
+        }
+        Rejection::AlreadyConnected => {
+            "Another messaging command is running. Only one can at a time."
+        }
+        Rejection::WrongApp => "this account is not the one of the app `terminal`.",
+        Rejection::Capacity => "too much is waiting. Run `sig-comm inbox` to clear the results.",
+        Rejection::TextEmpty => "there is no text to send.",
+        Rejection::TextTooLong => "the text is too long to send.",
+        Rejection::TimerActive => {
+            "the chat has a disappearing message timer. Turn it off in Signal."
+        }
+        Rejection::TimerUnknown => {
+            "it is not yet known whether the chat has a disappearing message timer. A message from \
+             the contact settles it."
+        }
+        other => other.reason(),
+    }
+}
+
 /// The daemon's account is the installed one, or for a chosen folder whoever owns its run folder.
-fn connect(base_folder: Option<PathBuf>) -> Result<ControlClient, ClientError> {
-    let (layout, service_user) = match base_folder {
+fn daemon(base_folder: Option<PathBuf>) -> Result<(Layout, u32), ClientError> {
+    Ok(match base_folder {
         Some(folder) => {
             let layout = Layout::new(folder);
             let owner = fs::metadata(layout.run_folder()).map_err(|error| {
@@ -132,8 +270,7 @@ fn connect(base_folder: Option<PathBuf>) -> Result<ControlClient, ClientError> {
             Layout::new(DEFAULT_BASE_FOLDER),
             user_id_of(SERVICE_ACCOUNT).ok_or(ClientError::Unreachable)?,
         ),
-    };
-    ControlClient::connect(&layout.control_socket(), service_user, &Host)
+    })
 }
 
 fn fail(error: ClientError) -> ExitCode {

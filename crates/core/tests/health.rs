@@ -52,4 +52,6 @@ fn says_why_nothing_is_sent_while_signal_asks_for_a_verification() {
 
     assert!(description.contains("verification"), "{description}");
     assert!(description.contains("sending is held"), "{description}");
+    // What lifts the hold.
+    assert!(description.contains("sig-comm reload"), "{description}");
 }

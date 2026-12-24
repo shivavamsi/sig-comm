@@ -55,6 +55,8 @@ pub enum LogEvent {
     ResendRequested,
     /// A message from a contact could not be read, and they have been asked often enough today.
     RepairUsedUp,
+    /// Callers have been turned away this many times since the start.
+    ConnectionRefused(u64),
 }
 
 impl LogEvent {
@@ -79,7 +81,8 @@ impl LogEvent {
             | Self::SendNotSaved
             | Self::SyncFailed
             | Self::ResendRequested
-            | Self::RepairUsedUp => Severity::Warning,
+            | Self::RepairUsedUp
+            | Self::ConnectionRefused(_) => Severity::Warning,
             Self::Started
             | Self::Stopping
             | Self::Reloaded
@@ -131,6 +134,9 @@ impl fmt::Display for LogEvent {
             Self::ReceivingPaused => "receiving-paused",
             Self::ReceivingResumed => "receiving-resumed",
             Self::MessageFault => "message-fault",
+            Self::ConnectionRefused(count) => {
+                return write!(formatter, "connection-refused count={count}");
+            }
             Self::SendDelayed(length) => {
                 return write!(formatter, "send-delayed by_seconds={}", length.as_secs());
             }

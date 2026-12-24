@@ -11,11 +11,13 @@ pub mod network;
 pub mod private_files;
 pub mod protected_file;
 pub mod random;
+pub mod socket_folder;
 
 use std::fs::File;
 use std::os::fd::BorrowedFd;
 use std::path::Path;
 
+use sig_comm_core::assignment::AccountIdentity;
 use sig_comm_core::health::DiskEncryption;
 use sig_comm_core::host::{Account, Caller, HostSystem, ProtectionFault, ROOT_USER};
 
@@ -45,5 +47,17 @@ impl HostSystem for Host {
 
     fn has_usable_network(&self) -> bool {
         network::has_usable_network()
+    }
+
+    fn account_name(&self, user_id: u32) -> Option<String> {
+        accounts::account_name(user_id)
+    }
+
+    fn account_identity(&self, user_id: u32) -> Option<AccountIdentity> {
+        accounts::account_identity(user_id)
+    }
+
+    fn admit_to_folder(&self, folder: &Path, account_names: &[String]) -> bool {
+        socket_folder::admit(folder, account_names)
     }
 }

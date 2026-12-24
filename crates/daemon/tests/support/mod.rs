@@ -1,9 +1,11 @@
 #![allow(dead_code, reason = "each test target uses part of this module")]
 #![allow(clippy::panic, reason = "a test fails by panicking")]
 
+pub mod apps;
 pub mod connection;
 pub mod gateway;
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::os::fd::BorrowedFd;
@@ -12,23 +14,36 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::client::{ClientError, ControlClient};
-use sig_comm_contract::control::{Answer, Request};
+use sig_comm_contract::control::{Answer, Confirmation, Request};
+use sig_comm_contract::reload::{Removal, Withdrawal};
 use sig_comm_contract::status::StatusReport;
 use sig_comm_core::account::{Credentials, DeviceId, NewLink, ProtocolRecord, RecordKind};
+use sig_comm_core::assignment::AccountIdentity;
 use sig_comm_core::health::{DiskEncryption, Warnings};
 use sig_comm_core::host::{Account, Caller, HostSystem, ProtectionFault, ROOT_USER};
 use sig_comm_core::layout::Layout;
 use sig_comm_core::limits::{Collection, DEFAULT_DATA_BUDGET_BYTES, MAXIMUM_STORED_VALUE_BYTES};
 use sig_comm_core::link::AccountId;
-use sig_comm_daemon::serve::{Surroundings, serve};
+use sig_comm_daemon::app_socket::AppLimits;
+use sig_comm_daemon::serve::{Surroundings, serve_within};
 use sig_comm_platform::awake_time::SystemClock;
 use sig_comm_platform::private_files::effective_user_id;
 use sig_comm_signal::simulation::{SimulatedSignal, our_identity_keys};
 use sig_comm_store::{Purpose, Store, StoreError};
 use tokio::sync::oneshot;
+
+/// Settings under which one app has the chat with Alex. A text from a chat that no app has is
+/// discarded.
+pub const APP_WITH_ALEX: &str = "[apps.terminal]\nuser_id = 502\nchats = [\"alex\"]\n";
+
+/// The same app with one more chat, whose contact must be trusted before settings name it.
+#[must_use]
+pub fn app_with_alex_and(chat: &str) -> String {
+    APP_WITH_ALEX.replace(r#""alex""#, &format!(r#""alex", "{chat}""#))
+}
 
 /// Reported when a settings read has begun that will never return.
 pub const STUCK: &str = "stuck";
@@ -42,6 +57,14 @@ pub struct FakeHost {
     pub has_network: Mutex<bool>,
     /// Makes the next settings read never return, as a stuck disk would.
     pub is_stuck: Mutex<bool>,
+    /// Accounts whose name or identity differs from the usual, none standing for a removed one.
+    pub account_names: Mutex<HashMap<u32, Option<String>>>,
+    pub identities: Mutex<HashMap<u32, Option<AccountIdentity>>>,
+    pub administrators: Mutex<Vec<u32>>,
+    /// How long it takes to tell what kind of account a user ID is.
+    pub account_delay: Mutex<Duration>,
+    /// Who was last let into the run folder.
+    pub let_in: Mutex<Vec<String>>,
 }
 
 impl Default for FakeHost {
@@ -53,6 +76,11 @@ impl Default for FakeHost {
             settings_fault: Mutex::new(None),
             has_network: Mutex::new(true),
             is_stuck: Mutex::new(false),
+            account_names: Mutex::default(),
+            identities: Mutex::default(),
+            administrators: Mutex::default(),
+            account_delay: Mutex::default(),
+            let_in: Mutex::default(),
         }
     }
 }
@@ -68,8 +96,10 @@ pub fn fill_new_work(store: &mut Store) {
     for size in [MAXIMUM_STORED_VALUE_BYTES, 1_000] {
         let value = vec![7; size];
         loop {
+            // Above every link's keys, so that no link clears what fills the storage.
+            let filler = [&[0xff][..], &key.to_be_bytes()].concat();
             let written = store.write(Purpose::NewWork, |transaction| {
-                transaction.put_record(Collection::ClientIds, &key.to_be_bytes(), &value)
+                transaction.put_record(Collection::ClientIds, &filler, &value)
             });
             if written == Err(StoreError::Full) {
                 break;
@@ -108,8 +138,35 @@ impl HostSystem for FakeHost {
         get(&self.caller)
     }
 
-    fn account(&self, _user_id: u32) -> Account {
+    fn account(&self, user_id: u32) -> Account {
+        thread::sleep(get(&self.account_delay));
+        let administrators = self.administrators.lock().expect("unpoisoned");
+        if administrators.contains(&user_id) {
+            return Account::Administrator;
+        }
         get(&self.account)
+    }
+
+    fn account_name(&self, user_id: u32) -> Option<String> {
+        let changed = self.account_names.lock().expect("unpoisoned");
+        changed
+            .get(&user_id)
+            .cloned()
+            .unwrap_or_else(|| Some(format!("user{user_id}")))
+    }
+
+    fn account_identity(&self, user_id: u32) -> Option<AccountIdentity> {
+        let changed = self.identities.lock().expect("unpoisoned");
+        changed.get(&user_id).copied().unwrap_or_else(|| {
+            let mut bytes = [0x1d; 16];
+            bytes[..4].copy_from_slice(&user_id.to_be_bytes());
+            Some(AccountIdentity::from_bytes(bytes))
+        })
+    }
+
+    fn admit_to_folder(&self, _folder: &Path, account_names: &[String]) -> bool {
+        *self.let_in.lock().expect("unpoisoned") = account_names.to_vec();
+        true
     }
 
     fn open_protected_file(&self, path: &Path) -> Result<File, ProtectionFault> {
@@ -261,6 +318,44 @@ pub fn ask(layout: &Layout, request: &Request) -> Result<Answer, ClientError> {
     connect(layout)?.request(request)
 }
 
+/// The administrator's connection, and what the daemon answered first.
+pub fn asks(base: &Base, host: &FakeHost, request: &Request) -> (ControlClient, Answer) {
+    set(&host.caller, Caller::User(ROOT_USER));
+    let mut client = connect(&base.layout()).expect("connected");
+    let answer = client.request(request).expect("answered");
+    (client, answer)
+}
+
+/// Accepts or declines what `answer` asks to be confirmed.
+pub fn decide(mut client: ControlClient, answer: &Answer, accepted: bool) -> Answer {
+    let Answer::Confirm { token, .. } = answer else {
+        panic!("nothing to confirm: {answer:?}");
+    };
+    let confirmation = Confirmation {
+        token: token.clone(),
+        accepted,
+    };
+    client.confirm(&confirmation).expect("answered")
+}
+
+/// The answer of a change that has discarded `messages` that waited, and stopped no send.
+pub fn discarding(messages: u64) -> Answer {
+    let withdrawal = Withdrawal {
+        discarded_messages: messages,
+        ..Withdrawal::default()
+    };
+    Answer::Ok {
+        result: withdrawal.into_value(),
+    }
+}
+
+pub fn removal_of(answer: &Answer) -> Removal {
+    let Answer::Confirm { details, .. } = answer else {
+        panic!("nothing to confirm: {answer:?}");
+    };
+    Removal::from_value(details.clone()).expect("a removal")
+}
+
 /// A daemon serving on its own thread until it is dropped.
 pub struct RunningDaemon {
     layout: Layout,
@@ -274,6 +369,23 @@ impl RunningDaemon {
     }
 
     pub fn start_against(base: &Base, surroundings: Surroundings<SimulatedSignal>) -> Self {
+        Self::start_within(base, surroundings, AppLimits::default())
+    }
+
+    pub fn start_within(
+        base: &Base,
+        surroundings: Surroundings<SimulatedSignal>,
+        limits: AppLimits,
+    ) -> Self {
+        Self::start_warned(base, surroundings, limits, Warnings::default())
+    }
+
+    pub fn start_warned(
+        base: &Base,
+        surroundings: Surroundings<SimulatedSignal>,
+        limits: AppLimits,
+        warnings: Warnings,
+    ) -> Self {
         let layout = base.layout();
         let (stop, stopped) = oneshot::channel();
         let (ready, is_ready) = mpsc::channel();
@@ -288,10 +400,11 @@ impl RunningDaemon {
                 let _stopped_or_dropped = stopped.await;
             };
             runtime
-                .block_on(serve(
+                .block_on(serve_within(
                     served,
                     surroundings,
-                    Warnings::default(),
+                    warnings,
+                    limits,
                     announce,
                     until_stopped,
                 ))

@@ -19,8 +19,8 @@ use sig_comm_signal::simulation::{SimulatedContact, SimulatedSignal};
 use sig_comm_store::Store;
 use tokio::sync::oneshot;
 
-use super::FIRST_ACCOUNT;
 use super::connection::{Computer, ConnectionDaemon, within};
+use super::{FIRST_ACCOUNT, app_with_alex_and};
 
 pub const ALEX: AccountId = AccountId::from_bytes([0x1a; 16]);
 pub const BLAKE: AccountId = AccountId::from_bytes([0x2b; 16]);
@@ -194,6 +194,9 @@ impl Gateway {
         };
         store.approve(link_of(&store), &contact).expect("approved");
         drop(store);
+        self.computer
+            .base
+            .write_settings(&app_with_alex_and("blake"));
         self.start().await;
         blake.start_session(FIRST_ACCOUNT, OurIdentity::Account);
         blake

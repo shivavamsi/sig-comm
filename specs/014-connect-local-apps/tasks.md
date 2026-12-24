@@ -12,12 +12,12 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/014-connect-local-apps/spec.md` and `specs/014-connect-local-apps/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/014-connect-local-apps/spec.md` and `specs/014-connect-local-apps/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Confirm 006, 009 and 013 and compare `specs/014-connect-local-apps/contracts/local-sockets.md` with `specs/002-design-architecture/contracts/component-boundaries.md`. Verify the service user can manage search-only permissions on its run directory before enabling real app access.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Test root, admin, daemon, unknown, shared and ordinary account cases in `crates/platform/tests/local_accounts.rs` before writing `crates/platform/src/local_accounts.rs`. Reuse the 006 OS peer check and the 005 owner lock.
+- [X] T003 Test root, admin, daemon, unknown, shared and ordinary account cases in `crates/platform/tests/local_accounts.rs` before writing `crates/platform/src/local_accounts.rs`. Reuse the 006 OS peer check and the 005 owner lock.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -33,14 +33,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Verify socket ownership and access, fake daemon refusal before content, eight pending introductions and a five-second handshake deadline.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/app_connections.rs`. Try impersonation, shared UIDs, 16/17 apps, a second connection and stale paths. Require the original client to remain connected and unauthorized access to fail.
+- [X] T004 [P] [US1] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Verify socket ownership and access, fake daemon refusal before content, eight pending introductions and a five-second handshake deadline.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/app_connections.rs`. Try impersonation, shared UIDs, 16/17 apps, a second connection and stale paths. Require the original client to remain connected and unauthorized access to fail.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Protect the run directory and stale socket cleanup in `crates/platform/src/socket_folder.rs`. Grant search only to eligible users. Reuse the service peer check from 006 in `crates/contract/src/client.rs`.
-- [ ] T007 [US1] Bind `crates/daemon/src/app_socket.rs` and `crates/daemon/src/status_socket.rs` separately from control. Negotiate a single authenticated session per app in `crates/daemon/src/app_connection.rs`, with read-only one-shot status outside that session.
-- [ ] T008 [US1] Run both focused checks and the independent test for US1 in `specs/014-connect-local-apps/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T006 [US1] Protect the run directory and stale socket cleanup in `crates/platform/src/socket_folder.rs`. Grant search only to eligible users. Reuse the service peer check from 006 in `crates/contract/src/client.rs`.
+- [X] T007 [US1] Bind `crates/daemon/src/app_socket.rs` and `crates/daemon/src/status_socket.rs` separately from control. Negotiate a single authenticated session per app in `crates/daemon/src/app_connection.rs`, with read-only one-shot status outside that session.
+- [X] T008 [US1] Run both focused checks and the independent test for US1 in `specs/014-connect-local-apps/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Assign each chat to one app (Priority: P1)
 
@@ -52,14 +52,14 @@
 
 ### Tests for User Story 2
 
-- [ ] T009 [P] [US2] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Reject untrusted, conflicting and foreign assignments. Preserve unchanged IDs and bind chat-specific hello to one permanent ID.
-- [ ] T010 [P] [US2] Add integration tests in `crates/daemon/tests/app_connections.rs`. Remove an account or reuse its UID during a connection. Require invalidation before another request and no transfer of existing events. Repeat across restart with the same name and UID but a different OS account ID. Verify an unchanged account keeps its scope.
+- [X] T009 [P] [US2] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Reject untrusted, conflicting and foreign assignments. Preserve unchanged IDs and bind chat-specific hello to one permanent ID.
+- [X] T010 [P] [US2] Add integration tests in `crates/daemon/tests/app_connections.rs`. Remove an account or reuse its UID during a connection. Require invalidation before another request and no transfer of existing events. Repeat across restart with the same name and UID but a different OS account ID. Verify an unchanged account keeps its scope.
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] Define trusted chat and ordinary account bindings in `crates/core/src/assignment.rs`. Persist changes as a single validated set with stable unchanged IDs in `crates/store/src/assignments.rs`. Keep the 16-entry list in memory. Match the OS account ID through `crates/platform/src/local_accounts.rs` and save scope_id on the existing binding per FR-010.
-- [ ] T012 [US2] Wire settings reload to `crates/daemon/src/app_connection.rs`. Close invalid sessions, disable unmapped chats and refuse unauthorized scopes without revealing owners. Return the current scope_id at hello and close old sessions on scope changes. Require administrator reload before admitting a replacement account.
-- [ ] T013 [US2] Run both focused checks and the independent test for US2 in `specs/014-connect-local-apps/spec.md`. Verify scenarios 1–4 in isolation and rerun earlier stories for regressions.
+- [X] T011 [US2] Define trusted chat and ordinary account bindings in `crates/core/src/assignment.rs`. Persist changes as a single validated set with stable unchanged IDs in `crates/store/src/assignments.rs`. Keep the 16-entry list in memory. Match the OS account ID through `crates/platform/src/local_accounts.rs` and save scope_id on the existing binding per FR-010.
+- [X] T012 [US2] Wire settings reload to `crates/daemon/src/app_connection.rs`. Close invalid sessions, disable unmapped chats and refuse unauthorized scopes without revealing owners. Return the current scope_id at hello and close old sessions on scope changes. Require administrator reload before admitting a replacement account.
+- [X] T013 [US2] Run both focused checks and the independent test for US2 in `specs/014-connect-local-apps/spec.md`. Verify scenarios 1–4 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Contain a slow app (Priority: P2)
 
@@ -71,18 +71,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T014 [P] [US3] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Check half of count and byte capacity reserved as equal shares, shared remainder, 16 pending requests, one pending output frame and 30-second line and output deadlines. Test status at capacity, one over, after lowering the limit and at the one-second deadline.
-- [ ] T015 [P] [US3] Add integration tests in `crates/daemon/tests/app_connections.rs`. Stall one app with prepared frames until capacity runs out. Check disconnection without event loss, healthy peers progressing, withheld Signal acknowledgements, shared warnings and recovery.
+- [X] T014 [P] [US3] Add contract tests for `specs/014-connect-local-apps/contracts/local-sockets.md` in `crates/daemon/tests/local_sockets.rs`. Check half of count and byte capacity reserved as equal shares, shared remainder, 16 pending requests, one pending output frame and 30-second line and output deadlines. Test status at capacity, one over, after lowering the limit and at the one-second deadline.
+- [X] T015 [P] [US3] Add integration tests in `crates/daemon/tests/app_connections.rs`. Stall one app with prepared frames until capacity runs out. Check disconnection without event loss, healthy peers progressing, withheld Signal acknowledgements, shared warnings and recovery.
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] Implement per-app reservation math in `crates/core/src/fair_share.rs`. Limit outstanding work and disconnect stalled peers in `crates/daemon/src/app_connection.rs`.
-- [ ] T017 [US3] Apply shares in `crates/daemon/src/receiving.rs` with upstream backpressure. Distinguish single-app pressure from global interruption and resume on released capacity.
-- [ ] T018 [US3] Run both focused checks and the independent test for US3 in `specs/014-connect-local-apps/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
+- [X] T016 [US3] Implement per-app reservation math in `crates/core/src/fair_share.rs`. Limit outstanding work and disconnect stalled peers in `crates/daemon/src/app_connection.rs`.
+- [X] T017 [US3] Apply shares in `crates/daemon/src/receiving.rs` with upstream backpressure. Distinguish single-app pressure from global interruption and resume on released capacity.
+- [X] T018 [US3] Run both focused checks and the independent test for US3 in `specs/014-connect-local-apps/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify no socket replacement, cross-UID access or starvation under stalled clients and verify stale socket cleanup.
+- [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify no socket replacement, cross-UID access or starvation under stalled clients and verify stale socket cleanup.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/014-connect-local-apps/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/014-connect-local-apps/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Exercise `specs/014-connect-local-apps/quickstart.md` with real separate accounts on macOS, verify isolation and startup after a stale socket, and measure authenticated hello within 100 ms. Record M2 connection evidence in `docs/evidence/m2.md`. Time the first assignment through reload against the two-minute limit. Use prepared frames until 015.
 

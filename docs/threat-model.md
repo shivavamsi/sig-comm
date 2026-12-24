@@ -117,9 +117,9 @@ record of the delivery are saved in one change, and only then is Signal told
 while one message is taken in is caught, counted and acknowledged; any other panic still ends the process.
 What cannot be saved stays with Signal. Up to 63 such messages wait in memory, after which nothing more is
 taken in for anyone and status says so ([011 T011](../specs/011-receive-direct-messages/tasks.md)). Each
-contact may add 20 texts a minute, or what root set. Texts wait unencrypted in the data folder until an app
-takes them. No app can before M2, so 500 texts, or a full data budget, pause receiving until a contact is
-removed. A repeated delivery is recognised for 45 days and 50,000 deliveries; after that a repeat is refused
+contact may add 20 texts a minute, or what root set. A text of a chat that no app has is counted and
+discarded. The others wait unencrypted in the data folder until their app takes them, so 500 texts, or a full
+data budget, pause receiving until an app takes some, a chat loses its app or its contact is removed. A repeated delivery is recognised for 45 days and 50,000 deliveries; after that a repeat is refused
 only while the session still remembers it. A message that cannot be decrypted is counted and dropped. The
 owner has not yet accepted the exposures named in this paragraph.
 
@@ -147,7 +147,78 @@ contact who writes to the phone number's identity is sent the signature that tie
 Signal's apps do. The owner has not yet accepted the exposures named in this paragraph.
 
 The T11 checks judge a file or folder by its owner, group and permissions. They do not read extended
-access lists, which only an administrator can add to sig-comm's folders.
+access lists, which only its owner or an administrator can change. sig-comm sets one itself, on the run
+folder.
+
+Everything an app writes is hostile. A line of more than 1,048,576 bytes is refused while it is still being
+read, and only a whole line is parsed. A request is one object with the fields of its method, each once, and
+nothing else. An error repeats nothing of it but the ID the app gave it
+([013 T009](../specs/013-define-message-contract/tasks.md)).
+
+Apps connect to `sig-comm.sock` and status callers to `status.sock`. The access list on the run folder lets
+the accounts of the configured apps and members of `admin` look up a socket there, and nothing else; the
+daemon sets it at each start and reload. The operating system says who each caller is, and anyone else is
+hung up on before anything is read ([014 T004](../specs/014-connect-local-apps/tasks.md)). An app is bound
+to its user ID and macOS account ID. The account's name is checked before each request, and its ID at each
+start and reload, so an account removed and made anew with the same name and user ID is noticed only then
+([014 T010](../specs/014-connect-local-apps/tasks.md)). Eight connections may wait to introduce themselves,
+for 5 seconds. A started line, and output that is not read, get 30 seconds. Each app has an equal part of
+half the room for waiting messages and competes for the rest. Past that its messages wait at Signal, and
+once 63 wait there, nothing more is taken in for anyone
+([014 T015](../specs/014-connect-local-apps/tasks.md)). Refusals are counted and logged without saying who
+asked. Real app accounts have not been tried. The owner has not yet accepted the exposures named in this
+paragraph.
+
+Before each line that is written to an app, the account's name, the chat's assignment and the contact's trust
+are checked again ([015 T005](../specs/015-deliver-to-apps/tasks.md)). A result carries no text and goes to
+the app that sent, also after it has lost the chat. An app can acknowledge only its own events, and a
+connection for one chat only that chat's. Acknowledged text is deleted; the event ID, the app's scope, the
+chat and the time are kept for 24 hours, at most 10,000 of them. A reload that would discard what waits for a
+removed app asks first, showing the app's name and a count, and a start discards nothing. Text that was
+written to an app is beyond recall: trust removed afterwards does not reach the app's copy. `delayed` rests
+partly on the time the sender states, so a late message can be passed off as fresh. The owner has not yet
+accepted the exposures named in this paragraph.
+
+An app can send only to its own chats. The scope it repeats is checked before anything is looked up, and
+another app's chat is refused like a name that nobody has. A request is answered with a send ID only once
+its text, its client ID and its result's place are saved, so a repeat after a lost answer makes nothing new
+([016 T011](../specs/016-accept-app-sends/tasks.md)). That memory lasts 24 hours past the result: a repeat
+after it is sent again. The text is kept until the result, also when the app is removed meanwhile. A quote
+saves the author and time of a waiting message and none of its text. All apps together get 30 part attempts
+in any minute, counted across restarts, and take turns. While Signal asks for a verification nothing is
+sent until the administrator allows one attempt on `reload`
+([016 T015](../specs/016-accept-app-sends/tasks.md)). Copies for our own devices are not counted in the
+rate. The daemon does not judge what an app sends, so a compromised app can say anything in its own chats.
+The owner has not yet accepted the exposures named in this paragraph.
+
+An app's text is only data. At most 65,536 bytes of it are read, once, for five kinds of marks; no link,
+file or command in it is followed. A send is saved with all its parts or with none, and once one part is
+uncertain no later one is sent ([017 T005](../specs/017-format-messages/tasks.md)). The time to format grows
+with the size of the text.
+
+A change of trust or chats takes effect before the command returns. What no app took over is deleted and
+waiting sends end, both tied to permanent IDs, so a name given to someone else moves nothing. A connection that
+loses a chat is closed before anything more is written to it, also in the middle of a line. A chat given back
+later starts empty ([018 T005](../specs/018-handle-trust-changes/tasks.md)). What an app has read, and a part
+that Signal took within the one second the change waits, cannot be recalled.
+
+Status and health hold counts, versions, times and fixed names of reasons and warnings, and no text,
+account ID, number or contact name, except that an app's health names its own blocked chats. Only root gets
+totals and other apps' names and counts. A configured account gets its own, and the service account and other
+administrators get the service facts alone. An app is told of changes at most once every five seconds
+([019 T017](../specs/019-report-health/tasks.md)). The restart count and previous exit are what the daemon
+wrote itself, and prove nothing against someone who can write its data. The owner has not yet accepted the
+exposures named in this paragraph.
+
+The terminal is an app with its own account and no further right. Received text and names are shown with
+control and direction-changing characters as codes, later lines are indented, and nothing received is run or
+read as a command ([020 T007](../specs/020-terminal-messaging/tasks.md)). Look-alike and other invisible
+characters are shown as they are, and a long line that the window wraps can look like a new one. An event is
+acknowledged only after it was written and flushed, so failed output loses nothing and a stop in between shows
+it twice. The program writes no file; shell history, scrollback and whatever reads its output are outside its
+control. For local time it runs `/bin/date` with a number and nothing received. A lost answer to a send is
+asked for once more under the same client ID and scope, and otherwise reported as unknown. The owner has not
+yet accepted the exposures named in this paragraph.
 
 ## App obligations
 

@@ -1,0 +1,4 @@
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"app":"agent","version":1}}
+{"jsonrpc":"2.0","id":1,"result":{"version":1,"health":{"ready":true,"connection":"connected","daemon_version":"0.1.0","libsignal_version":"0.108.8","waiting_events":2,"waiting_bytes":310,"unfinished_parts":0,"oldest_age_ms":4200,"blocked_chats":{"sam":"timer_unknown"},"discarded":{"long_text":1},"recovery_failures":0,"warnings":["disk_encryption_unknown"]},"scope_id":"0f3c9a52b1d84e0f9a6c2d7e8b1a4c5d"}}
+{"jsonrpc":"2.0","id":2,"method":"send","params":{"scope_id":"0f3c9a52b1d84e0f9a6c2d7e8b1a4c5d","client_id":"reply-1","chat":"alex","text":"Yes, all checks passed.","sender":"sam"}}
+{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"Invalid params","data":{"reason":"invalid_params"}}}

@@ -5,6 +5,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sig_comm_contract::notification::Connection;
 use sig_comm_core::account::Credentials;
 use sig_comm_core::clock::{Clock, Passage, Stopwatch};
 use sig_comm_core::host::HostSystem;
@@ -22,7 +23,7 @@ use crate::log_files::record;
 use crate::receiving::Held;
 use crate::sending::send_waiting;
 use crate::serve::Surroundings;
-use crate::state::{ConnectPermission, SendCommand, StateCommand};
+use crate::state::{AppCommand, ConnectPermission, SendCommand, StateCommand};
 use crate::state_thread::StateQueue;
 use crate::upkeep::keep_keys_supplied;
 
@@ -125,7 +126,7 @@ async fn link_changed(changes: &mut watch::Receiver<()>) {
 }
 
 /// A stop, which a vanished sender also means.
-async fn stop_requested(stopped: &mut watch::Receiver<bool>) {
+pub(crate) async fn stop_requested(stopped: &mut watch::Receiver<bool>) {
     let _requested_or_gone = stopped.wait_for(|stop| *stop).await;
 }
 
@@ -178,10 +179,19 @@ impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
         answer.await.unwrap_or(ConnectPermission::NotYet)
     }
 
+    async fn note(&self, connection: Connection) {
+        let command = AppCommand::Connection(connection);
+        self.decisions.tell(StateCommand::App(command)).await;
+    }
+
     async fn connect_once(&mut self, credentials: &Credentials, link: LinkNumber) {
+        self.note(Connection::Connecting).await;
         match self.attempt(credentials).await {
             Attempt::Made(connection) => self.hold(connection, link).await,
-            Attempt::Failed(failure) => self.after_failure(failure, link).await,
+            Attempt::Failed(failure) => {
+                self.note(Connection::Waiting).await;
+                self.after_failure(failure, link).await;
+            }
             Attempt::Abandoned => {}
         }
     }
@@ -211,6 +221,7 @@ impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
 
     async fn hold(&mut self, connection: Signal::Connection, link: LinkNumber) {
         record(LogEvent::Connected);
+        self.note(Connection::Connected).await;
         let since = self.lookout.clock.awake();
         let mut held = Held::default();
         let end = self.converse(connection, link, &mut held).await;
@@ -223,6 +234,7 @@ impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
             self.backoff.reset();
         }
         record(LogEvent::Disconnected(lasted));
+        self.note(Connection::Waiting).await;
         if matches!(end, End::Lost) {
             let wait = self.backoff.next_wait(random_number());
             self.pause(wait).await;

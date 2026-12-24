@@ -7,20 +7,26 @@
 use std::time::SystemTime;
 
 use sig_comm_core::admission::DiscardReason;
+use sig_comm_core::assignment::{AssignmentId, Routes};
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::limits::Collection;
 use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::name::Name;
 use sig_comm_core::protocol_records::RecordKey;
 use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
 use sig_comm_core::trust::{ApprovalId, Contact};
+use sig_comm_core::withdrawal::still_covered;
 
 use crate::account::milliseconds_since_1970;
+use crate::delivery::last_result_place;
 use crate::protocol::{LinkChange, Reader, record_key};
 use crate::trust::contact_from;
 use crate::{Purpose, Store, StoreError, Transaction};
 
 const RECORD_VERSION: u8 = 1;
+/// Events name their assignment from this version on.
+const EVENT_VERSION: u8 = 2;
 const EVENTS: Collection = Collection::IncomingMessages;
 const INDEX: Collection = Collection::IncomingIndex;
 const TIMERS: Collection = Collection::ChatTimers;
@@ -28,6 +34,10 @@ const RATES: Collection = Collection::SenderRates;
 const COUNTERS: Collection = Collection::DiscardCounters;
 /// An event may be 64 KiB, so few fit into one change.
 const WITHDRAWN_AT_ONCE: usize = 10;
+
+/// Stands where a reason's code does, in the key of the count of messages that could not be read
+/// and were not asked for again.
+const REPAIR_FAILURES: u8 = 0;
 
 /// How often something was discarded for one reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,11 +61,12 @@ fn version_one(value: &[u8]) -> Result<Reader<'_>, StoreError> {
 
 fn event_record(event: &IncomingEvent) -> Vec<u8> {
     let sent_at = event.sent_at.map(milliseconds_since_1970);
-    let mut record = vec![RECORD_VERSION];
+    let mut record = vec![EVENT_VERSION];
     record.extend(event.id.bytes());
     record.extend(event.server_id.bytes());
     record.extend(event.sender.bytes());
     record.extend(event.approval.bytes());
+    record.extend(assignment_bytes(event.assignment));
     record.push(u8::from(sent_at.is_some()));
     record.extend(sent_at.unwrap_or(0).to_be_bytes());
     record.extend(milliseconds_since_1970(event.received_at).to_be_bytes());
@@ -63,12 +74,30 @@ fn event_record(event: &IncomingEvent) -> Vec<u8> {
     record
 }
 
-fn event_from(value: &[u8]) -> Result<IncomingEvent, StoreError> {
-    let mut reader = version_one(value)?;
+/// All zeros stand for none, as no random ID is.
+fn assignment_bytes(assignment: Option<AssignmentId>) -> [u8; 16] {
+    assignment.map_or([0; 16], |id| *id.bytes())
+}
+
+fn assignment_from(bytes: [u8; 16]) -> Option<AssignmentId> {
+    (bytes != [0; 16]).then(|| AssignmentId::from_bytes(bytes))
+}
+
+pub(crate) fn event_from(value: &[u8]) -> Result<IncomingEvent, StoreError> {
+    let mut reader = Reader(value);
+    let [version] = reader.take()?;
+    if version != RECORD_VERSION && version != EVENT_VERSION {
+        return Err(StoreError::Unavailable);
+    }
     let id = EventId::from_bytes(reader.take()?);
     let server_id = ServerId::from_bytes(reader.take()?);
     let sender = AccountId::from_bytes(reader.take()?);
     let approval = ApprovalId::from_bytes(reader.take()?);
+    let assignment = if version == EVENT_VERSION {
+        assignment_from(reader.take()?)
+    } else {
+        None
+    };
     let [has_sent_at] = reader.take()?;
     let sent_at = reader.time()?;
     let received_at = reader.time()?;
@@ -78,6 +107,7 @@ fn event_from(value: &[u8]) -> Result<IncomingEvent, StoreError> {
         server_id,
         sender,
         approval,
+        assignment,
         sent_at: (has_sent_at != 0).then_some(sent_at),
         received_at,
         text: TextMessage::new(text).ok_or(StoreError::Unavailable)?,
@@ -85,28 +115,72 @@ fn event_from(value: &[u8]) -> Result<IncomingEvent, StoreError> {
 }
 
 /// One waiting event, as the index knows it.
-struct Entry {
-    key: Vec<u8>,
-    sequence: u64,
-    sender: AccountId,
+pub(crate) struct Entry {
+    pub(crate) key: Vec<u8>,
+    pub(crate) sequence: u64,
+    pub(crate) sender: AccountId,
+    /// Of the text. Zero for one saved before apps existed, which counts only as a place.
+    bytes: u32,
+    pub(crate) assignment: Option<AssignmentId>,
+    /// Absent for one saved before apps existed, until it is tied to an assignment.
+    pub(crate) event: Option<EventId>,
 }
 
-fn index(transaction: &Transaction<'_>, link: LinkNumber) -> Result<Vec<Entry>, StoreError> {
+impl Entry {
+    fn record(&self) -> Vec<u8> {
+        [
+            self.sequence.to_be_bytes().as_slice(),
+            self.sender.bytes(),
+            &self.bytes.to_be_bytes(),
+            &assignment_bytes(self.assignment),
+            self.event.as_ref().map_or(&[][..], |event| event.bytes()),
+        ]
+        .concat()
+    }
+}
+
+/// How much room one waiting text takes, and whose it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WaitingText {
+    /// Its place among what waits: a lower one was saved earlier.
+    pub sequence: u64,
+    pub chat: AccountId,
+    pub assignment: Option<AssignmentId>,
+    pub bytes: u64,
+}
+
+pub(crate) fn index(
+    transaction: &Transaction<'_>,
+    link: LinkNumber,
+) -> Result<Vec<Entry>, StoreError> {
     transaction
         .records_with_prefix(INDEX, &link.key(&[]))?
         .into_iter()
         .map(|(key, value)| {
             let mut reader = Reader(&value);
+            let sequence = u64::from_be_bytes(reader.take()?);
+            let sender = AccountId::from_bytes(reader.take()?);
+            let (bytes, assignment, event) = if reader.0.is_empty() {
+                (0, None, None)
+            } else {
+                let bytes = u32::from_be_bytes(reader.take()?);
+                let assignment = assignment_from(reader.take()?);
+                let event = EventId::from_bytes(reader.take()?);
+                (bytes, assignment, Some(event))
+            };
             Ok(Entry {
                 key,
-                sequence: u64::from_be_bytes(reader.take()?),
-                sender: AccountId::from_bytes(reader.take()?),
+                sequence,
+                sender,
+                bytes,
+                assignment,
+                event,
             })
         })
         .collect()
 }
 
-fn event_key(link: LinkNumber, sequence: u64) -> Vec<u8> {
+pub(crate) fn event_key(link: LinkNumber, sequence: u64) -> Vec<u8> {
     link.key(&sequence.to_be_bytes())
 }
 
@@ -118,11 +192,35 @@ fn save_event(
     let last = index(transaction, link)?
         .iter()
         .map(|entry| entry.sequence)
-        .max();
+        .max()
+        .max(last_result_place(transaction, link)?);
     let sequence = last.map_or(1, |last| last.saturating_add(1));
     transaction.put_record(EVENTS, &event_key(link, sequence), &event_record(event))?;
-    let entry = [sequence.to_be_bytes().as_slice(), event.sender.bytes()].concat();
-    transaction.put_record(INDEX, &link.key(event.server_id.bytes()), &entry)
+    let entry = Entry {
+        key: link.key(event.server_id.bytes()),
+        sequence,
+        sender: event.sender,
+        bytes: u32::try_from(event.text.as_str().len()).map_err(damaged)?,
+        assignment: event.assignment,
+        event: Some(event.id),
+    };
+    transaction.put_record(INDEX, &entry.key, &entry.record())
+}
+
+fn waiting_sizes(
+    transaction: &Transaction<'_>,
+    link: LinkNumber,
+) -> Result<Vec<WaitingText>, StoreError> {
+    let entries = index(transaction, link)?;
+    Ok(entries
+        .into_iter()
+        .map(|entry| WaitingText {
+            sequence: entry.sequence,
+            chat: entry.sender,
+            assignment: entry.assignment,
+            bytes: u64::from(entry.bytes),
+        })
+        .collect())
 }
 
 fn counter_from(reason: DiscardReason, value: &[u8]) -> Result<DiscardCount, StoreError> {
@@ -134,24 +232,30 @@ fn counter_from(reason: DiscardReason, value: &[u8]) -> Result<DiscardCount, Sto
     })
 }
 
+/// Adds to the count in all, and to that of the app whose chat it was, if it is known.
 fn count(
     transaction: &mut Transaction<'_>,
-    reason: DiscardReason,
+    code: u8,
+    app: Option<&Name>,
     how_many: u64,
     at: SystemTime,
 ) -> Result<(), StoreError> {
-    let key = [reason.stored_code()];
-    let before = match transaction.record(COUNTERS, &key)? {
-        Some(value) => counter_from(reason, &value)?.count,
-        None => 0,
-    };
-    let record = [
-        &[RECORD_VERSION],
-        before.saturating_add(how_many).to_be_bytes().as_slice(),
-        &milliseconds_since_1970(at).to_be_bytes(),
-    ]
-    .concat();
-    transaction.put_record(COUNTERS, &key, &record)
+    let in_all = vec![code];
+    let for_the_app = app.map(|app| [&[code], app.as_str().as_bytes()].concat());
+    for key in [Some(in_all), for_the_app].into_iter().flatten() {
+        let before = match transaction.record(COUNTERS, &key)? {
+            Some(value) => version_one(&value)?.take().map(u64::from_be_bytes)?,
+            None => 0,
+        };
+        let record = [
+            &[RECORD_VERSION],
+            before.saturating_add(how_many).to_be_bytes().as_slice(),
+            &milliseconds_since_1970(at).to_be_bytes(),
+        ]
+        .concat();
+        transaction.put_record(COUNTERS, &key, &record)?;
+    }
+    Ok(())
 }
 
 fn timer_from(value: &[u8]) -> Result<ChatTimer, StoreError> {
@@ -221,6 +325,14 @@ impl LinkChange<'_, '_> {
         self.noted(outcome).map(|record| record.is_some())
     }
 
+    /// The room waiting texts take, read inside the change that may add to it.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read.
+    pub fn waiting_sizes(&self) -> Result<Vec<WaitingText>, StoreError> {
+        self.noted(waiting_sizes(self.transaction, self.link))
+    }
+
     /// # Errors
     /// Fails when there is no room or the data cannot be written.
     pub fn save_event(&mut self, event: &IncomingEvent) -> Result<(), StoreError> {
@@ -233,9 +345,23 @@ impl LinkChange<'_, '_> {
     pub fn count_discard(
         &mut self,
         reason: DiscardReason,
+        app: Option<&Name>,
         at: SystemTime,
     ) -> Result<(), StoreError> {
-        let outcome = count(self.transaction, reason, 1, at);
+        let outcome = count(self.transaction, reason.stored_code(), app, 1, at);
+        self.noted(outcome)
+    }
+
+    /// Counts a message that could not be read and was not asked for again.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be written.
+    pub fn count_repair_failure(
+        &mut self,
+        app: Option<&Name>,
+        at: SystemTime,
+    ) -> Result<(), StoreError> {
+        let outcome = count(self.transaction, REPAIR_FAILURES, app, 1, at);
         self.noted(outcome)
     }
 
@@ -320,16 +446,81 @@ impl Store {
     /// # Errors
     /// Fails when the data cannot be read or is not a count.
     pub fn discards(&self) -> Result<Vec<DiscardCount>, StoreError> {
+        self.discards_counted_for(&[])
+    }
+
+    /// What has been discarded from the chats of `app` while it had them.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or is not a count.
+    pub fn app_discards(&self, app: &Name) -> Result<Vec<DiscardCount>, StoreError> {
+        self.discards_counted_for(app.as_str().as_bytes())
+    }
+
+    fn discards_counted_for(&self, app: &[u8]) -> Result<Vec<DiscardCount>, StoreError> {
         self.read(|transaction| transaction.records_with_prefix(COUNTERS, &[]))?
             .iter()
-            .map(|(key, value)| {
+            .filter_map(|(key, value)| {
+                let (&code, name) = key.split_first()?;
+                (code != REPAIR_FAILURES && name == app).then_some((code, value))
+            })
+            .map(|(code, value)| {
                 let reason = DiscardReason::ALL
                     .into_iter()
-                    .find(|reason| key.as_slice() == [reason.stored_code()])
+                    .find(|reason| reason.stored_code() == code)
                     .ok_or(StoreError::Unavailable)?;
                 counter_from(reason, value)
             })
             .collect()
+    }
+
+    /// How many messages could not be read and were not asked for again: in the chats of `app`,
+    /// or in all.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or is not a count.
+    pub fn repair_failures(&self, app: Option<&Name>) -> Result<u64, StoreError> {
+        let name = app.map_or_else(Vec::new, |app| app.as_str().as_bytes().to_vec());
+        let key = [&[REPAIR_FAILURES], name.as_slice()].concat();
+        self.read(|transaction| transaction.record(COUNTERS, &key))?
+            .map_or(Ok(0), |value| {
+                version_one(&value)?.take().map(u64::from_be_bytes)
+            })
+    }
+
+    /// Forgets the counts of apps that are not among `apps`, so that they cannot pile up.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written.
+    pub fn forget_counts_outside(&mut self, apps: &[Name]) -> Result<(), StoreError> {
+        let gone: Vec<Vec<u8>> = self
+            .read(|transaction| transaction.records_with_prefix(COUNTERS, &[]))?
+            .into_iter()
+            .map(|(key, _)| key)
+            .filter(|key| {
+                key.get(1..).is_some_and(|name| {
+                    !name.is_empty() && !apps.iter().any(|app| app.as_str().as_bytes() == name)
+                })
+            })
+            .collect();
+        self.write(Purpose::Completion, |transaction| {
+            gone.iter()
+                .try_for_each(|key| transaction.delete_record(COUNTERS, key))
+        })
+    }
+
+    /// When the waiting text at `sequence` arrived.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or is not a text.
+    pub fn received_at(
+        &self,
+        link: LinkNumber,
+        sequence: u64,
+    ) -> Result<Option<SystemTime>, StoreError> {
+        self.read(|transaction| transaction.record(EVENTS, &event_key(link, sequence)))?
+            .map(|value| event_from(&value).map(|event| event.received_at))
+            .transpose()
     }
 
     /// Counts a discard that nothing else is saved with. It may use the reserve, as a count takes
@@ -343,11 +534,12 @@ impl Store {
         at: SystemTime,
     ) -> Result<(), StoreError> {
         self.write(Purpose::Completion, |transaction| {
-            count(transaction, reason, 1, at)
+            count(transaction, reason.stored_code(), None, 1, at)
         })
     }
 
-    /// Discards and counts the waiting events of `account`, in as many changes as they need.
+    /// Discards and counts the waiting events of `account`, in as many changes as they need, and
+    /// returns how many they were.
     ///
     /// # Errors
     /// Fails when the data cannot be read or written, leaving some still waiting.
@@ -356,23 +548,105 @@ impl Store {
         link: LinkNumber,
         account: AccountId,
         now: SystemTime,
-    ) -> Result<(), StoreError> {
+    ) -> Result<u64, StoreError> {
+        self.withdraw_where(link, now, |entry| entry.sender == account)
+    }
+
+    /// Discards and counts the events whose assignment is no longer among `routes`. One that never
+    /// had any waits for its chat's first.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written, leaving some still waiting.
+    pub fn withdraw_unrouted(
+        &mut self,
+        link: LinkNumber,
+        routes: &Routes,
+        now: SystemTime,
+    ) -> Result<u64, StoreError> {
+        self.withdraw_where(link, now, |entry| {
+            entry
+                .assignment
+                .is_some_and(|id| !still_covered(routes, id))
+        })
+    }
+
+    fn withdraw_where(
+        &mut self,
+        link: LinkNumber,
+        now: SystemTime,
+        is_withdrawn: impl Fn(&Entry) -> bool,
+    ) -> Result<u64, StoreError> {
         let entries: Vec<Entry> = self
             .read(|transaction| index(transaction, link))?
             .into_iter()
-            .filter(|entry| entry.sender == account)
+            .filter(|entry| is_withdrawn(entry))
             .collect();
+        // An app is told of what it loses in a chat that it still has.
+        let routes = self.routes(link)?;
         for chunk in entries.chunks(WITHDRAWN_AT_ONCE) {
             self.write(Purpose::Completion, |transaction| {
                 for entry in chunk {
                     transaction.delete_record(EVENTS, &event_key(link, entry.sequence))?;
                     transaction.delete_record(INDEX, &entry.key)?;
+                    let app = routes
+                        .assignments
+                        .iter()
+                        .find(|assignment| Some(assignment.id) == entry.assignment)
+                        .map(|assignment| &assignment.app);
+                    count(
+                        transaction,
+                        DiscardReason::Withdrawn.stored_code(),
+                        app,
+                        1,
+                        now,
+                    )?;
                 }
-                let withdrawn = u64::try_from(chunk.len()).map_err(damaged)?;
-                count(transaction, DiscardReason::Withdrawn, withdrawn, now)
+                Ok(())
+            })?;
+        }
+        u64::try_from(entries.len()).map_err(damaged)
+    }
+
+    /// Gives each event that was saved before apps existed the assignment of its chat, if the
+    /// chat has one now.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written, leaving some untied.
+    pub fn tie_events(&mut self, link: LinkNumber, routes: &Routes) -> Result<(), StoreError> {
+        let untied: Vec<(Entry, AssignmentId)> = self
+            .read(|transaction| index(transaction, link))?
+            .into_iter()
+            .filter(|entry| entry.assignment.is_none())
+            .filter_map(|entry| {
+                let id = routes.assignment_of(entry.sender)?.id;
+                Some((entry, id))
+            })
+            .collect();
+        for (mut entry, id) in untied {
+            // One at a time, because a text may be large.
+            self.write(Purpose::Completion, |transaction| {
+                let key = event_key(link, entry.sequence);
+                let Some(value) = transaction.record(EVENTS, &key)? else {
+                    return Ok(());
+                };
+                let mut event = event_from(&value)?;
+                event.assignment = Some(id);
+                entry.assignment = Some(id);
+                entry.event = Some(event.id);
+                entry.bytes = u32::try_from(event.text.as_str().len()).map_err(damaged)?;
+                transaction.put_record(EVENTS, &key, &event_record(&event))?;
+                transaction.put_record(INDEX, &entry.key, &entry.record())
             })?;
         }
         Ok(())
+    }
+
+    /// How much room each waiting text takes and whose it is, without reading any.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read.
+    pub fn waiting_sizes(&self, link: LinkNumber) -> Result<Vec<WaitingText>, StoreError> {
+        self.read(|transaction| waiting_sizes(transaction, link))
     }
 
     /// Withdraws whatever waits from someone who is not a contact in good standing, which is what

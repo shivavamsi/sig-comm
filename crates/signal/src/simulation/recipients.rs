@@ -16,8 +16,10 @@ use libsignal_protocol::{
 use prost::Message;
 use rand::TryRngCore as _;
 use sig_comm_core::account::DeviceId;
+use sig_comm_core::formatting::StyleRange;
 use sig_comm_core::key_supply::{DeviceBundle, PublicPreKey, SignedPublicKey};
 use sig_comm_core::link::AccountId;
+use sig_comm_core::send_state::Quoted;
 use sig_comm_core::submission::{DeviceLookupFailure, MessageKind, Submission};
 use sig_comm_core::submission_answer::SubmissionAnswer;
 
@@ -25,6 +27,7 @@ use crate::content::unpad;
 use crate::proto::{Content, DataMessage, content, sync_message};
 use crate::sender::{at_once, identity_of};
 use crate::sessions::{RetryRequest, read_retry_request};
+use crate::styles::styles_among;
 
 const ONE_TIME_KEY: u32 = 1;
 const SIGNED_KEY: u32 = 2;
@@ -54,6 +57,8 @@ pub struct Received {
     pub copy_of_message_to: Option<AccountId>,
     pub text: String,
     pub timer_version: Option<u32>,
+    pub quoted: Option<Quoted>,
+    pub styles: Vec<StyleRange>,
     /// The phone number's ID and the signature that ties it to the sender, as a first reply to a
     /// number carries them.
     pub phone_link: Option<(Vec<u8>, Vec<u8>)>,
@@ -221,7 +226,18 @@ impl Device {
         let sent_milliseconds = message.timestamp.expect("a time");
         // A copy is submitted with the time of what it copies.
         assert_eq!(sent_milliseconds, delivered.sent_milliseconds);
+        let quoted = message.quote.map(|quote| {
+            // Nothing of what is quoted is repeated.
+            assert_eq!(quote.text, None);
+            let author = quote.author_aci_binary.expect("an author");
+            Quoted {
+                author: AccountId::from_bytes(author.try_into().expect("16 bytes")),
+                sent_milliseconds: quote.id.expect("a time"),
+            }
+        });
         Received {
+            styles: styles_among(&message.body_ranges),
+            quoted,
             device: self.number,
             sent_milliseconds,
             copy_of_message_to,

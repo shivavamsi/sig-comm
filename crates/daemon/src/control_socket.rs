@@ -97,12 +97,20 @@ impl Default for ControlLimits {
     }
 }
 
-/// Binds the socket, replacing only one that an earlier daemon of this account left behind. The
-/// caller must own the folder's lock, so that no daemon is still listening on it.
+/// The control socket, which only its owner and root can connect to.
 ///
 /// # Errors
 /// Refuses to replace a link, another kind of file or another account's socket.
 pub fn bind_control_socket(path: &Path) -> io::Result<UnixListener> {
+    bind_socket(path, SOCKET_MODE)
+}
+
+/// Binds a socket, replacing only one that an earlier daemon of this account left behind. The
+/// caller must own the folder's lock, so that no daemon is still listening on it.
+///
+/// # Errors
+/// Refuses to replace a link, another kind of file or another account's socket.
+pub(crate) fn bind_socket(path: &Path, mode: u32) -> io::Result<UnixListener> {
     match fs::symlink_metadata(path) {
         Ok(left) if left.file_type().is_socket() && left.uid() == effective_user_id() => {
             fs::remove_file(path)?;
@@ -112,7 +120,7 @@ pub fn bind_control_socket(path: &Path) -> io::Result<UnixListener> {
         Err(error) => return Err(error),
     }
     let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE))?;
+    fs::set_permissions(path, Permissions::from_mode(mode))?;
     Ok(listener)
 }
 

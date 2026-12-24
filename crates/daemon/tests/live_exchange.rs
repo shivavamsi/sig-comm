@@ -8,16 +8,21 @@
 mod support;
 
 use std::env;
-use std::io::Write as _;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{Read as _, Write as _};
+use std::os::fd::BorrowedFd;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sig_comm_core::admission::DiscardReason;
-use sig_comm_core::health::Warnings;
+use sig_comm_core::assignment::AccountIdentity;
+use sig_comm_core::health::{DiskEncryption, Warnings};
+use sig_comm_core::host::{Account, Caller, HostSystem, ProtectionFault};
 use sig_comm_core::layout::Layout;
 use sig_comm_core::limits::DEFAULT_DATA_BUDGET_BYTES;
 use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::send_permission::SendRefusal;
 use sig_comm_core::send_state::{SendId, SendOutcome, SendResult};
 use sig_comm_core::signal_service::SignalService;
@@ -33,11 +38,91 @@ use sig_comm_platform::private_files::{effective_user_id, prepare_private_folder
 use sig_comm_signal::connection::SignalNetwork;
 use sig_comm_signal::simulation::messages::Written;
 use sig_comm_store::Store;
-use support::FakeHost;
 use support::connection::{TestClock, within};
 use support::gateway::{A_WHILE, Gateway};
+use support::{FIRST_ACCOUNT, FakeHost};
 use tokio::sync::{oneshot, watch};
 use tokio::time::sleep;
+
+/// A user ID that no account has.
+const APP_USER: u32 = 4_000_000_000;
+
+/// The computer as it is, with an app of the exchange's own for the contact while the settings name
+/// none: a text of a chat that no app has is discarded, and this run is there to see it arrive.
+struct WithAnApp {
+    inner: Arc<dyn HostSystem>,
+    settings: PathBuf,
+    /// Where the settings with the app are put together.
+    scratch: PathBuf,
+    chat: String,
+}
+
+impl WithAnApp {
+    fn with_the_app(&self, mut settings: File) -> std::io::Result<File> {
+        let mut text = String::new();
+        settings.read_to_string(&mut text)?;
+        // Settings that name apps of their own are left as they are.
+        if !text.contains("[apps") {
+            let chat = &self.chat;
+            let app =
+                format!("\n[apps.live-exchange]\nuser_id = {APP_USER}\nchats = [\"{chat}\"]\n");
+            text.push_str(&app);
+        }
+        fs::write(&self.scratch, text)?;
+        let complete = File::open(&self.scratch);
+        fs::remove_file(&self.scratch)?;
+        complete
+    }
+}
+
+impl HostSystem for WithAnApp {
+    fn disk_encryption(&self) -> DiskEncryption {
+        self.inner.disk_encryption()
+    }
+
+    fn caller(&self, connection: BorrowedFd<'_>) -> Caller {
+        self.inner.caller(connection)
+    }
+
+    fn account(&self, user_id: u32) -> Account {
+        if user_id == APP_USER {
+            return Account::Ordinary;
+        }
+        self.inner.account(user_id)
+    }
+
+    fn open_protected_file(&self, path: &Path) -> Result<File, ProtectionFault> {
+        let file = self.inner.open_protected_file(path)?;
+        if path != self.settings {
+            return Ok(file);
+        }
+        self.with_the_app(file)
+            .map_err(|_cause| ProtectionFault::Unavailable)
+    }
+
+    fn has_usable_network(&self) -> bool {
+        self.inner.has_usable_network()
+    }
+
+    fn account_name(&self, user_id: u32) -> Option<String> {
+        if user_id == APP_USER {
+            return Some("live-exchange".to_owned());
+        }
+        self.inner.account_name(user_id)
+    }
+
+    fn account_identity(&self, user_id: u32) -> Option<AccountIdentity> {
+        if user_id == APP_USER {
+            return Some(AccountIdentity::from_bytes([0x11; 16]));
+        }
+        self.inner.account_identity(user_id)
+    }
+
+    /// The exchange serves no socket, so nobody is let in.
+    fn admit_to_folder(&self, _folder: &Path, _account_names: &[String]) -> bool {
+        true
+    }
+}
 
 /// How long the person holding the contact's phone has to answer.
 const TIME_TO_ANSWER: Duration = Duration::from_mins(2);
@@ -105,6 +190,12 @@ async fn exchange<Signal: SignalService>(
         clock,
     } = surroundings;
     let signal = Arc::new(signal);
+    let host: Arc<dyn HostSystem> = Arc::new(WithAnApp {
+        inner: host,
+        settings: layout.settings_file(),
+        scratch: layout.run_folder().join("live-exchange-settings.toml"),
+        chat: alias.to_owned(),
+    });
     let state = DaemonState::start(
         layout.clone(),
         Arc::clone(&host),
@@ -178,8 +269,13 @@ async fn exchange<Signal: SignalService>(
 
 #[tokio::test(start_paused = true)]
 async fn carries_out_the_exchange_against_the_simulated_signal() {
-    let mut gateway = Gateway::new().await;
+    let mut gateway = Gateway::never_written().await;
+    gateway
+        .alex
+        .start_session(FIRST_ACCOUNT, OurIdentity::Account);
     drop(gateway.stop().await);
+    // As on the computer of a person who has no app yet.
+    gateway.computer.base.write_settings("");
     // The state has a thread of its own here, which paused time would run ahead of.
     tokio::time::resume();
     let computer = &gateway.computer;
@@ -207,9 +303,7 @@ async fn carries_out_the_exchange_against_the_simulated_signal() {
     let outcome = exchange.result.map(|result| result.outcome);
     assert_eq!(outcome, Some(SendOutcome::Sent));
     assert_eq!(exchange.received, ["got it"]);
-    let mut waiting = exchange.waiting;
-    waiting.sort_unstable();
-    assert_eq!(waiting, ["got it", "hello there"]);
+    assert_eq!(exchange.waiting, ["got it"]);
     assert_eq!(exchange.discarded, []);
     assert_eq!(alex.reads()[0].text, "are you there");
 }

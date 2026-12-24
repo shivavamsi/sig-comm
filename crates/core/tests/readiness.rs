@@ -198,3 +198,11 @@ fn logs_what_delays_sending_without_saying_to_whom() {
         assert_eq!(event.severity(), Severity::Warning, "{event}");
     }
 }
+
+#[test]
+fn counts_refused_connections_without_saying_who_asked() {
+    let event = LogEvent::ConnectionRefused(8);
+
+    assert_eq!(event.to_string(), "connection-refused count=8");
+    assert_eq!(event.severity(), Severity::Warning);
+}

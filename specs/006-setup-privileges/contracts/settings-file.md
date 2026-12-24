@@ -27,5 +27,4 @@ chats = ["sam"]
 | `user_id` | An existing ordinary account, used by one app only | Required |
 | `chats` | Trusted short names, each assigned to one app only | Empty |
 
-Before 014 the `apps` section is checked but has no effect.
 `sudo sig-comm reload` applies the complete file or refuses it and names the first problem.

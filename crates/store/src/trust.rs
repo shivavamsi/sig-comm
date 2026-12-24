@@ -9,6 +9,7 @@ use sig_comm_core::name::Name;
 use sig_comm_core::pending::{PendingSender, noted};
 use sig_comm_core::send_state::FailureReason;
 use sig_comm_core::trust::{ApprovalId, Contact, Identity};
+use sig_comm_core::withdrawal::Withdrawn;
 
 use crate::account::milliseconds_since_1970;
 use crate::incoming::forget_chat;
@@ -152,7 +153,7 @@ impl Store {
     }
 
     /// Removes the contact with all that was kept for the conversation, and then discards what
-    /// still waits from them.
+    /// still waits from them and stops what waits for them.
     ///
     /// # Errors
     /// Fails when the data cannot be written.
@@ -161,14 +162,18 @@ impl Store {
         link: LinkNumber,
         account: AccountId,
         now: SystemTime,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Withdrawn, StoreError> {
         self.write(Purpose::Completion, |transaction| {
             forget_sessions(transaction, link, account)?;
             forget_chat(transaction, link, account)?;
             transaction.delete_record(Collection::Contacts, &link.key(account.bytes()))
         })?;
-        self.withdraw(link, account, now)?;
-        self.stop_chat_sends(link, account, FailureReason::AccessRemoved)
+        let mut withdrawn = Withdrawn {
+            discarded_messages: self.withdraw(link, account, now)?,
+            ..Withdrawn::default()
+        };
+        withdrawn.add(self.stop_chat_sends(link, account, FailureReason::AccessRemoved)?);
+        Ok(withdrawn)
     }
 
     /// Where the unresolved suspension of `contact` is kept while `ours` is linked.
@@ -216,10 +221,12 @@ impl Store {
             transaction.put_record(Collection::Suspensions, &key, seen.bytes())
         })?;
         self.withdraw(link, contact, now)?;
-        self.stop_chat_sends(link, contact, FailureReason::IdentityChanged)
+        self.stop_chat_sends(link, contact, FailureReason::IdentityChanged)?;
+        Ok(())
     }
 
-    /// Takes the identity of `contact` as verified and ends their suspension, in one change.
+    /// Takes the identity of `contact` as verified and ends their suspension. What still waits
+    /// from or for them belongs to the earlier identity and is discarded first.
     ///
     /// # Errors
     /// Fails when the data cannot be written, leaving the suspension in force.
@@ -228,7 +235,13 @@ impl Store {
         link: LinkNumber,
         ours: AccountId,
         contact: &Contact,
+        now: SystemTime,
     ) -> Result<(), StoreError> {
+        // A failed or interrupted suspension may have left some of it.
+        if self.is_suspended(ours, contact.account)? {
+            self.withdraw(link, contact.account, now)?;
+            self.stop_chat_sends(link, contact.account, FailureReason::IdentityChanged)?;
+        }
         let key = link.key(contact.account.bytes());
         let suspension = Self::suspension_key(ours, contact.account);
         self.write(Purpose::Completion, |transaction| {

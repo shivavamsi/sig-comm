@@ -1,6 +1,7 @@
 //! Which kind of account a user ID belongs to. Anything that cannot be found out is unknown.
 
 use nix::unistd::{Group, Uid, User};
+use sig_comm_core::assignment::AccountIdentity;
 use sig_comm_core::host::{Account, ROOT_USER};
 
 use crate::private_files::effective_user_id;
@@ -72,6 +73,40 @@ pub fn look_up(user_id: u32) -> Account {
 pub fn user_id_of(name: &str) -> Option<u32> {
     let user = User::from_name(name).ok()??;
     Some(user.uid.as_raw())
+}
+
+/// The name of the account with this user ID, if there is one.
+#[must_use]
+pub fn account_name(user_id: u32) -> Option<String> {
+    Some(User::from_uid(Uid::from_raw(user_id)).ok()??.name)
+}
+
+/// The identifier macOS gives an account for good. A new account gets another one even under the
+/// same name and user ID.
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn account_identity(user_id: u32) -> Option<AccountIdentity> {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use sig_comm_core::link::AccountId;
+
+    let name = account_name(user_id).filter(|name| !name.starts_with('-'))?;
+    let answer = crate::command::answer_of(
+        Path::new("/usr/bin/dsmemberutil"),
+        &["getuuid", "-U", &name],
+        Duration::from_secs(5),
+    )?;
+    // The same written form as Signal's account IDs.
+    let identifier = AccountId::parse(answer.trim())?;
+    Some(AccountIdentity::from_bytes(*identifier.bytes()))
+}
+
+/// Only macOS is served. Elsewhere no account can be told from its successor, so none is admitted.
+#[cfg(not(target_os = "macos"))]
+#[must_use]
+pub fn account_identity(_user_id: u32) -> Option<AccountIdentity> {
+    None
 }
 
 /// The groups that allow administration, among those this system has.

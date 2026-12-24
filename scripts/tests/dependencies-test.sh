@@ -184,7 +184,7 @@ test_boundary_violations_fail() {
 
     # Cargo refuses core any package that itself uses core, so its rule is tried with one that does not.
     fresh_copy
-    printf '\n[dependencies]\nlibsignal-protocol.workspace = true\n' >> crates/core/Cargo.toml
+    add_line_to_dependencies crates/core/Cargo.toml 'libsignal-protocol.workspace = true'
     update_lockfile
     expect_refused_by deny "crate 'libsignal-protocol = 0.1.0' is explicitly banned"
 

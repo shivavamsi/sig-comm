@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"app":"agent","version":2}}
+{"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"Connection refused","data":{"reason":"unsupported_version"}}}

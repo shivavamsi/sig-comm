@@ -5,10 +5,15 @@ use libsignal_protocol::{Aci, ServiceId};
 use prost::Message;
 use sig_comm_core::admission::{DiscardReason, Meaning};
 use sig_comm_core::chat_timer::ChatTimer;
+use sig_comm_core::formatting::StyleRange;
 use sig_comm_core::link::AccountId;
+use sig_comm_core::send_state::Quoted;
 use sig_comm_core::text_message::TextMessage;
 
-use crate::proto::{Content, DataMessage, PniSignatureMessage, SyncMessage, content, sync_message};
+use crate::proto::{
+    Content, DataMessage, PniSignatureMessage, SyncMessage, content, data_message, sync_message,
+};
+use crate::styles::body_ranges;
 
 /// The kind of attachment in which Signal's apps put the rest of a long text.
 pub(crate) const LONG_TEXT_TYPE: &str = "text/x-signal-plain";
@@ -204,9 +209,29 @@ pub struct PhoneLink {
     pub signature: Vec<u8>,
 }
 
+/// A quote as we write it: who wrote what is quoted and when, and none of its text.
+fn quote(quoted: Quoted) -> data_message::Quote {
+    let author = ServiceId::Aci(Aci::from_uuid_bytes(*quoted.author.bytes()));
+    data_message::Quote {
+        id: Some(quoted.sent_milliseconds),
+        author_aci: Some(author.service_id_string()),
+        author_aci_binary: Some(quoted.author.bytes().to_vec()),
+        r#type: Some(data_message::quote::Type::Normal.into()),
+        ..data_message::Quote::default()
+    }
+}
+
 /// A text as it is written in a chat whose timer is off.
-fn data_message(text: &str, sent_milliseconds: u64, timer_version: u32) -> DataMessage {
+fn data_message(
+    text: &str,
+    styles: &[StyleRange],
+    sent_milliseconds: u64,
+    timer_version: u32,
+    quoted: Option<Quoted>,
+) -> DataMessage {
     DataMessage {
+        quote: quoted.map(quote),
+        body_ranges: body_ranges(styles),
         body: Some(text.to_owned()),
         timestamp: Some(sent_milliseconds),
         expire_timer_version: Some(timer_version),
@@ -218,15 +243,19 @@ fn data_message(text: &str, sent_milliseconds: u64, timer_version: u32) -> DataM
 #[must_use]
 pub fn outgoing_text(
     text: &str,
+    styles: &[StyleRange],
     sent_milliseconds: u64,
     timer_version: u32,
+    quoted: Option<Quoted>,
     link: Option<&PhoneLink>,
 ) -> Vec<u8> {
     let content = Content {
         content: Some(content::Content::DataMessage(data_message(
             text,
+            styles,
             sent_milliseconds,
             timer_version,
+            quoted,
         ))),
         pni_signature_message: link.map(|link| PniSignatureMessage {
             pni: Some(link.phone_number_identity.bytes().to_vec()),
@@ -239,7 +268,14 @@ pub fn outgoing_text(
 
 /// What the account's other devices are sent about a text written to `to`, before it is encrypted.
 #[must_use]
-pub fn sent_copy(to: AccountId, text: &str, sent_milliseconds: u64, timer_version: u32) -> Vec<u8> {
+pub fn sent_copy(
+    to: AccountId,
+    text: &str,
+    styles: &[StyleRange],
+    sent_milliseconds: u64,
+    timer_version: u32,
+    quoted: Option<Quoted>,
+) -> Vec<u8> {
     let id = ServiceId::Aci(Aci::from_uuid_bytes(*to.bytes()));
     let written = id.service_id_string();
     let binary = id.service_id_binary();
@@ -247,7 +283,13 @@ pub fn sent_copy(to: AccountId, text: &str, sent_milliseconds: u64, timer_versio
         destination_service_id: Some(written.clone()),
         destination_service_id_binary: Some(binary.clone()),
         timestamp: Some(sent_milliseconds),
-        message: Some(data_message(text, sent_milliseconds, timer_version)),
+        message: Some(data_message(
+            text,
+            styles,
+            sent_milliseconds,
+            timer_version,
+            quoted,
+        )),
         unidentified_status: vec![sync_message::sent::UnidentifiedDeliveryStatus {
             destination_service_id: Some(written),
             destination_service_id_binary: Some(binary),

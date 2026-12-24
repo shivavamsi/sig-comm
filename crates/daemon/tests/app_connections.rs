@@ -1,0 +1,284 @@
+//! Which app a caller may be, what becomes of its admission when its account changes, and what a
+//! slow app costs the others.
+
+#![allow(clippy::panic, reason = "a test fails by panicking")]
+
+mod support;
+
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::net::UnixListener;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, SystemTime};
+
+use sig_comm_contract::control::{Answer, Request};
+use sig_comm_core::admission::DiscardReason;
+use sig_comm_core::assignment::AccountIdentity;
+use sig_comm_core::delivery_identity::ServerId;
+use sig_comm_core::host::{Caller, ROOT_USER};
+use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
+use sig_comm_core::trust::ApprovalId;
+use sig_comm_daemon::app_socket::AppLimits;
+use sig_comm_signal::simulation::messages::Written;
+use sig_comm_store::Store;
+use support::apps::{
+    AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, installed, link_of, refusal_of, wait_until,
+};
+use support::{
+    Base, FakeHost, RunningDaemon, asks, decide, discarding, removal_of, set, surroundings,
+};
+
+fn reload(daemon: &RunningDaemon, host: &FakeHost) -> Answer {
+    set(&host.caller, Caller::User(ROOT_USER));
+    daemon.reload()
+}
+
+/// A text of alex's that waits for the agent, as receiving would have saved it.
+fn leave_a_text_for_the_agent(base: &Base) {
+    let mut store = base.store();
+    let link = link_of(&store);
+    let routes = store.routes(link).expect("read");
+    let event = IncomingEvent {
+        id: EventId::from_bytes([1; 16]),
+        server_id: ServerId::from_bytes([1; 16]),
+        sender: ALEX,
+        approval: ApprovalId::from_bytes([ALEX.bytes()[0]; 16]),
+        assignment: Some(routes.assignment_of(ALEX).expect("assigned").id),
+        sent_at: Some(SystemTime::now()),
+        received_at: SystemTime::now(),
+        text: TextMessage::new("for the agent".to_owned()).expect("a text"),
+    };
+    store
+        .take_in(link, |change| change.save_event(&event))
+        .expect("stored")
+        .expect("saved");
+}
+
+fn waiting(store: &Store) -> usize {
+    store.waiting_events(link_of(store)).expect("read").len()
+}
+
+#[test]
+fn refuses_an_app_that_claims_to_be_another() {
+    let (base, host) = installed(TWO_APPS);
+    let _daemon = RunningDaemon::start(&base, Arc::clone(&host));
+    let mut agent = App::connect(&base.layout(), &host, AGENT);
+
+    assert_eq!(refusal_of(agent.hello("terminal")), "wrong_app");
+    assert!(agent.is_closed());
+}
+
+#[test]
+fn keeps_the_first_connection_when_an_app_connects_again() {
+    let (base, host) = installed(TWO_APPS);
+    let _daemon = RunningDaemon::start(&base, Arc::clone(&host));
+    let layout = base.layout();
+    let mut first = App::connect(&layout, &host, AGENT);
+    let _welcome = first.introduce("agent");
+
+    let mut second = App::connect(&layout, &host, AGENT);
+
+    assert_eq!(refusal_of(second.hello("agent")), "already_connected");
+    assert!(second.is_closed());
+    let _health = first.health();
+
+    // Once the first is gone, the app may connect again.
+    drop(first);
+    wait_until("the first connection to end", || {
+        let mut again = App::connect(&layout, &host, AGENT);
+        matches!(
+            again.hello("agent"),
+            Some(sig_comm_contract::response::ServerLine::Result { .. })
+        )
+    });
+}
+
+#[test]
+fn serves_sixteen_apps_and_refuses_a_seventeenth() {
+    let apps = |count: u32| {
+        (0..count).fold(String::new(), |mut settings, number| {
+            let user_id = 600 + number;
+            let added = writeln!(settings, "[apps.app-{number}]\nuser_id = {user_id}");
+            added.expect("written");
+            settings
+        })
+    };
+    let (base, host) = installed(&apps(16));
+    let daemon = RunningDaemon::start(&base, Arc::clone(&host));
+    let layout = base.layout();
+
+    let connected: Vec<App> = (0..16)
+        .map(|number| {
+            let mut app = App::connect(&layout, &host, 600 + number);
+            let _welcome = app.introduce(&format!("app-{number}"));
+            app
+        })
+        .collect();
+    assert_eq!(connected.len(), 16);
+
+    base.write_settings(&apps(17));
+    assert!(matches!(reload(&daemon, &host), Answer::Refused { .. }));
+}
+
+#[test]
+fn replaces_a_socket_that_was_left_behind() {
+    let (base, host) = installed(TWO_APPS);
+    let layout = base.layout();
+    fs::create_dir_all(layout.run_folder()).expect("a run folder");
+    fs::set_permissions(
+        layout.run_folder(),
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .expect("mode");
+    drop(UnixListener::bind(layout.app_socket()).expect("bound"));
+
+    let _daemon = RunningDaemon::start(&base, Arc::clone(&host));
+
+    let mut agent = App::connect(&layout, &host, AGENT);
+    let _welcome = agent.introduce("agent");
+}
+
+#[test]
+fn ends_a_connection_before_the_next_request_once_its_account_is_gone_or_reused() {
+    for account_now in [None, Some("someone-else".to_owned())] {
+        let (base, host) = installed(TWO_APPS);
+        let _daemon = RunningDaemon::start(&base, Arc::clone(&host));
+        let mut agent = App::connect(&base.layout(), &host, AGENT);
+        let _welcome = agent.introduce("agent");
+
+        host.account_names
+            .lock()
+            .expect("unpoisoned")
+            .insert(AGENT, account_now.clone());
+        agent.write(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"health\",\"params\":{}}\n");
+
+        assert!(agent.is_closed(), "{account_now:?}");
+    }
+}
+
+#[test]
+fn admits_a_replaced_account_only_after_a_reload_and_gives_it_nothing_of_the_old_one() {
+    let (base, host) = installed(TWO_APPS);
+    let layout = base.layout();
+    let daemon = RunningDaemon::start(&base, Arc::clone(&host));
+    let mut agent = App::connect(&layout, &host, AGENT);
+    let first_scope = agent.introduce("agent").scope_id;
+    drop(agent);
+    drop(daemon);
+    leave_a_text_for_the_agent(&base);
+    // The same name and user ID, but another account.
+    let replacement = Some(AccountIdentity::from_bytes([9; 16]));
+    host.identities
+        .lock()
+        .expect("unpoisoned")
+        .insert(AGENT, replacement);
+    set(&host.caller, Caller::User(ROOT_USER));
+    let daemon = RunningDaemon::start(&base, Arc::clone(&host));
+
+    let mut refused = App::connect(&layout, &host, AGENT);
+    assert!(refused.hello("agent").is_none());
+    let mut terminal = App::connect(&layout, &host, TERMINAL);
+    let _others_go_on = terminal.introduce("terminal");
+
+    // What waits for the old account is discarded only once root has said so.
+    let (client, question) = asks(&base, &host, &Request::Reload {});
+    assert_eq!(removal_of(&question).apps[0].waiting_events, 1);
+    assert_eq!(decide(client, &question, true), discarding(1));
+
+    let mut agent = App::connect(&layout, &host, AGENT);
+    let welcome = agent.introduce("agent");
+    assert_ne!(welcome.scope_id, first_scope);
+    assert_eq!(welcome.health.waiting_events, 0);
+    drop(daemon);
+    let store = base.store();
+    assert_eq!(waiting(&store), 0);
+    let discards = store.discards().expect("read");
+    assert_eq!(discards[0].reason, DiscardReason::Withdrawn);
+}
+
+#[test]
+fn gives_up_an_app_that_stops_reading_and_goes_on_with_the_others() {
+    let (base, host) = installed(TWO_APPS);
+    drop(RunningDaemon::start(&base, Arc::clone(&host)));
+    leave_a_text_for_the_agent(&base);
+    let limits = AppLimits {
+        stall_time: Duration::from_millis(500),
+        ..AppLimits::default()
+    };
+    let surroundings = surroundings(Arc::<FakeHost>::clone(&host));
+    let daemon = RunningDaemon::start_within(&base, surroundings, limits);
+    let layout = base.layout();
+    let mut agent = App::connect(&layout, &host, AGENT);
+    let _welcome = agent.introduce("agent");
+    let mut terminal = App::connect(&layout, &host, TERMINAL);
+    let _welcome = terminal.introduce("terminal");
+
+    // It asks and asks and reads none of the answers.
+    let stalled = thread::spawn(move || {
+        while agent.write(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"health\",\"params\":{}}\n") {
+        }
+    });
+    while !stalled.is_finished() {
+        let _served = terminal.health();
+    }
+    stalled.join().expect("cut off");
+
+    let mut agent = App::connect(&layout, &host, AGENT);
+    let welcome = agent.introduce("agent");
+    assert_eq!(welcome.health.waiting_events, 1, "what was saved stays");
+    drop(daemon);
+}
+
+#[test]
+fn holds_one_apps_messages_at_signal_while_its_share_is_full_and_goes_on_with_the_others() {
+    let settings = format!("data_budget_mb = 8\nsender_messages_per_minute = 1000\n{TWO_APPS}");
+    let mut receiving = Receiving::start(&settings);
+    let signal = receiving.signal.clone();
+    let long = "a".repeat(60_000);
+    let delivers = |envelope: Vec<u8>| {
+        let before = signal.acknowledged();
+        signal.send(&envelope);
+        let started = std::time::Instant::now();
+        while signal.acknowledged() == before && started.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(10));
+        }
+        signal.acknowledged() > before
+    };
+
+    // Half of 1.5 MB is split between the two apps, and the agent may have the other half.
+    let mut taken = 0;
+    while delivers(receiving.alex.writes(&Written::text(&long))) {
+        taken += 1;
+        assert!(taken < 100, "never full");
+    }
+    assert_eq!(taken, 18);
+
+    assert!(delivers(receiving.sam.writes(&Written::text("still here"))));
+    // A short one of the agent's still fits, and the long one that waits is still warned of.
+    assert!(delivers(receiving.alex.writes(&Written::text("short"))));
+    let status = receiving.daemon().status();
+    assert!(
+        status
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("share of the waiting messages is full")),
+        "{:?}",
+        status.warnings
+    );
+    let layout = receiving.base.layout();
+    let mut terminal = App::connect(&layout, &receiving.host, TERMINAL);
+    let health = terminal.introduce("terminal").health;
+    assert_eq!((health.waiting_events, health.waiting_bytes), (1, 10));
+    assert!(health.warnings.contains(&"incoming_paused".to_owned()));
+    drop(terminal);
+
+    // With more room the one that waited is taken and the warning goes.
+    let before = signal.acknowledged();
+    receiving
+        .base
+        .write_settings(&settings.replace("data_budget_mb = 8", "data_budget_mb = 50"));
+    assert_eq!(reload(receiving.daemon(), &receiving.host), Answer::done());
+    wait_until("the message that waited", || signal.acknowledged() > before);
+    assert_eq!(receiving.daemon().status().warnings, Vec::<String>::new());
+}

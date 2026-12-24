@@ -205,6 +205,8 @@ impl DaemonState {
             return Err(LinkDenial::Unavailable);
         }
         record(LogEvent::Linked);
+        // The apps get new scopes, and no chat of the earlier link stays theirs.
+        self.renew_routes();
         Ok(())
     }
 

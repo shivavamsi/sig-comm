@@ -5,6 +5,7 @@ mod support;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::{Credentials, DeviceId, NewLink};
+use sig_comm_core::formatting::Part;
 use sig_comm_core::limits::{Collection, DEFAULT_DATA_BUDGET_BYTES};
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::name::Name;
@@ -83,9 +84,9 @@ fn queue(
     chat: AccountId,
     texts: &[&str],
 ) -> Result<(), StoreError> {
-    let texts: Vec<TextMessage> = texts
+    let texts: Vec<Part> = texts
         .iter()
-        .map(|text| TextMessage::new((*text).to_owned()).expect("a text"))
+        .map(|text| Part::plain(TextMessage::new((*text).to_owned()).expect("a text")))
         .collect();
     let send = NewSend {
         id: send_id(number),
@@ -93,7 +94,7 @@ fn queue(
         approval: ApprovalId::from_bytes([3; 16]),
         chat,
         expires: at(1_000),
-        texts: &texts,
+        parts: &texts,
     };
     store.queue_send(link, &send, at(10))
 }
@@ -179,6 +180,7 @@ fn keeps_what_was_accepted_across_a_restart() {
         attempts: 0,
         next_attempt: at(10),
         text: TextMessage::new(text.to_owned()).expect("a text"),
+        styles: Vec::new(),
     })
     .collect();
     assert_eq!(kept, expected);
@@ -512,6 +514,7 @@ fn remembers_that_sending_is_held() {
     let hold = SendHold {
         until: Some(at(60)),
         challenged: Some(link),
+        is_attempt_allowed: false,
     };
 
     store.save_send_hold(hold).expect("saved");

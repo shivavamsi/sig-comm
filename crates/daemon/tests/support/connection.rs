@@ -17,7 +17,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
-use super::{Base, FakeHost};
+use super::{APP_WITH_ALEX, Base, FakeHost};
 
 /// The calendar keeps running while the computer sleeps, and the administrator may set it.
 pub struct TestClock {
@@ -112,16 +112,17 @@ pub struct Computer {
 }
 
 impl Computer {
-    /// A computer whose daemon is already linked.
+    /// A computer whose daemon is already linked, and which trusts nobody and has no app.
     pub fn new() -> Self {
         let computer = Self::unlinked();
+        computer.base.write_settings("");
         computer.base.link_at(computer.clock.true_time());
         computer
     }
 
     pub fn unlinked() -> Self {
         let base = Base::new();
-        base.write_settings("");
+        base.write_settings(APP_WITH_ALEX);
         let clock = Arc::new(TestClock::new());
         let signals_clock = Arc::clone(&clock);
         Self {

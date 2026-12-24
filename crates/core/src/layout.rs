@@ -42,6 +42,16 @@ impl Layout {
     }
 
     #[must_use]
+    pub fn app_socket(&self) -> PathBuf {
+        self.run_folder().join("sig-comm.sock")
+    }
+
+    #[must_use]
+    pub fn status_socket(&self) -> PathBuf {
+        self.run_folder().join("status.sock")
+    }
+
+    #[must_use]
     pub fn daemon_lock(&self) -> PathBuf {
         self.run_folder().join("daemon.lock")
     }
