@@ -80,8 +80,8 @@ impl Routes {
             .find(|assignment| assignment.chat == chat)
     }
 
-    /// Puts back the binding that `saved` has for each of `removed`, and the assignments of its
-    /// chats that no other app has claimed.
+    /// Puts back the binding and the chats that `saved` has for each of `removed`. An app that now
+    /// names one of those chats gets it only once the removal is confirmed.
     pub fn keep_apps(&mut self, saved: &Self, removed: &[Name]) {
         for binding in &saved.apps {
             if !removed.contains(&binding.name) || self.binding(&binding.name).is_some() {
@@ -89,7 +89,9 @@ impl Routes {
             }
             self.apps.push(binding.clone());
             for assignment in &saved.assignments {
-                if assignment.app == binding.name && self.assignment_of(assignment.chat).is_none() {
+                if assignment.app == binding.name {
+                    self.assignments
+                        .retain(|claim| claim.chat != assignment.chat);
                     self.assignments.push(assignment.clone());
                 }
             }

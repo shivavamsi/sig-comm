@@ -66,7 +66,7 @@ Dedicated phone and linked devices
        ↕                   ↕                   ↕
  sig-comm.sock        control.sock         status.sock
  apps or terminal     root commands        one read only
- separate user IDs    via sig-comm         scoped by user
+ known by user ID     via sig-comm         scoped by user
 ```
 
 ## Crates and dependencies
@@ -166,9 +166,10 @@ user before writing. The daemon uses the operating system's effective user ID (U
   configured users see their own queues, other administrators see service facts.
   If settings cannot authenticate callers, restrict inspection to root. No identities
   or bodies appear in [status](../specs/019-report-health/contracts/status-format.md).
-* **App** requires one ordinary UID per app, including `terminal`. Reject shared,
-  service, root and admin accounts. Match `hello` to its verified OS account and
-  optional chat. Return version 1, health and a `scope_id` before replaying saved events.
+* **App** runs under the UID set for it, `terminal` included. It may be a person's
+  login, an administrator's included, and apps may share it. Reject service and root
+  accounts. Match `hello` to its verified OS account and optional chat. Return version 1,
+  health and a `scope_id` before replaying saved events.
   This ID ties the app to the current account link.
   End affected sessions on reassignment. Never transfer work to a replacement UID.
 

@@ -19,7 +19,7 @@ use sig_comm_core::text_message::EventId;
 use sig_comm_platform::random::random_bytes;
 use sig_comm_store::{AppSend, NewSend, Owner, StoreError};
 
-use super::apps::SessionKey;
+use super::apps::{self, SessionKey};
 use super::delivering::unusable;
 use super::sending::Chat;
 use super::{DaemonState, Operation};
@@ -58,8 +58,16 @@ impl DaemonState {
         else {
             return;
         };
-        match store.conclude_app_sends(link.number, now) {
+        match store.conclude_app_sends(link.number, now, &self.awaited_by_change) {
             Ok(true) => {
+                // A removed app has nobody left to take its results over.
+                let number = link.number;
+                let cleared = store.routes(number).and_then(|routes| {
+                    store.discard_results_outside(number, &apps::scopes_of(&routes))
+                });
+                if cleared.is_err() {
+                    record(LogEvent::ClearingPostponed);
+                }
                 self.delivery_changes.send_replace(());
             }
             Ok(false) => {}
@@ -87,6 +95,7 @@ impl DaemonState {
                 .map_or(DEFAULT_SEND_LIFETIME, Duration::from_millis),
         };
         let now = self.clock.now();
+        let is_time_confirmed = self.is_time_confirmed();
         let Operation::Running {
             store,
             link: Some(link),
@@ -99,7 +108,7 @@ impl DaemonState {
         let kept = store
             .client_request(link.number, &session.scope, &request.client_id)
             .map_err(unusable)?;
-        match Repeat::of(kept.as_ref(), &asked, now) {
+        match Repeat::of(kept.as_ref(), &asked, is_time_confirmed.then_some(now)) {
             Repeat::Same(send) => Ok(send),
             Repeat::Conflict => Err(Rejection::Conflict),
             Repeat::New => self.accept_new(
@@ -110,11 +119,17 @@ impl DaemonState {
                     asked: &asked,
                 },
                 now,
+                is_time_confirmed,
             ),
         }
     }
 
-    fn accept_new(&mut self, request: &Request<'_>, now: SystemTime) -> Result<SendId, Rejection> {
+    fn accept_new(
+        &mut self,
+        request: &Request<'_>,
+        now: SystemTime,
+        is_time_confirmed: bool,
+    ) -> Result<SendId, Rejection> {
         // Whether or not Signal can be reached.
         let link = self.link_to_accept_for().ok_or(Rejection::Unavailable)?;
         let directory = Arc::clone(&self.directory.borrow());
@@ -161,7 +176,7 @@ impl DaemonState {
         let scopes: Vec<_> = directory.apps.iter().map(|app| app.scope.clone()).collect();
         let (store, _) = self.current_link(link).ok_or(Rejection::Unavailable)?;
         store
-            .accept_app_send(link, &accepted, &scopes, now)
+            .accept_app_send(link, &accepted, &scopes, now, is_time_confirmed)
             .map_err(|error| match error {
                 StoreError::Full | StoreError::LimitReached(_) => Rejection::Capacity,
                 _ => Rejection::Unavailable,

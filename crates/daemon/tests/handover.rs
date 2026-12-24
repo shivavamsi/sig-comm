@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use sig_comm_contract::control::{Answer, Request};
 use sig_comm_contract::notification::{Notification, Outcome};
 use sig_comm_contract::reload::Withdrawal;
+use sig_comm_contract::status::StatusReport;
 use sig_comm_core::client_request::{ClientId, TextFormat};
 use sig_comm_core::formatting::Part;
 use sig_comm_core::health::Warnings;
@@ -20,6 +21,7 @@ use sig_comm_core::name::Name;
 use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::send_request::Asked;
 use sig_comm_core::send_state::SendId;
+use sig_comm_core::submission_answer::SubmissionAnswer;
 use sig_comm_core::text_message::{EventId, TextMessage};
 use sig_comm_daemon::state::{DaemonState, StateCommand, TrustCommand};
 use sig_comm_daemon::state_thread::Worker;
@@ -29,7 +31,7 @@ use support::apps::{
     AGENT, ALEX, App, Moving, Receiving, SAM, TERMINAL, TWO_APPS, an_identity, approve,
     fill_waiting, installed, introduced, leave_room_for, link_of, wait_until,
 };
-use support::{Base, FIRST_ACCOUNT, FakeHost, asks, report, run_again};
+use support::{Base, FIRST_ACCOUNT, FakeHost, asks, decide, report, run_again};
 use tokio::sync::oneshot;
 
 /// The agent has both chats.
@@ -205,6 +207,157 @@ fn reports_sent_what_signal_answers_within_the_second() {
     assert_eq!(result.outcome, Outcome::Sent);
 }
 
+/// Longer than a change waits for an answer, and short of the time an answer is waited for at all.
+const LATE: Duration = Duration::from_millis(1_700);
+
+/// Starts an attempt to Alex, takes Alex's trust away before Signal has answered it, and returns
+/// the terminal's connection, which may send to Sam, with its scope.
+fn given_up_on(receiving: &mut Receiving, agent: &mut App, scope: &str) -> (App, String) {
+    receiving.sam_writes("hi");
+    let terminal = connected(receiving, TERMINAL, "terminal");
+    let before = receiving.signal.submissions();
+    agent
+        .send(scope, "c-late", "alex", "on its way", "")
+        .expect("accepted");
+    wait_until("the submission", || receiving.signal.submissions() > before);
+    let told = told(receiving, &untrust());
+    assert_eq!(told.uncertain_sends.len(), 1);
+    terminal
+}
+
+#[test]
+fn waits_as_signal_asked_though_the_answer_came_after_a_change_gave_up_on_it() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    let (mut agent, scope) = ready_to_send(&mut receiving);
+    receiving.signal.delay_submission_answers(LATE);
+    receiving
+        .signal
+        .answer_next_submission(SubmissionAnswer::WaitRequested(Duration::from_mins(1)));
+    let (mut terminal, other_scope) = given_up_on(&mut receiving, &mut agent, &scope);
+
+    terminal
+        .send(&other_scope, "t-1", "sam", "after", "")
+        .expect("accepted");
+
+    // Past the late answer, and time enough for a send that nothing holds.
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(receiving.signal.submissions(), 1);
+}
+
+#[test]
+fn sends_again_once_a_late_answer_shows_that_signal_took_the_allowed_attempt() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    let (mut agent, scope) = ready_to_send(&mut receiving);
+    receiving
+        .signal
+        .answer_next_submission(SubmissionAnswer::Challenged(None));
+    agent
+        .send(&scope, "c-1", "alex", "held", "")
+        .expect("accepted");
+    wait_until("the challenge", || receiving.signal.submissions() == 1);
+    receiving.signal.delay_submission_answers(LATE);
+    let (client, question) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+    assert_eq!(decide(client, &question, true), Answer::done());
+    // The allowed attempt is the one held, and it is what the change gives up on.
+    wait_until("the allowed attempt", || {
+        receiving.signal.submissions() == 2
+    });
+    receiving.sam_writes("hi");
+    let (mut terminal, other_scope) = connected(&receiving, TERMINAL, "terminal");
+    assert_eq!(told(&receiving, &untrust()).uncertain_sends.len(), 1);
+
+    terminal
+        .send(&other_scope, "t-1", "sam", "after", "")
+        .expect("accepted");
+
+    wait_until("the next send", || receiving.signal.submissions() == 3);
+}
+
+#[test]
+fn reports_an_unknown_outcome_although_the_app_takes_results_over_at_once() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    let (mut agent, scope) = ready_to_send(&mut receiving);
+    // Signal answers within the time the change waits, and does not say what became of it.
+    receiving
+        .signal
+        .delay_submission_answers(Duration::from_millis(300));
+    receiving
+        .signal
+        .answer_next_submission(SubmissionAnswer::InDoubt);
+    agent
+        .send(&scope, "c-1", "alex", "on its way", "")
+        .expect("accepted");
+    wait_until("the submission", || receiving.signal.submissions() == 1);
+
+    let told = thread::scope(|threads| {
+        let change = threads.spawn(|| told(&receiving, &untrust()));
+        // The change ends the connection, and the app is back at once.
+        assert!(agent.is_closed());
+        let (mut agent, _scope) = connected(&receiving, AGENT, "agent");
+        let result = agent.result();
+        agent.ack(&result.event_id).expect("taken over");
+        change.join().expect("told")
+    });
+
+    assert_eq!(told.stopped_sends, 1);
+    assert_eq!(told.uncertain_sends.len(), 1);
+}
+
+/// Only the terminal is left, which is what removing the agent leaves.
+const WITHOUT_AGENT: &str = r#"
+[apps.terminal]
+user_id = 503
+chats = ["sam"]
+"#;
+
+/// How many messages and results wait for any app.
+fn waiting_for_apps(receiving: &Receiving) -> u64 {
+    let (_client, answer) = asks(&receiving.base, &receiving.host, &Request::Status {});
+    let Answer::Ok { result } = answer else {
+        panic!("refused: {answer:?}");
+    };
+    let report = StatusReport::from_result(result).expect("a status");
+    let totals = report.facts.totals.expect("root sees totals");
+    totals.queue.expect("readable").waiting_events
+}
+
+#[test]
+fn keeps_no_result_for_an_app_that_was_removed_with_a_send_queued() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    let (mut agent, scope) = ready_to_send(&mut receiving);
+    receiving
+        .signal
+        .answer_next_submission(SubmissionAnswer::WaitRequested(Duration::from_mins(1)));
+    agent
+        .send(&scope, "c-1", "alex", "waits", "")
+        .expect("accepted");
+    wait_until("the submission", || receiving.signal.submissions() == 1);
+    // Past the answer, so that the part is queued again.
+    thread::sleep(Duration::from_millis(300));
+
+    receiving.base.write_settings(WITHOUT_AGENT);
+    assert_eq!(told(&receiving, &Request::Reload {}), took_back(0, 1));
+
+    assert_eq!(waiting_for_apps(&receiving), 0);
+}
+
+#[test]
+fn keeps_no_result_for_a_removed_app_whose_send_ends_after_the_change() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    let (mut agent, scope) = ready_to_send(&mut receiving);
+    receiving.signal.delay_submission_answers(LATE);
+    agent
+        .send(&scope, "c-1", "alex", "on its way", "")
+        .expect("accepted");
+    wait_until("the submission", || receiving.signal.submissions() == 1);
+
+    receiving.base.write_settings(WITHOUT_AGENT);
+    let told = told(&receiving, &Request::Reload {});
+
+    assert_eq!(told.uncertain_sends.len(), 1);
+    assert_eq!(waiting_for_apps(&receiving), 0);
+}
+
 #[test]
 fn never_completes_a_line_of_a_removed_contact_that_was_partly_written() {
     let mut receiving = Receiving::start(AGENT_HAS_BOTH);
@@ -307,9 +460,9 @@ fn changes_nothing_for_settings_with_one_error_among_valid_entries() {
     agent
         .send(&scope, "c-1", "alex", "later", "")
         .expect("accepted");
-    receiving
-        .base
-        .write_settings(&format!("{ALEX_MOVED}\n[apps.other]\nuser_id = 502\n"));
+    receiving.base.write_settings(&format!(
+        "{ALEX_MOVED}\n[apps.other]\nuser_id = 504\nchats = [\"alex\"]\n"
+    ));
 
     let (_client, answer) = asks(&receiving.base, &receiving.host, &Request::Reload {});
 
@@ -592,6 +745,7 @@ fn prepare(base: &Base, round: u32) -> SendId {
             &request,
             std::slice::from_ref(&scope),
             SystemTime::now(),
+            true,
         )
         .expect("accepted");
     SendId::from_bytes(id)

@@ -49,6 +49,8 @@ pub enum LogEvent {
     SendChallenged,
     /// How far a send has come could not be read or saved.
     SendNotSaved,
+    /// What a change of apps leaves behind could not be cleared, and is at the next one.
+    ClearingPostponed,
     /// A sent message did not reach our other devices.
     SyncFailed,
     /// A message from a contact could not be read, and the contact is asked to send it again.
@@ -79,6 +81,7 @@ impl LogEvent {
             | Self::SendDelayed(_)
             | Self::SendChallenged
             | Self::SendNotSaved
+            | Self::ClearingPostponed
             | Self::SyncFailed
             | Self::ResendRequested
             | Self::RepairUsedUp
@@ -142,6 +145,7 @@ impl fmt::Display for LogEvent {
             }
             Self::SendChallenged => "send-held cause=verification-required",
             Self::SendNotSaved => "send-failed cause=data",
+            Self::ClearingPostponed => "clearing-postponed cause=data",
             Self::SyncFailed => "sync-failed",
             Self::ResendRequested => "message-unreadable repair=asked",
             Self::RepairUsedUp => "message-unreadable repair=limit-reached",

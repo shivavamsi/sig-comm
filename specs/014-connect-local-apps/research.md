@@ -13,9 +13,11 @@
 
 ## R2. Administrator accounts as apps
 
-- **Decision**: Refuse accounts in the `admin` group as well as root
-- **Rationale**: Such an account could use `sudo` and reach administrator functions
-- **Alternatives considered**: Refusing only root
+- **Decision**: Accept them. Refuse root and service accounts. Changed on 2026-12-23
+- **Rationale**: The agreed design runs apps under the person's own login, which often administers the Mac
+- **Trade-off**: Such an app reaches administrator functions if it can use `sudo`: with passwordless
+  `sudo`, or in a terminal where a password was typed in the last 5 minutes (the macOS default)
+- **Alternatives considered**: Refusing `admin` members, which needs another Mac account for every app
 
 ## R3. Queue shares
 

@@ -2,11 +2,13 @@
 
 **Spec**: [spec.md](spec.md) | **Date**: 2026-12-21
 
-## R1. Own account
+## R1. Which account
 
-- **Decision**: The operator runs `sudo -u <terminal account> sig-comm chat <alias>`
-- **Rationale**: The operating system then identifies the terminal like any app
-- **Alternatives considered**: Letting administrators act as the terminal breaks IPC-2
+- **Decision**: The terminal runs under the account set for it, usually the person's own login. Changed on
+  2026-12-23
+- **Rationale**: The operating system names the caller either way, and no extra Mac account is needed
+- **Alternatives considered**: An account for the terminal alone, run with `sudo -u`. Still possible, and
+  keeps it apart from other apps
 
 ## R2. Lost answer to `send`
 

@@ -475,6 +475,10 @@ fn heed(
             Ok(Some(*length))
         }
         SubmissionAnswer::Challenged(length) => {
+            // It holds every chat, and the one attempt the administrator may allow.
+            if let Some(length) = length {
+                hold_for(store, *length, now)?;
+            }
             hold_for_verification(store, link)?;
             Ok(*length)
         }
@@ -628,6 +632,13 @@ impl DaemonState {
     /// Ends what is left of `sends`, whose answer did not come while a change waited for it.
     /// Returns how many were stopped, and which of those Signal may have taken.
     pub(super) fn abandon_sends(&mut self, sends: &[SendId]) -> Option<(u64, Vec<SendId>)> {
+        // Their results go to the apps once this change has had its say.
+        for send in sends {
+            let held = self.awaited_by_change.iter().position(|held| held == send);
+            if let Some(held) = held {
+                self.awaited_by_change.swap_remove(held);
+            }
+        }
         let Operation::Running {
             store,
             link: Some(link),
@@ -1059,6 +1070,12 @@ impl DaemonState {
         let Some(part) = parts.iter().find(|part| {
             part.send.id == send && part.number == number && part.state == PartState::Attempting
         }) else {
+            // A change gave up on this part, and its outcome stays unknown. What Signal asks, or
+            // no longer asks, holds all the same.
+            heed(store, link, answer, now)?;
+            if *answer == SubmissionAnswer::Accepted {
+                end_verification(store, link)?;
+            }
             return Ok(());
         };
         if *answer == SubmissionAnswer::Accepted {

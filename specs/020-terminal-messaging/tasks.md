@@ -13,7 +13,7 @@
 ## Phase 1: Setup
 
 - [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/020-terminal-messaging/spec.md` and `specs/020-terminal-messaging/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Require completion of 017 and 019 in `specs/020-terminal-messaging/plan.md`. Use the root-provisioned ordinary terminal UID with an explicit test route and compare `specs/020-terminal-messaging/contracts/messaging-commands.md` with the app contract.
+- [ ] T002 Require completion of 017 and 019 in `specs/020-terminal-messaging/plan.md`. Use the configured terminal UID with an explicit test route and compare `specs/020-terminal-messaging/contracts/messaging-commands.md` with the app contract.
 
 ## Phase 2: Foundation (blocking)
 
@@ -40,7 +40,7 @@
 ### Implementation for User Story 1
 
 - [X] T007 [US1] Render safe indented local-time messages and complete result counts in `crates/cli/src/display.rs`. Use the ACI fallback and visible control codes. Flush before acknowledging in `crates/cli/src/messaging_session.rs`.
-- [X] T008 [US1] Implement bounded input and connection handling in `crates/cli/src/commands/chat.rs`. Send nonempty lines only to the selected chat. Register commands in `crates/cli/src/main.rs` and document the dedicated account, routes, shell history and scrollback in `docs/terminal.md`.
+- [X] T008 [US1] Implement bounded input and connection handling in `crates/cli/src/commands/chat.rs`. Send nonempty lines only to the selected chat. Register commands in `crates/cli/src/main.rs` and document the account, routes, shell history and scrollback in `docs/terminal.md`.
 - [X] T009 [US1] Run both focused checks and the independent test for US1 in `specs/020-terminal-messaging/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Read messages without losing any (Priority: P1)

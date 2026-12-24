@@ -308,6 +308,30 @@ fn holds_again_when_the_allowed_attempt_is_not_accepted() {
 }
 
 #[test]
+fn keeps_the_wait_that_came_with_a_verification_request_for_every_chat() {
+    let clock = Moving::new();
+    let mut receiving = Receiving::start_at(TWO_APPS, Arc::<Moving>::clone(&clock));
+    receiving.sam_writes("hello terminal");
+    let (mut app, scope) = agent(&mut receiving);
+    let mut terminal = receiving.connect(TERMINAL);
+    let other_scope = terminal.introduce("terminal").scope_id;
+    receiving
+        .signal
+        .answer_next_submission(SubmissionAnswer::Challenged(Some(A_MINUTE)));
+    assert!(send(&mut app, &scope, "first").is_ok());
+    submissions_stay(&receiving, 1);
+    assert!(terminal.send(&other_scope, "t-1", "sam", "t-1", "").is_ok());
+
+    assert_eq!(allow_one_attempt(&receiving, true), Answer::done());
+
+    // The administrator allows an attempt, not one before the time Signal named.
+    submissions_stay(&receiving, 1);
+    clock.move_on(A_MINUTE + Duration::from_secs(1));
+    assert!(send(&mut app, &scope, "later").is_ok());
+    wait_until("the allowed attempt", || receiving.signal.submissions() > 1);
+}
+
+#[test]
 fn never_repeats_an_allowed_attempt_whose_outcome_is_unknown() {
     let mut receiving = Receiving::start(TWO_APPS);
     let (mut app, _scope) = challenged(&mut receiving);

@@ -132,7 +132,7 @@ fn accept_with(
             parts: &texts,
         },
     };
-    store.accept_app_send(link, &request, &[agent(), bot()], now)
+    store.accept_app_send(link, &request, &[agent(), bot()], now, true)
 }
 
 fn accept(
@@ -202,10 +202,10 @@ fn keeps_what_was_asked_until_the_send_has_its_result_and_then_only_the_id() {
     assert_eq!(kept(&store, link, &bot(), "reply-1"), None);
     assert_eq!(store.app_sends(link), Ok(vec![(send_id(1), agent())]));
     assert_eq!(store.unfinished_parts(link).expect("read").len(), 1);
-    assert_eq!(store.conclude_app_sends(link, at(15)), Ok(false));
+    assert_eq!(store.conclude_app_sends(link, at(15), &[]), Ok(false));
 
     send_it(&mut store, link, 1);
-    assert_eq!(store.conclude_app_sends(link, at(20)), Ok(true));
+    assert_eq!(store.conclude_app_sends(link, at(20), &[]), Ok(true));
 
     let ended = Kept::Ended {
         send: send_id(1),
@@ -228,7 +228,7 @@ fn keeps_what_was_asked_until_the_send_has_its_result_and_then_only_the_id() {
     };
     assert_eq!(results_owed(&store, link, &agent()), [result]);
     // Looking again makes no second result.
-    assert_eq!(store.conclude_app_sends(link, at(30)), Ok(false));
+    assert_eq!(store.conclude_app_sends(link, at(30), &[]), Ok(false));
     assert_eq!(results_owed(&store, link, &agent()).len(), 1);
 }
 
@@ -263,7 +263,9 @@ fn lets_a_client_id_go_a_day_after_its_result() {
     let (_folder, mut store, link) = linked("day");
     accept(&mut store, link, &agent(), "a", 1, at(10)).expect("accepted");
     send_it(&mut store, link, 1);
-    store.conclude_app_sends(link, at(20)).expect("concluded");
+    store
+        .conclude_app_sends(link, at(20), &[])
+        .expect("concluded");
     let just_before = at(20) + CLIENT_ID_WINDOW - A_MILLISECOND;
 
     accept(&mut store, link, &agent(), "b", 2, just_before).expect("accepted");
@@ -300,7 +302,9 @@ fn gives_a_client_id_used_again_after_its_day_to_the_new_send() {
         .expect("accepted");
         send_it(&mut store, link, number);
         let ended = at(20 + u64::from(number));
-        store.conclude_app_sends(link, ended).expect("concluded");
+        store
+            .conclude_app_sends(link, ended, &[])
+            .expect("concluded");
     }
 
     let later = at(30) + CLIENT_ID_WINDOW;
@@ -312,7 +316,7 @@ fn gives_a_client_id_used_again_after_its_day_to_the_new_send() {
     };
     assert_eq!(kept(&store, link, &agent(), "id-6"), Some(unfinished));
     // Its old place in the order went with it.
-    store.conclude_app_sends(link, later).expect("looked");
+    store.conclude_app_sends(link, later, &[]).expect("looked");
     assert_eq!(count(&store, Collection::ClientIdOrder), 1);
 }
 
@@ -405,7 +409,9 @@ fn forgets_what_apps_asked_when_the_account_is_linked_anew() {
     let (_folder, mut store, link) = linked("relinked");
     accept(&mut store, link, &agent(), "finished", 1, at(10)).expect("accepted");
     send_it(&mut store, link, 1);
-    store.conclude_app_sends(link, at(20)).expect("concluded");
+    store
+        .conclude_app_sends(link, at(20), &[])
+        .expect("concluded");
     accept(&mut store, link, &agent(), "waiting", 2, at(30)).expect("accepted");
 
     activate(&mut store);
@@ -444,7 +450,9 @@ fn keeps_a_quote_until_the_send_has_its_result() {
     assert!(matches!(read(&mut store), Ok(Ok(Some(found))) if found == quoted));
 
     send_it(&mut store, link, 1);
-    store.conclude_app_sends(link, at(20)).expect("concluded");
+    store
+        .conclude_app_sends(link, at(20), &[])
+        .expect("concluded");
     assert!(matches!(read(&mut store), Ok(Ok(None))));
 }
 

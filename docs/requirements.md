@@ -67,8 +67,8 @@ Signal account  <-->  sig-commd (_sigcomm)  <-->  local apps via Unix socket
   without a live account. No external runtime services beyond Signal. No remote management or telemetry.
 - On macOS use a hidden, non-interactive service account `_sigcomm` with no usable password, login shell,
   desktop session or home directory. It must stay out of the login screen and normal user list.
-  Each app runs as a different nonprivileged OS user provisioned by the administrator. The daemon
-  installer must leave those app accounts intact. See IPC-2.
+  It is the only account sig-comm needs. An app may run under the person's own login, and the daemon
+  installer must leave app accounts intact. See IPC-2.
 - Only administrators may replace binaries, launch settings, configuration or the app-to-user mapping.
   Only the daemon writes its private state. Admin commands use a separate local control path that authenticates
   the caller's effective UID as root. No app method may reach it. A compromised administrator or daemon
@@ -159,14 +159,14 @@ route exists. New messages can flow immediately once both conditions hold. The i
 be resent. Use `verify` after an identity change. Accept group invitations on the primary phone,
 review membership and trust the group. `confirm-group` shows changes and requires interactive
 confirmation before resuming group sends. `list` shows current trust, suspension and routing.
-`reload` validates administrator-owned configuration (app names, dedicated UIDs, routes and limits).
+`reload` validates administrator-owned configuration (app names, UIDs, routes and limits).
 `status` is available to configured users and administrators. Only root sees global queue totals.
 No view includes message content, identities or pending names.
 
 ### Terminal messaging
 
 - **CLI-1** Ship `terminal` in the existing `sig-comm` CLI. Run messaging commands on demand under
-  its dedicated nonprivileged UID, separate from root, `_sigcomm` and every other app. Use the
+  the UID configured for it, which may be the person's own login and never root or `_sigcomm`. Use the
   same socket, `hello`, trust checks, queues and limits as other apps. No extra background process,
   administrative privileges or direct database access. Document how to run as the configured UID.
 - **CLI-2** The administrator explicitly maps each desired chat to `terminal` under IN-5. A standalone
@@ -289,9 +289,10 @@ Three acknowledgements have different meanings.
 - **IPC-1** Use `/Library/Application Support/sig-comm/run/sig-comm.sock`. Only configured users,
   administrators and the service account may traverse the run directory. Apps cannot replace the
   socket or access private storage. Clients verify the daemon peer before sending content.
-- **IPC-2** Each app must run under a dedicated, nonprivileged OS user ID (UID). Reject shared
-  UIDs, root and the daemon UID at configuration validation. Obtain the peer UID from the OS
-  and reject `hello` unless the claimed app matches its unique mapping. Allow one active connection
+- **IPC-2** Each app runs under the OS user ID (UID) configured for it. It may be a person's own
+  login, an administrator's included, and several apps may share it. Reject root, the daemon UID and
+  other service accounts at configuration validation. Obtain the peer UID from the OS and reject
+  `hello` unless the claimed app is configured for that UID. Allow one active connection
   per app. Reject a second connection without evicting the first. On UID removal or change,
   invalidate affected connections and routes before accepting further requests. Never transfer
   another app's outstanding events to a reassigned UID.
@@ -383,7 +384,7 @@ may delay access until the volume is unlocked. Do not promise uninterrupted over
 | Stranger or forged sender | TR-1–TR-8. A sender can still consume connection and parsing resources. |
 | Mistaken first approval or compromised device | TR-5 trusts the identity approved by the operator. A mistaken initial approval or compromise without an identity change can go undetected. |
 | Group information disclosure | TR-3–TR-4. Every current member can reach the app and read group replies. Check the sender and chat before taking action. |
-| Compromised local app | IPC-2 isolates dedicated app UIDs. Any other process running as that app's UID can still use all of its routes. |
+| Compromised local app | IPC-2 keeps apps under different UIDs apart. Any process running as an app's UID can use all routes of every app configured for that UID. |
 | Stale, malicious or repeated requests | IN-2, IN-3 and IPC-5 support app checks. The daemon never authorizes an action. |
 | Lost Mac or leaked diagnostics | NF-7 limits logging. With FileVault off or unverified, protection of stored keys and queued data cannot be assumed. Apps control their own copies. |
 | Protocol drift, crashes and outages | SP-1–SP-5 and section 5. The daemon cannot restore messages that expired upstream. |
@@ -456,7 +457,7 @@ Record failures and any unsupported behavior. Simulated tests alone cannot estab
 | Lose Signal's response midway through a multipart send and restart | Report one durable `unknown` result. No retry or later part is sent, even after app reconnect or repeat submission with the original ID. |
 | Approve a new contact, change its identity, then attempt to re-add it | The first approval activates a mapped chat immediately. Only verification of the new identity ends suspension. |
 | Join an approved group without a direct route, then leave | Group input works immediately upon confirmed membership. Direct access stays closed. Group sends pause until audience confirmation. Input stops on departure. |
-| Configure two apps with one UID or try to claim another app's name | Reject the invalid mapping or handshake. Neither app can read, send or acknowledge on the other's routes. |
+| Claim an app that is not configured for the caller's UID | Reject the handshake. The caller cannot read, send or acknowledge on that app's routes. |
 | Send to a trusted contact, a trusted group, then a list of both | Each authorized single chat is accepted. The list is rejected before queuing anything. |
 | Revoke or remap while offline, reuse an alias, then reconnect | No old payload reaches the replacement identity, app or group. Affected sends have terminal results. |
 | Send 20 then 21 messages in a minute, 65,536 then 65,537 bytes, five then six parts | Accept the boundary in independent tests. Discard excess input with counters. Reject an oversized outbound request in full. |
@@ -481,7 +482,7 @@ Record failures and any unsupported behavior. Simulated tests alone cannot estab
 | Platforms | Ship macOS first, keep Linux CI and defer Windows until needed. | PF-1, PF-2 |
 | Group senders | All current members of an approved group may participate in that group. | TR-3, TR-4 |
 | Terminal messaging | Use the built-in terminal client alone or alongside other apps on distinct routes. | CLI-1–CLI-4 |
-| Local isolation | Each app requires its own OS user ID. | IPC-2 |
+| Local isolation | Apps may run under a person's login and share it. A separate OS user keeps an app apart. | IPC-2 |
 | Storage | Configurable data budget with a 50 MB default. | NF-8 |
 | Uncertain sends | Stop and report `unknown`. The app decides whether to send again. | OUT-5 |
 | Contact trust | Trust on CLI approval. Require verification after an identity change. | TR-5 |

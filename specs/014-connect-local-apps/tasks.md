@@ -84,7 +84,10 @@
 
 - [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify no socket replacement, cross-UID access or starvation under stalled clients and verify stale socket cleanup.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/014-connect-local-apps/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/014-connect-local-apps/spec.md`. List failures and skipped checks with reasons.
-- [ ] T021 Exercise `specs/014-connect-local-apps/quickstart.md` with real separate accounts on macOS, verify isolation and startup after a stale socket, and measure authenticated hello within 100 ms. Record M2 connection evidence in `docs/evidence/m2.md`. Time the first assignment through reload against the two-minute limit. Use prepared frames until 015.
+- [ ] T021 Exercise `specs/014-connect-local-apps/quickstart.md` with the daemon under its own account and the apps under a real login on macOS, using `nobody` for the refusal. Verify startup after a stale socket, and measure authenticated hello within 100 ms. Record M2 connection evidence in `docs/evidence/m2.md`. Time the first assignment through reload against the two-minute limit. Use prepared frames until 015.
+- [X] T022 Let apps run under a person's login, an administrator's included, and share it (IPC-2,
+  constitution 2.0.0, 2026-12-23). Tests in `crates/core/tests/settings.rs` and
+  `crates/daemon/tests/app_connections.rs`. This replaces the account rules in T003, T005 and T011.
 
 ## Dependencies & Execution Order
 

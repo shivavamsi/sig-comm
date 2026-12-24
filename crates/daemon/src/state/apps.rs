@@ -2,19 +2,21 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use sig_comm_contract::notification::{BlockedReason, Connection, Health};
 use sig_comm_contract::rejection::Rejection;
 use sig_comm_contract::reload::{Removal, RemovedApp};
 use sig_comm_contract::request::SendRequest;
 use sig_comm_core::assignment::{
-    AssignmentId, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
+    AccountIdentity, AssignmentId, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
 };
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::fair_share::{self, Usage};
 use sig_comm_core::host::{Account, HostSystem};
 use sig_comm_core::limits::Collection;
-use sig_comm_core::link::AccountId;
+use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::name::Name;
 use sig_comm_core::readiness::BlockReason;
 use sig_comm_core::replay::Replay;
@@ -26,6 +28,7 @@ use sig_comm_store::{LinkRecord, Owner, Store, StoreError, WaitingText};
 use tokio::sync::{oneshot, watch};
 
 use super::{Condition, DaemonState, Operation};
+use crate::log_files::record;
 
 /// What the sockets go by: who may connect, and what each connected app still has.
 #[derive(Debug, Default)]
@@ -39,9 +42,14 @@ pub struct Directory {
 }
 
 impl Directory {
+    /// The apps that run as `user_id`, which may be several.
+    pub fn apps_of(&self, user_id: u32) -> impl Iterator<Item = &Admitted> {
+        self.apps.iter().filter(move |app| app.user_id == user_id)
+    }
+
     #[must_use]
-    pub fn app_of(&self, user_id: u32) -> Option<&Admitted> {
-        self.apps.iter().find(|app| app.user_id == user_id)
+    pub fn app_of(&self, user_id: u32, name: &Name) -> Option<&Admitted> {
+        self.apps_of(user_id).find(|app| app.name == *name)
     }
 }
 
@@ -52,6 +60,8 @@ pub struct Admitted {
     pub user_id: u32,
     /// The account's name when it was admitted, which a removed or reused account no longer has.
     pub account_name: String,
+    /// What a new account gets anew, even under the same name and user ID.
+    pub identity: AccountIdentity,
     pub scope: ScopeId,
     pub chats: Vec<(AccountId, AssignmentId)>,
 }
@@ -133,7 +143,7 @@ pub enum Reloaded {
 
 /// What the settings lead to, worked out before anything is changed.
 pub(super) struct Planned {
-    plan: Plan,
+    pub(super) plan: Plan,
     account_names: Vec<(Name, String)>,
     /// The apps that a reload would take their waiting events from.
     pub(super) removed: Vec<RemovedApp>,
@@ -179,7 +189,7 @@ fn refusal(refused: RouteRefusal) -> BlockReason {
         RouteRefusal::Unverifiable(app) => (
             app,
             "user_id",
-            Problem::NotAnOrdinaryAccount(Account::Unknown),
+            Problem::NotAPersonsAccount(Account::Unknown),
         ),
         RouteRefusal::Untrusted(app) => (app, "chats", Problem::UntrustedChat),
         RouteRefusal::NoRandomness => return BlockReason::DataUnavailable,
@@ -209,6 +219,46 @@ fn declared(app: &App, host: &dyn HostSystem, trusted: &[(Name, AccountId)]) -> 
         identity,
         chats,
     }
+}
+
+/// Saves the assignments of `link`: the one step of a change that may still refuse it.
+pub(super) fn keep_routes(
+    store: &mut Store,
+    link: LinkNumber,
+    routes: &Routes,
+) -> Result<(), BlockReason> {
+    let data = |_cause: StoreError| BlockReason::DataUnavailable;
+    if store.routes(link).map_err(data)? != *routes {
+        store.save_routes(link, routes).map_err(data)?;
+    }
+    Ok(())
+}
+
+/// The scope of each app that `routes` has.
+pub(super) fn scopes_of(routes: &Routes) -> Vec<ScopeId> {
+    routes
+        .apps
+        .iter()
+        .map(|binding| binding.scope.clone())
+        .collect()
+}
+
+/// Takes away what `routes` no longer cover, and adds to `withdrawn` what that took back.
+fn clear_unrouted(
+    store: &mut Store,
+    link: LinkNumber,
+    routes: &Routes,
+    apps: &[Name],
+    now: SystemTime,
+    withdrawn: &mut Withdrawn,
+) -> Result<(), StoreError> {
+    // In this order, a stop in between leaves only what no app can be given.
+    store.tie_events(link, routes)?;
+    withdrawn.discarded_messages = store.withdraw_unrouted(link, routes, now)?;
+    // Before the results, so that those of a removed app go with the others.
+    withdrawn.add(store.stop_unrouted_sends(link, routes)?);
+    store.discard_results_outside(link, &scopes_of(routes))?;
+    store.forget_counts_outside(apps)
 }
 
 pub(super) fn plan_routes(
@@ -289,7 +339,6 @@ impl DaemonState {
         else {
             return Ok(withdrawn);
         };
-        let data = |_cause: StoreError| BlockReason::DataUnavailable;
         let Planned {
             plan,
             account_names,
@@ -297,35 +346,18 @@ impl DaemonState {
         } = planned;
         if let Some(link) = link {
             let number = link.number;
-            if store.routes(number).map_err(data)? != plan.routes {
-                store.save_routes(number, &plan.routes).map_err(data)?;
-            }
-            // In this order, a stop in between leaves only what no app can be given.
-            let scopes: Vec<ScopeId> = plan
-                .routes
-                .apps
-                .iter()
-                .map(|binding| binding.scope.clone())
-                .collect();
-            store.tie_events(number, &plan.routes).map_err(data)?;
-            withdrawn.discarded_messages = store
-                .withdraw_unrouted(number, &plan.routes, now)
-                .map_err(data)?;
-            // Before the results, so that those of a removed app go with the others.
-            withdrawn.add(
-                store
-                    .stop_unrouted_sends(number, &plan.routes)
-                    .map_err(data)?,
-            );
-            store
-                .discard_results_outside(number, &scopes)
-                .map_err(data)?;
+            keep_routes(store, number, &plan.routes)?;
             let apps: Vec<Name> = settings
                 .apps()
                 .iter()
                 .map(|app| app.name().clone())
                 .collect();
-            store.forget_counts_outside(&apps).map_err(data)?;
+            // The change stands from here on. What cannot be cleared now, no app can be given
+            // or send, and the next start or reload clears it.
+            let cleared = clear_unrouted(store, number, &plan.routes, &apps, now, &mut withdrawn);
+            if cleared.is_err() {
+                record(LogEvent::ClearingPostponed);
+            }
             self.routes = plan.routes;
             self.admitted = plan.admitted;
         } else {
@@ -459,6 +491,7 @@ impl DaemonState {
             name: binding.name.clone(),
             user_id: binding.user_id,
             account_name: account_name.clone(),
+            identity: binding.identity,
             scope: binding.scope.clone(),
             chats,
         })
@@ -520,12 +553,12 @@ impl DaemonState {
         chat: Option<&Name>,
     ) -> Result<Welcome, Rejection> {
         let directory = Arc::clone(&self.directory.borrow());
-        let admitted = directory.app_of(user_id).filter(|admitted| {
+        let admitted = directory.app_of(user_id, app).filter(|admitted| {
             let identity = self
                 .routes
                 .binding(&admitted.name)
                 .map(|bound| bound.identity);
-            admitted.name == *app && self.host.account_identity(user_id) == identity
+            self.host.account_identity(user_id) == identity
         });
         let Some(admitted) = admitted else {
             return Err(Rejection::WrongApp);

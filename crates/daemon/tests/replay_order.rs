@@ -11,26 +11,37 @@ use std::time::{Duration, SystemTime};
 use sig_comm_contract::control::{Answer, Request};
 use sig_comm_contract::notification::{MessageNotice, Notification};
 use sig_comm_contract::reload::{Removal, RemovedApp};
+use sig_comm_contract::status::{StatusReport, Totals};
 use sig_comm_core::assignment::AccountIdentity;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::host::{Caller, ROOT_USER};
+use sig_comm_core::limits::Collection;
 use sig_comm_core::link::AccountId;
+use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
 use sig_comm_core::trust::ApprovalId;
 use sig_comm_daemon::app_socket::AppLimits;
-use sig_comm_store::StoreError;
+use sig_comm_signal::simulation::messages::Written;
+use sig_comm_store::{Purpose, Store, StoreError};
 use support::apps::{
-    AGENT, ALEX, App, Moving, Receiving, SAM, TERMINAL, TWO_APPS, installed, introduced, link_of,
-    link_to, wait_until,
+    AGENT, ALEX, App, Moving, Receiving, SAM, TERMINAL, TWO_APPS, an_identity, approve, installed,
+    introduced, link_of, link_to, wait_until,
 };
 use support::{
-    Base, FakeHost, RunningDaemon, asks, decide, discarding, removal_of, set, surroundings,
+    Base, FIRST_ACCOUNT, FakeHost, RunningDaemon, asks, decide, discarding, removal_of, set,
+    surroundings,
 };
 
 const TERMINAL_ALONE: &str = r#"
 [apps.terminal]
 user_id = 503
 chats = ["sam"]
+"#;
+
+const TERMINAL_TAKES_ALEX: &str = r#"
+[apps.terminal]
+user_id = 503
+chats = ["sam", "alex"]
 "#;
 
 /// Saves messages of `chat` as receiving would have, one for each number.
@@ -234,6 +245,181 @@ fn releases_no_text_once_trust_is_gone() {
     drop(daemon);
 }
 
+/// Leaves no room to record one more suspension.
+fn fill_suspensions(base: &Base) {
+    let mut store = base.store();
+    let numbers: Vec<u16> = (0..1_000).collect();
+    for chunk in numbers.chunks(100) {
+        store
+            .write(Purpose::Completion, |transaction| {
+                for number in chunk {
+                    let mut other = [0xee; 16];
+                    other[..2].copy_from_slice(&number.to_be_bytes());
+                    let key = Store::suspension_key(FIRST_ACCOUNT, AccountId::from_bytes(other));
+                    transaction.put_record(Collection::Suspensions, &key, &[5; 33])?;
+                }
+                Ok(())
+            })
+            .expect("saved");
+    }
+}
+
+#[test]
+fn releases_no_text_of_a_contact_whose_suspension_cannot_be_saved() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    receiving.alex_writes("written before the identity changed");
+    receiving.stop();
+    fill_suspensions(&receiving.base);
+    receiving.restart();
+
+    receiving.alex.change_identity();
+    receiving
+        .alex
+        .start_session(FIRST_ACCOUNT, OurIdentity::Account);
+    let envelope = receiving.alex.writes(&Written::text("and after it"));
+    receiving.signal.send(&envelope);
+    wait_until("the suspension to fail", || {
+        !receiving.daemon().status().ready
+    });
+    let mut agent = receiving.connect(AGENT);
+    agent.introduce("agent");
+
+    assert_eq!(replay(&mut agent), []);
+}
+
+/// Fills the storage, the reserve included, down to where no record can take another page.
+fn leave_no_page(base: &Base) {
+    let mut store = base.store();
+    store.set_budget(7_000_000).expect("a smaller budget");
+    let mut key = 0_u32;
+    for size in [200_000, 4_000, 100] {
+        let value = vec![7; size];
+        loop {
+            let filler = [[0xff; 8].as_slice(), &key.to_be_bytes()].concat();
+            let written = store.write(Purpose::Completion, |transaction| {
+                transaction.put_record(Collection::ProtocolRecords, &filler, &value)
+            });
+            key += 1;
+            if written == Err(StoreError::Full) {
+                break;
+            }
+            written.expect("saved");
+        }
+    }
+}
+
+#[test]
+fn keeps_everything_as_it_was_when_the_new_assignments_find_no_room() {
+    let small = format!("data_budget_mb = 7\n{TWO_APPS}");
+    let mut receiving = Receiving::start(&small);
+    receiving.stop();
+    // So many chats that their assignments need pages of their own.
+    let contacts: Vec<(AccountId, String)> = (0..200_u16)
+        .map(|number| {
+            let mut id = [0xcc; 16];
+            id[..2].copy_from_slice(&number.to_be_bytes());
+            (AccountId::from_bytes(id), format!("c{number}"))
+        })
+        .collect();
+    let approved: Vec<_> = contacts
+        .iter()
+        .map(|(account, name)| (*account, name.as_str(), an_identity()))
+        .collect();
+    approve(&receiving.base, &approved);
+    leave_no_page(&receiving.base);
+    receiving.restart();
+    let chats: Vec<String> = contacts
+        .iter()
+        .map(|(_, name)| format!("\"{name}\""))
+        .collect();
+    let wanted = small.replace(r#"["sam"]"#, &format!("[\"sam\", {}]", chats.join(", ")));
+    receiving.base.write_settings(&wanted);
+
+    let (_client, reloaded) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+
+    assert!(!matches!(reloaded, Answer::Ok { .. }), "{reloaded:?}");
+    let (mut terminal, scope) = {
+        let (client, hello) = introduced(
+            &receiving.base.layout(),
+            &receiving.host,
+            TERMINAL,
+            "terminal",
+            None,
+        );
+        (client, hello.scope_id)
+    };
+    assert!(terminal.send(&scope, "c-1", "c0", "hi", "").is_err());
+}
+
+/// What only root is told of the daemon.
+fn totals(receiving: &Receiving) -> Totals {
+    let (_client, status) = asks(&receiving.base, &receiving.host, &Request::Status {});
+    let Answer::Ok { result } = status else {
+        panic!("refused: {status:?}");
+    };
+    let report = StatusReport::from_result(result).expect("a status");
+    report.facts.totals.expect("root sees totals")
+}
+
+#[test]
+fn keeps_the_settings_in_force_when_the_assignments_cannot_be_saved() {
+    let small = format!("data_budget_mb = 7\n{TWO_APPS}");
+    let mut receiving = Receiving::start(&small);
+    receiving.stop();
+    {
+        let mut store = receiving.base.store();
+        let link = link_of(&store);
+        // As many records as there may be, none of them this link's, so none can be added.
+        store
+            .write(Purpose::Completion, |transaction| {
+                transaction.delete_record(Collection::Routes, &link.key(&[]))?;
+                transaction.put_record(Collection::Routes, &[0xff; 9], &[0])?;
+                transaction.put_record(Collection::Routes, &[0xff; 10], &[0])
+            })
+            .expect("saved");
+    }
+    receiving.restart();
+    receiving
+        .base
+        .write_settings(&small.replace("mb = 7", "mb = 8"));
+
+    let (_client, reloaded) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+
+    assert!(!matches!(reloaded, Answer::Ok { .. }), "{reloaded:?}");
+    let storage = totals(&receiving).storage.expect("readable");
+    assert_eq!(storage.budget_bytes, 7_000_000);
+}
+
+#[test]
+fn puts_saved_assignments_in_force_although_clearing_up_after_them_fails() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    receiving.stop();
+    {
+        let mut store = receiving.base.store();
+        let link = link_of(&store);
+        // A result that cannot be read, which clearing up after a change comes upon.
+        store
+            .write(Purpose::Completion, |transaction| {
+                transaction.put_record(Collection::AppResults, &link.key(&[0; 8]), b"?")
+            })
+            .expect("saved");
+    }
+    receiving.restart();
+    receiving.base.write_settings(
+        &TWO_APPS
+            .replace(r#"["sam"]"#, "[]")
+            .replace(r#"["alex"]"#, r#"["alex", "sam"]"#),
+    );
+
+    let (_client, reloaded) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+
+    assert!(matches!(reloaded, Answer::Ok { .. }), "{reloaded:?}");
+    assert_eq!(
+        totals(&receiving).apps.keys().collect::<Vec<_>>(),
+        ["agent", "terminal"]
+    );
+}
+
 #[test]
 fn removes_an_app_with_waiting_events_only_once_the_administrator_agrees() {
     let (base, host) = admitted();
@@ -318,6 +504,29 @@ fn keeps_the_events_of_an_app_that_was_removed_while_the_daemon_was_stopped() {
 }
 
 #[test]
+fn keeps_what_waits_when_a_removed_apps_chat_was_given_to_another() {
+    let (base, host) = admitted();
+    leave(&base, ALEX, &[1], None, 1);
+    base.write_settings(TERMINAL_TAKES_ALEX);
+    drop(RunningDaemon::start(&base, Arc::clone(&host)));
+    assert_eq!(waiting(&base), 1, "a start discards nothing");
+
+    let daemon = RunningDaemon::start(&base, Arc::clone(&host));
+    let mut terminal = introduced(&base.layout(), &host, TERMINAL, "terminal", None).0;
+    assert_eq!(replay(&mut terminal), [], "not the new owner's yet");
+    drop(terminal);
+
+    let (client, question) = asks(&base, &host, &Request::Reload {});
+    assert_eq!(removal_of(&question).apps[0].waiting_events, 1);
+    assert_eq!(decide(client, &question, true), discarding(1));
+    drop(daemon);
+    let store = base.store();
+    let assigned = store.routes(link_of(&store)).expect("read");
+    let owner = assigned.assignment_of(ALEX).expect("assigned");
+    assert_eq!(owner.app.as_str(), "terminal");
+}
+
+#[test]
 fn gives_an_account_made_anew_nothing_of_the_one_before_it() {
     let (base, host) = admitted();
     leave(&base, ALEX, &[1], None, 1);
@@ -338,6 +547,32 @@ fn gives_an_account_made_anew_nothing_of_the_one_before_it() {
     assert_eq!(replay(&mut new), []);
     assert_eq!(new.ack(&old), Err("unknown_event"));
     drop(daemon);
+}
+
+/// The same name and user ID, and another account behind them.
+fn make_anew(host: &FakeHost, user_id: u32) {
+    let identity = AccountIdentity::from_bytes([0x77; 16]);
+    let mut identities = host.identities.lock().expect("unpoisoned");
+    identities.insert(user_id, Some(identity));
+}
+
+#[test]
+fn gives_and_takes_nothing_over_a_connection_of_an_account_made_anew() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    let mut agent = receiving.connect(AGENT);
+    agent.introduce("agent");
+    agent.replayed();
+    let mut terminal = receiving.connect(TERMINAL);
+    terminal.introduce("terminal");
+    terminal.replayed();
+
+    make_anew(&receiving.host, AGENT);
+    receiving.alex_writes("for the account that is gone");
+    assert_eq!(agent.next(), None);
+
+    make_anew(&receiving.host, TERMINAL);
+    let health = r#"{"jsonrpc":"2.0","id":2,"method":"health","params":{}}"#;
+    assert_eq!(terminal.ask(health), None);
 }
 
 #[test]

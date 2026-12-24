@@ -171,11 +171,12 @@ impl DaemonState {
     fn facts_for(&self, user_id: u32) -> Facts {
         let now = self.clock.now();
         let history = self.history.as_ref();
-        let own = self
+        let own: Vec<_> = self
             .directory
             .borrow()
-            .app_of(user_id)
-            .map(|app| app.name.clone());
+            .apps_of(user_id)
+            .map(|app| app.name.clone())
+            .collect();
         Facts {
             connection: Some(self.connection_shown()),
             connection_since_ms: Some(milliseconds(self.connected_since)),
@@ -190,10 +191,13 @@ impl DaemonState {
                     .to_owned()
             }),
             restarts_in_last_day: history.and_then(|history| history.restarts_in_last_day(now)),
-            own: own.map(|app| OwnUse {
-                queue: self.queue_use(Some(&app), None),
-                app: app.to_string(),
-            }),
+            own: own
+                .into_iter()
+                .map(|app| OwnUse {
+                    queue: self.queue_use(Some(&app), None),
+                    app: app.to_string(),
+                })
+                .collect(),
             totals: (user_id == ROOT_USER).then(|| self.totals()),
         }
     }
@@ -263,8 +267,12 @@ impl DaemonState {
             None => None,
         };
         let mut parts = store.unfinished_parts(number).ok()?;
+        let mut results = store.waiting_results(number).ok()?;
         if let Some(app) = app {
+            // A result and a send stay with the scope that asked, whoever has the chat now.
             let scope = self.routes.binding(app).map(|binding| &binding.scope);
+            results
+                .retain(|(of, about)| Some(of) == scope && chat.is_none_or(|only| only == *about));
             let sends: BTreeSet<_> = store
                 .app_sends(number)
                 .ok()?
@@ -281,7 +289,7 @@ impl DaemonState {
             None => store.discards(),
         };
         Some(QueueUse {
-            waiting_events: u64::try_from(waiting.len()).ok()?,
+            waiting_events: u64::try_from(waiting.len() + results.len()).ok()?,
             waiting_bytes: waiting.iter().map(|text| text.bytes).sum(),
             unfinished_parts: u64::try_from(parts.len()).ok()?,
             oldest_age_ms,

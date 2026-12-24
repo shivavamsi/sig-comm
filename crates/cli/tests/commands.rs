@@ -146,7 +146,7 @@ fn prints_each_fact_on_its_own_line_and_says_what_is_unknown() {
         r#""facts":{"connection":"waiting","connection_since_ms":1798103642000,"#,
         r#""daemon_version":"0.1.0","libsignal_version":"0.9\u001b","#,
         r#""libsignal_released_ms":1796083200000,"started_ms":null,"previous_exit":"unknown","#,
-        r#""restarts_in_last_day":null,"own":null,"totals":{"queue":{"waiting_events":3,"#,
+        r#""restarts_in_last_day":null,"own":[],"totals":{"queue":{"waiting_events":3,"#,
         r#""waiting_bytes":1200,"unfinished_parts":2,"oldest_age_ms":12500,"#,
         r#""discarded":{"expired":2},"recovery_failures":1,"blocked_chats":0},"#,
         r#""apps":{"echo":null},"storage":{"used_bytes":10,"budget_bytes":50,"#,

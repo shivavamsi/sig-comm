@@ -67,7 +67,7 @@ away from it since.
 The same request under the same `client_id` returns the same `send_id` and sends nothing again. Leaving out
 `format` or `ttl_ms` is the same as naming its default. While the send has no result, a different request
 under that `client_id` is `conflict`. For 24 hours after the result only the ID is kept, and any request
-under it returns the old `send_id`.
+under it returns the old `send_id`. While this computer's clock is in doubt, no ID is forgotten.
 
 All apps together get 30 attempts in any minute and take turns. What is accepted past that waits.
 
@@ -139,8 +139,9 @@ stand between them. [The app guide](app-guide.md) says what an app has to do wit
 | `ready` | true or false | Messages can be exchanged |
 | `connection` | text | `connected`, `connecting`, `waiting` or `blocked` |
 | `daemon_version`, `libsignal_version` | text | Versions |
-| `waiting_events`, `waiting_bytes`, `unfinished_parts` | whole number | This app's own use |
-| `oldest_age_ms` | whole number or `null` | Age of this app's oldest waiting event |
+| `waiting_events` | whole number | Messages and results you have not acknowledged |
+| `waiting_bytes`, `unfinished_parts` | whole number | Text of those messages, and parts of your sends still to go |
+| `oldest_age_ms` | whole number or `null` | Age of your oldest waiting message |
 | `blocked_chats` | object | Alias of each blocked chat of this app with one reason |
 | `discarded` | object | Discard reason with a count, for this app's chats. Zero counts are left out |
 | `recovery_failures` | whole number | Failed session repairs in this app's chats |

@@ -8,17 +8,18 @@
 | Connection state and since when | Yes | Yes |
 | Versions, libsignal release date | Yes | Yes |
 | Start time, previous exit reason, restarts in 24 hours | Yes | Yes |
-| Waiting events, bytes, unfinished parts and oldest age | Own app | All apps |
-| Discards by reason and repair failures | Own app | All apps |
+| Waiting events, bytes, unfinished parts and oldest age | Own apps | All apps |
+| Discards by reason and repair failures | Own apps | All apps |
 | Storage use, limit and reserve | Pressure warning only | Yes |
-| Blocked chat count | Own app | All apps |
+| Blocked chat count | Own apps | All apps |
 | Pending sender count | No | Yes |
 | Queue use of each app by app name | No | Yes |
 | Texts, account IDs, group IDs, numbers and aliases | No | No |
 
 A fact that cannot be read is shown as `unknown`. Root uses `sudo sig-comm list` for identities.
-An app UID gets the same scope through either socket. Only root sees totals. Other administrators
-see service facts only. If settings cannot be verified, only root may inspect the fault.
+An account with apps gets the facts of each of them, the same through either socket. Only root sees
+totals. Administrators with no app see service facts only. If settings cannot be verified, only root may
+inspect the fault.
 During an unfinished upgrade root sees `upgrade_held` and `sudo sig-comm upgrade --recover`.
 If the last evicted start falls within the last 24 hours, show the restart count as `unknown`.
 

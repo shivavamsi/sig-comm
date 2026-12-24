@@ -48,7 +48,7 @@ in order. Each row names one accountable spec and a test task in its task list.
 | T01 | Stranger or forged sender triggers an app | Reject forged or unapproved identities. No replies or recovery messages to strangers. Bound classification. | [009 T005](../specs/009-setup-trust/tasks.md) | Intake still costs CPU and bandwidth. |
 | T02 | Mistaken first approval or compromised device exposes messages | Pin on approval. Suspend on change through re-add, restart and relink. Reject stale verification. | [009 T015](../specs/009-setup-trust/tasks.md) | A wrong initial approval or stolen unchanged identity can go undetected. |
 | T03 | Group information disclosure to a new reader | Refresh membership, require the approved revision and stop on an unconfirmed change. | [025 T005](../specs/025-send-to-groups/tasks.md) | All current readers can see replies, including revoked triggers. Changes after dispatch can race. |
-| T04 | Compromised local app impersonates another app | Reject shared UIDs, mismatched claims and duplicate connections. Bind work to the verified account and scope. | [014 T005](../specs/014-connect-local-apps/tasks.md) | A process sharing the authorized UID can use its routes. |
+| T04 | Compromised local app impersonates another app | Refuse apps of another account, mismatched claims and duplicate connections. Bind work to the verified account and scope. | [014 T005](../specs/014-connect-local-apps/tasks.md) | A process under an app's account can act as every app set up for it. Under an administrator's login it can also use `sudo` while a password is remembered. |
 | T05 | Stale, malicious or repeated requests cause duplicate actions | Preserve event IDs and flag delayed replays. Require the app checks below. | [015 T015](../specs/015-deliver-to-apps/tasks.md) | Duplicate history expires. A careless app can still act twice. |
 | T06 | Lost Mac or leaked diagnostics reveal keys or text | Deny ordinary file reads. Warn when FileVault is off or unknown. Restrict diagnostics as in T10. | [005 T010](../specs/005-setup-storage/tasks.md) | Operation continues. Disk recovery, app copies, shell history and terminal scrollback can expose data. |
 | T07 | Protocol drift, crashes and outages cause false success or duplicate sends | Save attempts before dispatch. Interrupt submissions and require one result. Stop on ambiguity. Block incompatible versions. | [012 T012](../specs/012-send-direct-messages/tasks.md) | Upstream expiry can lose messages. An uncertain send may already have reached Signal. |
@@ -157,39 +157,46 @@ nothing else. An error repeats nothing of it but the ID the app gave it
 
 Apps connect to `sig-comm.sock` and status callers to `status.sock`. The access list on the run folder lets
 the accounts of the configured apps and members of `admin` look up a socket there, and nothing else; the
-daemon sets it at each start and reload. The operating system says who each caller is, and anyone else is
-hung up on before anything is read ([014 T004](../specs/014-connect-local-apps/tasks.md)). An app is bound
-to its user ID and macOS account ID. The account's name is checked before each request, and its ID at each
-start and reload, so an account removed and made anew with the same name and user ID is noticed only then
+daemon sets it at each start and reload. The operating system says who each caller is, and anyone else is hung
+up on before anything is read ([014 T004](../specs/014-connect-local-apps/tasks.md)). An app is bound to its
+user ID and macOS account ID. The account's name and ID are checked before each request and each line written
+to the app, so a connection of an account removed and made anew under the same name and user ID is closed
 ([014 T010](../specs/014-connect-local-apps/tasks.md)). Eight connections may wait to introduce themselves,
-for 5 seconds. A started line, and output that is not read, get 30 seconds. Each app has an equal part of
-half the room for waiting messages and competes for the rest. Past that its messages wait at Signal, and
-once 63 wait there, nothing more is taken in for anyone
-([014 T015](../specs/014-connect-local-apps/tasks.md)). Refusals are counted and logged without saying who
-asked. Real app accounts have not been tried. The owner has not yet accepted the exposures named in this
-paragraph.
+for 5 seconds. A started line, and output that is not read, get 30 seconds. Each app has an equal part of half
+the room for waiting messages and competes for the rest. Past that its messages wait at Signal, and once 63
+wait there, nothing more is taken in for anyone ([014 T015](../specs/014-connect-local-apps/tasks.md)).
+Refusals are counted and logged without saying who asked. Real app accounts have not been tried. The owner has
+not yet accepted the exposures named in this paragraph.
 
-Before each line that is written to an app, the account's name, the chat's assignment and the contact's trust
-are checked again ([015 T005](../specs/015-deliver-to-apps/tasks.md)). A result carries no text and goes to
-the app that sent, also after it has lost the chat. An app can acknowledge only its own events, and a
-connection for one chat only that chat's. Acknowledged text is deleted; the event ID, the app's scope, the
-chat and the time are kept for 24 hours, at most 10,000 of them. A reload that would discard what waits for a
-removed app asks first, showing the app's name and a count, and a start discards nothing. Text that was
-written to an app is beyond recall: trust removed afterwards does not reach the app's copy. `delayed` rests
-partly on the time the sender states, so a late message can be passed off as fresh. The owner has not yet
-accepted the exposures named in this paragraph.
+Apps may share an account and run under a person's login, an administrator's included
+([014 T022](../specs/014-connect-local-apps/tasks.md)). Nothing keeps apart programs under one account: each
+can claim any app set up for it and read and send in its chats. The owner accepted that on 2026-12-23. An
+administrator's login adds that `sudo` remembers a password for 5 minutes in the terminal it was typed in
+(the macOS default), so a program started there can reach the keys, the trust list and the settings. With
+passwordless `sudo` it can at any time. The owner has not yet accepted this.
+
+Before each line that is written to an app, the account, the chat's assignment and the contact's trust are
+checked again, also against a suspension that could not be saved yet
+([015 T005](../specs/015-deliver-to-apps/tasks.md)). A result carries no text and goes to the app that sent,
+also after it has lost the chat. An app can acknowledge only its own events, and a connection for one chat
+only that chat's. Acknowledged text is deleted; the event ID, the app's scope, the chat and the time are kept
+for 24 hours, at most 10,000 of them. A reload that would discard what waits for a removed app asks first,
+showing the app's name and a count, and a start discards nothing: until then the app keeps its chats. What
+would end for a removed app afterwards is not kept. Text that was written to an app is beyond recall: trust
+removed afterwards does not reach the app's copy. `delayed` rests partly on the time the sender states, so a
+late message can be passed off as fresh. The owner has not yet accepted the exposures named in this paragraph.
 
 An app can send only to its own chats. The scope it repeats is checked before anything is looked up, and
-another app's chat is refused like a name that nobody has. A request is answered with a send ID only once
-its text, its client ID and its result's place are saved, so a repeat after a lost answer makes nothing new
+another app's chat is refused like a name that nobody has. A request is answered with a send ID only once its
+text, its client ID and its result's place are saved, so a repeat after a lost answer makes nothing new
 ([016 T011](../specs/016-accept-app-sends/tasks.md)). That memory lasts 24 hours past the result: a repeat
-after it is sent again. The text is kept until the result, also when the app is removed meanwhile. A quote
-saves the author and time of a waiting message and none of its text. All apps together get 30 part attempts
-in any minute, counted across restarts, and take turns. While Signal asks for a verification nothing is
-sent until the administrator allows one attempt on `reload`
-([016 T015](../specs/016-accept-app-sends/tasks.md)). Copies for our own devices are not counted in the
-rate. The daemon does not judge what an app sends, so a compromised app can say anything in its own chats.
-The owner has not yet accepted the exposures named in this paragraph.
+after it is sent again. While the time is in doubt nothing is forgotten. The text is kept until the result,
+also when the app is removed meanwhile. A quote saves the author and time of a waiting message and none of its
+text. All apps together get 30 part attempts in any minute, counted across restarts, and take turns. While
+Signal asks for a verification nothing is sent until the administrator allows one attempt on `reload`, and any
+wait Signal named with it has passed ([016 T015](../specs/016-accept-app-sends/tasks.md)). Copies for our own
+devices are not counted in the rate. The daemon does not judge what an app sends, so a compromised app can say
+anything in its own chats. The owner has not yet accepted the exposures named in this paragraph.
 
 An app's text is only data. At most 65,536 bytes of it are read, once, for five kinds of marks; no link,
 file or command in it is followed. A send is saved with all its parts or with none, and once one part is
@@ -210,7 +217,7 @@ administrators get the service facts alone. An app is told of changes at most on
 wrote itself, and prove nothing against someone who can write its data. The owner has not yet accepted the
 exposures named in this paragraph.
 
-The terminal is an app with its own account and no further right. Received text and names are shown with
+The terminal is an app like any other, usually under the person's own login, and has no further right. Received text and names are shown with
 control and direction-changing characters as codes, later lines are indented, and nothing received is run or
 read as a command ([020 T007](../specs/020-terminal-messaging/tasks.md)). Look-alike and other invisible
 characters are shown as they are, and a long line that the window wraps can look like a new one. An event is

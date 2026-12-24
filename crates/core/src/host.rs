@@ -24,7 +24,7 @@ impl Caller {
     }
 }
 
-/// What kind of account a user ID belongs to. Apps may only run as ordinary ones.
+/// What kind of account a user ID belongs to. Apps run as a person's: ordinary or administrator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Account {
     Ordinary,

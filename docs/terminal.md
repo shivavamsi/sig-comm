@@ -1,16 +1,25 @@
 # Terminal messaging
 
 `sig-comm` can send and read Signal messages from the terminal. It does so as an app named `terminal`, with
-its own account and only the chats the settings give it.
+only the chats the settings give it.
 
 ## Set it up
 
-1. Use an ordinary macOS account that is not an administrator and that no other app uses.
-2. In the [settings file](../specs/006-setup-privileges/contracts/settings-file.md), add `[apps.terminal]`
-   with that account's `user_id` and the `chats` it may use.
-3. Run `sudo sig-comm reload`.
+1. In the [settings file](../specs/006-setup-privileges/contracts/settings-file.md), add `[apps.terminal]`
+   with your `user_id` (`id -u` prints it) and the `chats` it may use. Your own login works, also when it may
+   administer the Mac. Other apps may use it too.
+2. Run `sudo sig-comm reload`.
 
-Run each command as that account, for example `sudo -u signal-terminal sig-comm chat alex`.
+Then run the commands yourself, for example `sig-comm chat alex`.
+
+Know what sharing your login means:
+
+- Any program running as you can read and send in these chats, under the name of any app set up for your
+  login. It does not need `terminal` to be running.
+- It cannot read the Signal keys or change trusted contacts without `sudo`. If you may administer the Mac,
+  `sudo` remembers your password for 5 minutes in the window you typed it in, and a program started there can
+  use it. `sudo -k` makes it forget at once.
+- To keep an app apart, give it an account of its own and run it as that: `sudo -u <account> <command>`.
 
 ## Commands
 

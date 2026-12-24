@@ -6,8 +6,8 @@
 
 ## Summary
 
-Add `send`, `inbox`, `listen` and `chat` to the command-line program. It is an ordinary app with its own
-account and stores nothing.
+Add `send`, `inbox`, `listen` and `chat` to the command-line program. It is an app like any other and stores
+nothing.
 
 ## Technical Context
 

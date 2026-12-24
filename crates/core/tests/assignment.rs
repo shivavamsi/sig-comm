@@ -215,7 +215,7 @@ fn says_when_no_random_bytes_can_be_had() {
 }
 
 #[test]
-fn keeps_a_removed_apps_binding_and_the_chats_that_no_other_app_claims() {
+fn keeps_a_removed_apps_binding_and_chats_also_from_an_app_that_now_names_one() {
     let declared = [app("agent", Some(FIRST), &[Some(ALEX), Some(BLAKE)])];
     let saved = planned(&Routes::default(), &declared, Occasion::Reload).routes;
     let other = [app("terminal", Some(REPLACEMENT), &[Some(BLAKE)])];
@@ -225,7 +225,7 @@ fn keeps_a_removed_apps_binding_and_the_chats_that_no_other_app_claims() {
 
     assert_eq!(binding(&routes, "agent"), binding(&saved, "agent"));
     assert_eq!(routes.assignment_of(ALEX), saved.assignment_of(ALEX));
-    let claimed = routes.assignment_of(BLAKE).expect("assigned");
-    assert_eq!(claimed.app, name("terminal"));
+    // The move waits until the removal is confirmed.
+    assert_eq!(routes.assignment_of(BLAKE), saved.assignment_of(BLAKE));
     assert_eq!(routes.assignments.len(), 2);
 }

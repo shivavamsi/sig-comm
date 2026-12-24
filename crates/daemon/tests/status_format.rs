@@ -88,7 +88,7 @@ fn tells_the_administrator_the_service_and_every_apps_use() {
     assert!(facts.started_ms.is_some() && facts.connection_since_ms >= facts.started_ms);
     assert_eq!(facts.previous_exit.as_deref(), Some("none"));
     assert_eq!(facts.restarts_in_last_day, Some(0));
-    assert_eq!(facts.own, None);
+    assert_eq!(facts.own, []);
     let totals = facts.totals.expect("root sees totals");
     let all = totals.queue.as_ref().expect("readable");
     assert_eq!((all.waiting_events, all.waiting_bytes), (3, 11));
@@ -151,9 +151,11 @@ fn tells_an_app_its_own_use_and_nothing_about_another() {
 
     let report = status_of(&receiving.base, &receiving.host, AGENT).expect("answered");
 
-    let own = report.facts.own.clone().expect("its own");
+    let [own] = report.facts.own.as_slice() else {
+        panic!("its own: {report:?}");
+    };
     assert_eq!(own.app, "agent");
-    let used = own.queue.expect("readable");
+    let used = own.queue.as_ref().expect("readable");
     assert_eq!(used.waiting_events, 2);
     assert_eq!(used.discarded.len(), 0);
     assert_eq!(report.facts.totals, None);
@@ -177,7 +179,7 @@ fn tells_the_service_account_and_other_administrators_the_service_alone() {
     for user_id in [service, ADMINISTRATOR] {
         let report = status_of(&receiving.base, &receiving.host, user_id).expect("answered");
 
-        assert_eq!(report.facts.own, None, "{user_id}");
+        assert_eq!(report.facts.own, [], "{user_id}");
         assert_eq!(report.facts.totals, None, "{user_id}");
         assert_eq!(report.facts.daemon_version, sig_comm_core::VERSION);
     }
@@ -191,7 +193,7 @@ fn gives_an_app_the_same_answer_through_either_socket_as_root_gets_more() {
     let root = status_of(&receiving.base, &receiving.host, ROOT_USER).expect("answered");
 
     assert!(root.facts.totals.is_some());
-    assert_eq!(root.facts.own, None);
+    assert_eq!(root.facts.own, []);
 }
 
 #[test]
@@ -201,11 +203,11 @@ fn counts_what_was_discarded_for_each_app() {
     receiving.delivers(&envelope);
 
     let own = status_of(&receiving.base, &receiving.host, AGENT)
-        .and_then(|report| report.facts.own)
+        .and_then(|report| report.facts.own.into_iter().next())
         .and_then(|own| own.queue)
         .expect("readable");
     let other = status_of(&receiving.base, &receiving.host, TERMINAL)
-        .and_then(|report| report.facts.own)
+        .and_then(|report| report.facts.own.into_iter().next())
         .and_then(|own| own.queue)
         .expect("readable");
 
@@ -401,4 +403,40 @@ fn tells_an_app_when_one_of_its_chats_is_blocked_and_when_it_no_longer_is() {
     receiving.delivers(&envelope);
 
     while !told_health(&mut terminal).blocked_chats.is_empty() {}
+}
+
+#[test]
+fn counts_a_result_as_waiting_until_its_app_takes_it_over() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    receiving.alex_writes("hi");
+    let mut agent = receiving.connect(AGENT);
+    let scope = agent.introduce("agent").scope_id;
+    let written = agent.message().event_id;
+    agent.replayed();
+    agent.ack(&written).expect("taken over");
+    agent
+        .send(&scope, "c-1", "alex", "reply", "")
+        .expect("accepted");
+    let result = agent.delivery();
+
+    assert_eq!(agent.health().health.waiting_events, 1);
+    drop(agent);
+    // It stays the app's, also once the chat is another's.
+    receiving.base.write_settings(
+        &TWO_APPS
+            .replace(r#"["alex"]"#, "[]")
+            .replace(r#"["sam"]"#, r#"["sam", "alex"]"#),
+    );
+    let (_client, reloaded) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+    assert!(matches!(reloaded, Answer::Ok { .. }), "{reloaded:?}");
+    let totals = for_root(&receiving).facts.totals.expect("root sees totals");
+    let count = |used: Option<QueueUse>| used.expect("readable").waiting_events;
+    assert_eq!(count(totals.queue), 1);
+    assert_eq!(count(totals.apps["agent"].clone()), 1);
+    assert_eq!(count(totals.apps["terminal"].clone()), 0);
+
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.health().health.waiting_events, 1);
+    agent.ack(&result.event_id).expect("taken over");
+    assert_eq!(agent.health().health.waiting_events, 0);
 }

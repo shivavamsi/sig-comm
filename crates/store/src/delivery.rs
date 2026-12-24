@@ -291,6 +291,21 @@ impl Store {
         Ok(())
     }
 
+    /// The scope and chat of each result that its app has not taken over.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read.
+    pub fn waiting_results(
+        &self,
+        link: LinkNumber,
+    ) -> Result<Vec<(ScopeId, AccountId)>, StoreError> {
+        let waiting = self.read(|transaction| results(transaction, link))?;
+        Ok(waiting
+            .into_iter()
+            .map(|(_, result)| (result.scope, result.chat))
+            .collect())
+    }
+
     /// The IDs of all that is owed to `owner`, in the order it was saved. No text is read.
     ///
     /// # Errors

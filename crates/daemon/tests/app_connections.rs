@@ -23,7 +23,8 @@ use sig_comm_daemon::app_socket::AppLimits;
 use sig_comm_signal::simulation::messages::Written;
 use sig_comm_store::Store;
 use support::apps::{
-    AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, installed, link_of, refusal_of, wait_until,
+    AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, installed, link_of, refusal_of, status_of,
+    wait_until,
 };
 use support::{
     Base, FakeHost, RunningDaemon, asks, decide, discarding, removal_of, set, surroundings,
@@ -281,4 +282,48 @@ fn holds_one_apps_messages_at_signal_while_its_share_is_full_and_goes_on_with_th
     assert_eq!(reload(receiving.daemon(), &receiving.host), Answer::done());
     wait_until("the message that waited", || signal.acknowledged() > before);
     assert_eq!(receiving.daemon().status().warnings, Vec::<String>::new());
+}
+
+/// The login of the person who set the computer up, which may administer it.
+const OWN_LOGIN: u32 = 501;
+const BOTH_UNDER_OWN_LOGIN: &str = r#"
+[apps.agent]
+user_id = 501
+chats = ["alex"]
+
+[apps.terminal]
+user_id = 501
+chats = ["sam"]
+"#;
+
+#[test]
+fn serves_each_app_of_ones_own_login_its_own_chats() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    set(&receiving.host.administrators, vec![OWN_LOGIN]);
+    receiving.base.write_settings(BOTH_UNDER_OWN_LOGIN);
+    let (_client, reloaded) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+    assert!(matches!(reloaded, Answer::Ok { .. }), "{reloaded:?}");
+    receiving.alex_writes("for the agent");
+    receiving.sam_writes("for the terminal");
+
+    let mut agent = receiving.connect(OWN_LOGIN);
+    let _welcome = agent.introduce("agent");
+    assert_eq!(agent.replayed(), ["for the agent"]);
+    let mut terminal = receiving.connect(OWN_LOGIN);
+    let _welcome = terminal.introduce("terminal");
+    assert_eq!(terminal.replayed(), ["for the terminal"]);
+    assert_eq!(agent.health().health.waiting_events, 1);
+    assert_eq!(terminal.health().health.waiting_events, 1);
+    let mut stranger = receiving.connect(OWN_LOGIN);
+    assert_eq!(refusal_of(stranger.hello("someone")), "wrong_app");
+
+    let status = status_of(&receiving.base, &receiving.host, OWN_LOGIN).expect("answered");
+    let own: Vec<&str> = status
+        .facts
+        .own
+        .iter()
+        .map(|used| used.app.as_str())
+        .collect();
+    assert_eq!(own, ["agent", "terminal"]);
+    assert_eq!(status.facts.totals, None);
 }

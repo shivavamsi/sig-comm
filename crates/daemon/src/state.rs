@@ -148,6 +148,9 @@ pub struct DaemonState {
     trust_roots: Vec<[u8; IDENTITY_BYTES]>,
     stranger_checks: RollingAllowance,
     unsaved_denials: Vec<trust::Denial>,
+    /// Sends a change is waiting for, once for each change. Their results wait with it, so that
+    /// none is taken over before the change has said what became of it.
+    awaited_by_change: Vec<SendId>,
     /// Tells the connection task to ask again which link to serve.
     link_changes: watch::Sender<()>,
     /// Tells the connection task that something was queued.
@@ -217,6 +220,7 @@ impl DaemonState {
                 UNKNOWN_SENDER_CHECK_WINDOW,
             ),
             unsaved_denials: Vec::new(),
+            awaited_by_change: Vec::new(),
             link_changes: watch::Sender::new(()),
             send_changes: watch::Sender::new(()),
             delivery_changes: watch::Sender::new(()),
@@ -269,6 +273,9 @@ impl DaemonState {
                 Reloaded::Done(withdrawn) => Reloaded::Challenged(withdrawn),
                 other => other,
             });
+        }
+        if let Ok(Reloaded::Done(withdrawn) | Reloaded::Challenged(withdrawn)) = &outcome {
+            self.awaited_by_change.extend(&withdrawn.awaited);
         }
         match &outcome {
             Ok(Reloaded::Done(_) | Reloaded::Challenged(_)) => record(LogEvent::Reloaded),
@@ -353,9 +360,19 @@ impl DaemonState {
                 if !is_accepted(&planned.removed) {
                     return unconfirmed(planned.removed);
                 }
+                let previous = store.budget();
                 store
                     .set_budget(settings.data_budget_bytes())
                     .map_err(budget_refusal)?;
+                // Saved before the settings change, so that a refusal leaves them as they were.
+                if let Some(active) = link
+                    && let Err(refused) =
+                        apps::keep_routes(store, active.number, &planned.plan.routes)
+                {
+                    // The budget that was just in force is taken again.
+                    let _restored = store.set_budget(previous);
+                    return Err(refused);
+                }
                 *in_force = settings;
                 planned
             }

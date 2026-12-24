@@ -33,7 +33,7 @@ fn asked() -> Asked {
 
 #[test]
 fn takes_an_unknown_client_id_as_a_new_send() {
-    assert_eq!(Repeat::of(None, &asked(), at(0)), Repeat::New);
+    assert_eq!(Repeat::of(None, &asked(), Some(at(0))), Repeat::New);
 }
 
 #[test]
@@ -43,7 +43,10 @@ fn answers_the_same_request_with_the_send_it_made() {
         asked: asked(),
     };
 
-    assert_eq!(Repeat::of(Some(&kept), &asked(), at(0)), Repeat::Same(SEND));
+    assert_eq!(
+        Repeat::of(Some(&kept), &asked(), Some(at(0))),
+        Repeat::Same(SEND)
+    );
 }
 
 #[test]
@@ -63,7 +66,10 @@ fn refuses_a_client_id_used_again_for_anything_else() {
         let mut other = asked();
         change(&mut other);
 
-        assert_eq!(Repeat::of(Some(&kept), &other, at(0)), Repeat::Conflict);
+        assert_eq!(
+            Repeat::of(Some(&kept), &other, Some(at(0))),
+            Repeat::Conflict
+        );
     }
 }
 
@@ -77,10 +83,20 @@ fn keeps_only_the_send_id_for_a_day_after_the_result() {
     other.text = "something else".to_owned();
     let last = at(100) + CLIENT_ID_WINDOW - MOMENT;
 
-    assert_eq!(Repeat::of(Some(&kept), &other, last), Repeat::Same(SEND));
-    assert_eq!(Repeat::of(Some(&kept), &other, last + MOMENT), Repeat::New);
-    // A clock set back does not make it forgotten.
-    assert_eq!(Repeat::of(Some(&kept), &other, at(0)), Repeat::Same(SEND));
+    assert_eq!(
+        Repeat::of(Some(&kept), &other, Some(last)),
+        Repeat::Same(SEND)
+    );
+    assert_eq!(
+        Repeat::of(Some(&kept), &other, Some(last + MOMENT)),
+        Repeat::New
+    );
+    // A clock set back does not make it forgotten, nor does a time that is in doubt.
+    assert_eq!(
+        Repeat::of(Some(&kept), &other, Some(at(0))),
+        Repeat::Same(SEND)
+    );
+    assert_eq!(Repeat::of(Some(&kept), &other, None), Repeat::Same(SEND));
 }
 
 #[test]

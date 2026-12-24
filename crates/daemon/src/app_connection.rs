@@ -2,6 +2,7 @@
 //! leaves, stalls or loses what it was admitted for.
 
 use std::io::ErrorKind;
+use std::sync::Arc;
 
 use sig_comm_contract::lines::LineBuffer;
 use sig_comm_contract::notification::{Notification, notification_line};
@@ -17,6 +18,7 @@ use sig_comm_core::replay::Replay;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
+use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::app_socket::{Claim, Connected, Shared};
@@ -126,7 +128,12 @@ impl AppConnection {
     /// taken from it ends the connection, so that a line of that chat is not finished.
     fn still_serves(&mut self) -> bool {
         let directory = self.shared.directory.borrow();
-        let Some(app) = directory.app_of(self.user_id) else {
+        let app = match &self.opened {
+            Some((session, _)) => directory.app_of(self.user_id, &session.app),
+            // It has not said which app it is, so any of its account's will do.
+            None => directory.apps_of(self.user_id).next(),
+        };
+        let Some(app) = app else {
             return false;
         };
         if let Some((session, _)) = &self.opened {
@@ -145,6 +152,29 @@ impl AppConnection {
             self.assignments = held;
         }
         self.shared.host.account_name(self.user_id).as_ref() == Some(&app.account_name)
+    }
+
+    /// Whether the account of an open connection is still the one that was admitted. Only the
+    /// identity shows an account made anew, and telling it takes a program of its own, so it is
+    /// asked beside the other work, before anything is taken from the app or given to it.
+    async fn has_same_account(&self) -> bool {
+        let Some((session, _)) = &self.opened else {
+            // `hello` checks it itself, and says why it refuses.
+            return true;
+        };
+        let user_id = self.user_id;
+        let admitted = self
+            .shared
+            .directory
+            .borrow()
+            .app_of(user_id, &session.app)
+            .map(|app| app.identity);
+        let Some(admitted) = admitted else {
+            return false;
+        };
+        let host = Arc::clone(&self.shared.host);
+        let found = spawn_blocking(move || host.account_identity(user_id)).await;
+        matches!(found, Ok(Some(identity)) if identity == admitted)
     }
 
     /// Takes what the app has sent, without waiting for more.
@@ -229,7 +259,7 @@ impl AppConnection {
             return false;
         };
         let session = session.clone();
-        if !self.still_serves() {
+        if !self.still_serves() || !self.has_same_account().await {
             return false;
         }
         // What is saved after this shows as a change.
@@ -259,7 +289,7 @@ impl AppConnection {
             return false;
         };
         let session = session.clone();
-        if !self.still_serves() {
+        if !self.still_serves() || !self.has_same_account().await {
             return false;
         }
         let looked = self.ask(|reply| AppCommand::Condition(session.clone(), reply));
@@ -288,7 +318,7 @@ impl AppConnection {
             }
         };
         let id = incoming.id;
-        if !self.still_serves() {
+        if !self.still_serves() || !self.has_same_account().await {
             return None;
         }
         let outcome = match incoming.request {

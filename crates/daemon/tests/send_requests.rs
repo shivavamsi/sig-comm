@@ -5,11 +5,12 @@
 
 mod support;
 
-use std::time::SystemTime;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::notification::Outcome;
 use sig_comm_signal::simulation::messages::Written;
-use support::apps::{AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, link_of};
+use support::apps::{AGENT, ALEX, App, Moving, Receiving, TERMINAL, TWO_APPS, link_of};
 
 /// The agent's connection once Alex has written, so that the chat is known to have no timer, with
 /// the agent's scope and the ID of what Alex wrote.
@@ -190,4 +191,23 @@ fn keeps_the_quote_and_no_quoted_text_once_the_source_is_taken_over() {
     let read = receiving.alex.reads();
     assert_eq!(read.len(), 1);
     assert_eq!(read[0].quoted.map(|quoted| quoted.author), Some(ALEX));
+}
+
+#[test]
+fn forgets_no_client_id_while_the_time_is_in_doubt() {
+    let clock = Moving::new();
+    let mut receiving = Receiving::start_at(TWO_APPS, Arc::<Moving>::clone(&clock));
+    let (mut app, scope, _) = agent(&mut receiving);
+    let first = app.send(&scope, "reply-1", "alex", "once", "");
+    app.delivery();
+    receiving.signal.set_reachable(false);
+    // The time of day leaps a day ahead, as a wrong correction would make it.
+    clock.sleep_through(Duration::from_hours(25));
+
+    // Accepting another send is what clears out the old IDs.
+    let another = app.send(&scope, "reply-2", "alex", "another", "");
+    let repeated = app.send(&scope, "reply-1", "alex", "once", "");
+
+    assert!(another.is_ok(), "{another:?}");
+    assert_eq!(repeated, first);
 }

@@ -34,8 +34,9 @@ country code and the remaining digits. The number stays in your shell history.
 
 ## Give a chat to an app
 
-A contact's texts are kept only while one app has their chat. Each app needs its own ordinary macOS account,
-not an administrator's.
+A contact's texts are kept only while one app has their chat. An app runs under the account you name. Your
+own login works, and several apps may share it. [Terminal messaging](terminal.md#set-it-up) says what that
+means for safety.
 
 1. Approve the contact, as above.
 2. In the [settings file](../specs/006-setup-privileges/contracts/settings-file.md), add the app with its
@@ -43,7 +44,7 @@ not an administrator's.
 
    ```toml
    [apps.agent]
-   user_id = 502
+   user_id = 501
    chats = ["alex"]
    ```
 
@@ -54,7 +55,8 @@ does not give it back until you reload. At a start, sig-comm leaves out a chat w
 and an app whose account has changed. A reload refuses the file instead, and nothing changes.
 
 Removing an app, or giving it another account, discards what it has not taken over. `sudo sig-comm reload`
-shows how many events that is and asks you to type `yes`. A restart discards nothing.
+shows how many events that is and asks you to type `yes`. A restart discards nothing: until you agree, a
+removed app keeps its chats, also when the file names them for another app.
 
 `reload` and `untrust` take effect before they return. They say how many waiting messages they discarded, how
 many sends they stopped, and which sends Signal may already have taken. What an app has read and what Signal

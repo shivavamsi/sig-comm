@@ -143,11 +143,14 @@ impl DaemonState {
                 .owed_item(link.number, &owner, event)
                 .map_err(unusable)?;
             let notice = match item {
-                Some(Owed::Message(message)) => {
+                // A suspension that could not be saved holds as one that was.
+                Some(Owed::Message(message))
+                    if !self.is_denial_unsaved(link.credentials.account, message.sender) =>
+                {
                     message_notice(store, link, &message, now).map_err(unusable)?
                 }
                 Some(Owed::Result(result)) => Some(delivery_notice(&result)),
-                None => None,
+                Some(Owed::Message(_)) | None => None,
             };
             if let Some(notice) = notice {
                 return Ok(Some(notification_line(&notice)));

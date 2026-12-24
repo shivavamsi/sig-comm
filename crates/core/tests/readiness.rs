@@ -193,6 +193,7 @@ fn logs_what_delays_sending_without_saying_to_whom() {
         (LogEvent::SendNotSaved, "send-failed cause=data"),
         // The message itself was sent, so this says only that our other devices lack it.
         (LogEvent::SyncFailed, "sync-failed"),
+        (LogEvent::ClearingPostponed, "clearing-postponed cause=data"),
     ] {
         assert_eq!(event.to_string(), line);
         assert_eq!(event.severity(), Severity::Warning, "{event}");

@@ -88,7 +88,7 @@ fn describe_facts(text: &mut String, facts: &Facts) {
     if let Some(totals) = &facts.totals {
         describe_totals(text, totals);
     }
-    if let Some(own) = &facts.own {
+    for own in &facts.own {
         let heading = format!("App {}", printable(&own.app));
         describe_queue(text, &heading, own.queue.as_ref());
     }

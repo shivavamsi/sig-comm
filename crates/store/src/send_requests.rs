@@ -314,7 +314,8 @@ impl Store {
     }
 
     /// Accepts an app's send, with its client ID and room for every part and for its result.
-    /// `scopes` are those of the apps that share the room.
+    /// `scopes` are those of the apps that share the room. Old client IDs are cleared only when
+    /// `is_time_confirmed`, as a wrong time would make recent ones look old.
     ///
     /// # Errors
     /// Stores nothing when a limit or the app's share of it is reached, or the data budget is used
@@ -325,6 +326,7 @@ impl Store {
         request: &AppSend<'_>,
         scopes: &[ScopeId],
         now: SystemTime,
+        is_time_confirmed: bool,
     ) -> Result<(), StoreError> {
         let id = scoped(request.scope, Some(request.client_id))?;
         let key = link.key(&id);
@@ -337,7 +339,9 @@ impl Store {
             quoted: request.quoted,
         })?;
         self.write(Purpose::NewWork, |transaction| {
-            clear_old(transaction, link, now)?;
+            if is_time_confirmed {
+                clear_old(transaction, link, now)?;
+            }
             // One whose time is over may not have been reached yet, and leaves its place.
             if let Some(record) = transaction.record(KEPT, &key)? {
                 if let Kept::Ended { at, .. } = kept_from(&record)? {
@@ -404,7 +408,8 @@ impl Store {
     }
 
     /// Gives each app the result of each of its sends that has got one, and forgets what the send
-    /// asked. It is safe to repeat. Says whether any app got one.
+    /// asked. Those of `held` wait for another time. It is safe to repeat. Says whether any app
+    /// got one.
     ///
     /// # Errors
     /// Fails when the data cannot be read or written, leaving the rest for another time.
@@ -412,6 +417,7 @@ impl Store {
         &mut self,
         link: LinkNumber,
         now: SystemTime,
+        held: &[SendId],
     ) -> Result<bool, StoreError> {
         let ready = self.read(|transaction| {
             if transaction.count_records(ORIGINS)? == 0 {
@@ -419,7 +425,7 @@ impl Store {
             }
             let mut ready = Vec::new();
             for (send, origin) in origins(transaction, link)? {
-                if transaction.record(RESULTS, send.bytes())?.is_some() {
+                if !held.contains(&send) && transaction.record(RESULTS, send.bytes())?.is_some() {
                     ready.push((send, origin));
                 }
             }

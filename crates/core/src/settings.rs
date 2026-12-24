@@ -78,7 +78,7 @@ pub enum Problem {
     BadName,
     Repeated,
     TooMany,
-    NotAnOrdinaryAccount(Account),
+    NotAPersonsAccount(Account),
     UntrustedChat,
 }
 
@@ -97,12 +97,13 @@ impl fmt::Display for Problem {
             Self::Repeated => formatter.write_str("is used more than once"),
             Self::TooMany => formatter.write_str("has more entries than are allowed"),
             Self::UntrustedChat => formatter.write_str("names a chat that is not trusted"),
-            Self::NotAnOrdinaryAccount(account) => formatter.write_str(match account {
+            Self::NotAPersonsAccount(account) => formatter.write_str(match account {
                 Account::Missing => "names a user that does not exist",
                 Account::Root => "names root",
                 Account::Service => "names a service account",
-                Account::Administrator => "names an administrator account",
-                Account::Ordinary | Account::Unknown => "names a user that cannot be checked",
+                Account::Ordinary | Account::Administrator | Account::Unknown => {
+                    "names a user that cannot be checked"
+                }
             }),
         }
     }
@@ -163,11 +164,12 @@ fn check_app(
     let user_id = u32::try_from(user_id)
         .map_err(|_outside| SettingsProblem::new(at("user_id"), Problem::OutOfRange))?;
     match account_of(user_id) {
-        Account::Ordinary => {}
+        // A person's own login may be an app, also one that may administer the computer.
+        Account::Ordinary | Account::Administrator => {}
         other => {
             return Err(SettingsProblem::new(
                 at("user_id"),
-                Problem::NotAnOrdinaryAccount(other),
+                Problem::NotAPersonsAccount(other),
             ));
         }
     }
@@ -193,7 +195,6 @@ fn check_apps(
         return Err(SettingsProblem::new("apps", Problem::TooMany));
     }
     let mut names = HashSet::new();
-    let mut users = HashSet::new();
     let mut chats = HashSet::new();
     let mut apps = Vec::with_capacity(declared.len());
     for entry in declared {
@@ -201,9 +202,6 @@ fn check_apps(
         let repeated = |setting: String| SettingsProblem::new(setting, Problem::Repeated);
         if !names.insert(app.name.clone()) {
             return Err(repeated(format!("apps.{}", app.name)));
-        }
-        if !users.insert(app.user_id) {
-            return Err(repeated(format!("apps.{}.user_id", app.name)));
         }
         if !app.chats.iter().all(|chat| chats.insert(chat.clone())) {
             return Err(repeated(format!("apps.{}.chats", app.name)));

@@ -18,19 +18,23 @@ Depends on: [006-setup-privileges](../006-setup-privileges/spec.md),
 
 ### User Story 1 - Connect as the right app (Priority: P1)
 
-A configured app connects from its own computer account and can only be itself.
+A configured app connects from the computer account set for it. Another account cannot be it.
 
-**Why this priority**: One compromised app must not reach another app's conversations.
+**Why this priority**: A program must not reach the chats of an app set up for another account.
 
-**Independent Test**: Connect with the correct, wrong, shared and administrator accounts.
+**Independent Test**: Connect with the correct and wrong accounts, and as two apps that share an
+administrator's login.
 
 **Acceptance Scenarios**:
 
 1. **Given** an app running under its assigned account, **When** it introduces itself, **Then** it is
    accepted
-2. **Given** an app that claims another app's name, **When** it introduces itself, **Then** it is refused
+2. **Given** a caller that claims an app of another account, **When** it introduces itself, **Then** it is
+   refused
 3. **Given** an app that is already connected, **When** a second connection introduces itself, **Then** the
    second is refused and the first continues
+4. **Given** two apps set up for one account, **When** each introduces itself, **Then** each is accepted
+   and gets only its own chats
 
 ---
 
@@ -78,8 +82,9 @@ An app that stops reading is disconnected without affecting others or losing sav
 
 ### Functional Requirements
 
-- **FR-001**: Each app MUST have its own ordinary computer account. Shared, administrator and daemon
-  accounts MUST be refused when settings are checked.
+- **FR-001**: Each app MUST be set up with one computer account. It MAY be a person's, an administrator's
+  included, and apps MAY share it. Root, service and unknown accounts MUST be refused when settings are
+  checked.
 - **FR-002**: The caller's account MUST be obtained from the operating system and match the claimed app
   before `hello` succeeds.
 - **FR-003**: Each app MUST have at most one active connection, and a second MUST NOT displace the first.
@@ -106,10 +111,10 @@ An app that stops reading is disconnected without affecting others or losing sav
 ### Security and Failure Behavior *(mandatory)*
 
 - **Requirements covered**: IN-5, IPC-1, IPC-2, IPC-6
-- **Trust boundaries**: Each app is limited to its own computer account and chats. Any program running under
-  that account can act as the app.
-- **Denied cases**: Wrong, shared, administrator and unknown accounts, second connections and other apps'
-  chats are refused.
+- **Trust boundaries**: An account reaches only the apps set up for it. Any program running under it can act
+  as any of them.
+- **Denied cases**: Wrong, root, service and unknown accounts, second connections and other apps' chats are
+  refused.
 - **Limits**: At most 16 configured apps in memory, one connection each. Bound pending
   connections, partial input and unread output.
 - **Failure and restart**: Connections end on restart. Saved events and assignments remain. A leftover
@@ -121,19 +126,21 @@ An app that stops reading is disconnected without affecting others or losing sav
 
 ### Key Entities *(include if feature involves data)*
 
-- **App**: A named local program bound to one computer account.
+- **App**: A named local program that runs under one computer account.
 - **Chat assignment**: The single link between a trusted chat and an app.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: 100% of cross-app attempts to read, send or acknowledge are refused.
+- **SC-001**: 100% of attempts to read, send or acknowledge outside the connected app's chats, or to
+  connect as an app of another account, are refused.
 - **SC-002**: With one stalled app, other apps continue to exchange all their messages where Signal permits.
 - **SC-003**: An administrator can assign a chat to an app in under two minutes.
 
 ## Assumptions
 
-- The administrator creates app accounts. sig-comm never creates or removes them (CONFIRMED, section 3).
+- sig-comm never creates or removes app accounts (CONFIRMED, section 3). Apps may use the person's own
+  login, so none need be created.
 - One active connection per app is required by IPC-2. Verify concurrent connection refusal with an
   integrating app in M2.

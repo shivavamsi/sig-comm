@@ -71,15 +71,17 @@ pub enum Repeat {
 }
 
 impl Repeat {
+    /// `now` is none while the time is in doubt, and then no ID is taken to be old enough to use
+    /// again.
     #[must_use]
-    pub fn of(kept: Option<&Kept>, asked: &Asked, now: SystemTime) -> Self {
+    pub fn of(kept: Option<&Kept>, asked: &Asked, now: Option<SystemTime>) -> Self {
         match kept {
             None => Self::New,
             Some(Kept::Unfinished { send, asked: first }) if first == asked => Self::Same(*send),
             Some(Kept::Unfinished { .. }) => Self::Conflict,
             // A clock set back makes it look new, which only keeps it longer.
-            Some(Kept::Ended { send, at }) => match now.duration_since(*at) {
-                Ok(age) if age >= CLIENT_ID_WINDOW => Self::New,
+            Some(Kept::Ended { send, at }) => match now.map(|now| now.duration_since(*at)) {
+                Some(Ok(age)) if age >= CLIENT_ID_WINDOW => Self::New,
                 _ => Self::Same(*send),
             },
         }

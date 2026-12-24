@@ -31,8 +31,8 @@ pub struct Facts {
     /// `stopped`, `unknown` or `none`.
     pub previous_exit: Option<String>,
     pub restarts_in_last_day: Option<u32>,
-    /// For an app: what is its own.
-    pub own: Option<OwnUse>,
+    /// For an account that apps run as: what is theirs, one entry for each.
+    pub own: Vec<OwnUse>,
     /// For the administrator: everything.
     pub totals: Option<Totals>,
 }

@@ -27,7 +27,8 @@ impl Store {
     }
 
     /// Ends what is left of each of `sends`, whose answer did not come in time. Returns how many
-    /// of them were stopped, and which of those Signal may have taken.
+    /// of them were stopped, and which of those Signal may have taken. No app may have taken
+    /// their results over yet, as one that was is no longer kept.
     ///
     /// # Errors
     /// Fails when the data cannot be read or written.
@@ -39,8 +40,6 @@ impl Store {
         self.end_unanswered(link, sends, FailureReason::AccessRemoved)?;
         let (mut stopped, mut uncertain) = (0, Vec::new());
         for &send in sends {
-            // shortcut: a result that its app takes over within the second is not counted, keep
-            // the outcome aside if apps are that quick.
             let Some((_, result)) = self.send_result(send)? else {
                 continue;
             };

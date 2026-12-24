@@ -130,7 +130,11 @@ pub(crate) async fn serve_apps(listener: UnixListener, shared: Shared) {
         };
         // Nothing is read from anyone else, and nothing is said to them.
         let user_id = match shared.host.caller(stream.as_fd()) {
-            Caller::User(user_id) if shared.directory.borrow().app_of(user_id).is_some() => user_id,
+            Caller::User(user_id)
+                if shared.directory.borrow().apps_of(user_id).next().is_some() =>
+            {
+                user_id
+            }
             _ => {
                 shared.refusals.count();
                 continue;

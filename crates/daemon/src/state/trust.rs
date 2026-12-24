@@ -172,12 +172,15 @@ impl DaemonState {
         });
     }
 
-    fn is_suspended(&self, ours: AccountId, contact: AccountId) -> Result<bool, TrustDenial> {
-        let is_unsaved = self
-            .unsaved_denials
+    /// Whether a suspension of `contact` has yet to be saved, so that the data does not show it.
+    pub(super) fn is_denial_unsaved(&self, ours: AccountId, contact: AccountId) -> bool {
+        self.unsaved_denials
             .iter()
-            .any(|denial| (denial.ours, denial.contact) == (ours, contact));
-        Ok(is_unsaved
+            .any(|denial| (denial.ours, denial.contact) == (ours, contact))
+    }
+
+    fn is_suspended(&self, ours: AccountId, contact: AccountId) -> Result<bool, TrustDenial> {
+        Ok(self.is_denial_unsaved(ours, contact)
             || self
                 .data()?
                 .is_suspended(ours, contact)
@@ -342,6 +345,7 @@ impl DaemonState {
         let withdrawn = store
             .remove_contact(number, account, now)
             .map_err(refusal)?;
+        self.awaited_by_change.extend(&withdrawn.awaited);
         record(LogEvent::ContactRemoved);
         Ok(withdrawn)
     }
