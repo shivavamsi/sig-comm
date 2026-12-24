@@ -13,8 +13,9 @@ pub enum Destination {
     File,
     /// A folder that only the administrator may change.
     Folder,
-    /// A folder that the service writes to.
-    ServiceFolder,
+    /// A folder that the service writes to. It is the administrator's or `service_user`'s, and
+    /// nobody else's to change.
+    ServiceFolder { service_user: Option<u32> },
 }
 
 /// Looks at `destination` and everything above it, from `root` down. What is not there yet is
@@ -48,7 +49,12 @@ pub fn check_destination(
                 Destination::Folder => {
                     metadata.is_dir() && is_protected_folder(found, administrator, true)
                 }
-                Destination::ServiceFolder => metadata.is_dir(),
+                Destination::ServiceFolder { service_user } => {
+                    metadata.is_dir()
+                        && (is_protected_folder(found, administrator, true)
+                            || service_user
+                                .is_some_and(|user| is_protected_folder(found, user, true)))
+                }
             }
         } else {
             let is_parent = destination.parent() == Some(path.as_path());

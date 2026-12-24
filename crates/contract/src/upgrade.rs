@@ -42,6 +42,8 @@ pub struct UpgradeRecord {
     pub command_sha256: String,
     /// Why the old daemon could not work, or nothing when it could not be asked.
     pub blocked_before: Option<Vec<String>>,
+    /// Of the data and settings of the stopped service, from before they were copied.
+    pub copy_sha256: Option<String>,
 }
 
 macro_rules! stored {

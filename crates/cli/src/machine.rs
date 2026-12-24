@@ -60,8 +60,8 @@ pub trait Machine {
     /// # Errors
     /// Fails when the service stays.
     fn stop_service(&self) -> io::Result<()>;
-    /// What `status` prints, once the daemon answers.
-    fn status(&self, layout: &Layout, service_user: u32) -> Option<String>;
+    /// What `status` prints, if the daemon answers within `within`.
+    fn status(&self, layout: &Layout, service_user: u32, within: Duration) -> Option<String>;
     /// Nothing where the daemon cannot be asked.
     fn waiting(&self, layout: &Layout, service_user: u32) -> Option<Waiting>;
     fn pause(&self, length: Duration);
@@ -70,8 +70,13 @@ pub trait Machine {
     /// # Errors
     /// Fails when the volume cannot be asked.
     fn free_bytes(&self, folder: &Path) -> io::Result<u64>;
-    /// Nothing until the daemon can be asked.
-    fn readiness(&self, layout: &Layout, service_user: u32) -> Option<ReadinessReport>;
+    /// Nothing until the daemon can be asked, or when it does not answer within `within`.
+    fn readiness(
+        &self,
+        layout: &Layout,
+        service_user: u32,
+        within: Duration,
+    ) -> Option<ReadinessReport>;
     /// # Errors
     /// Fails when the daemon does not take up traffic.
     fn enable_traffic(&self, layout: &Layout, service_user: u32) -> io::Result<()>;
@@ -79,9 +84,19 @@ pub trait Machine {
 
 /// The daemon's answer on the control socket, if it gives one in time.
 fn ask(layout: &Layout, service_user: u32, request: &Request) -> Option<Answer> {
+    ask_within(layout, service_user, request, READINESS_ANSWER_LIMIT)
+}
+
+fn ask_within(
+    layout: &Layout,
+    service_user: u32,
+    request: &Request,
+    within: Duration,
+) -> Option<Answer> {
     let socket = layout.control_socket();
     let mut client = ControlClient::connect(&socket, service_user, &Host).ok()?;
-    client.set_answer_time_limit(READINESS_ANSWER_LIMIT).ok()?;
+    // Refused for no time at all, which would otherwise mean no limit.
+    client.set_answer_time_limit(within).ok()?;
     client.request(request).ok()
 }
 
@@ -130,9 +145,12 @@ impl Machine for ThisMac {
         launch_service::stop(SERVICE_LABEL)
     }
 
-    fn status(&self, layout: &Layout, service_user: u32) -> Option<String> {
+    fn status(&self, layout: &Layout, service_user: u32, within: Duration) -> Option<String> {
+        if within.is_zero() {
+            return None;
+        }
         let stream = connect_to_daemon(&layout.status_socket(), service_user, &Host).ok()?;
-        match status::run(stream) {
+        match status::run(stream, within.min(status::ANSWER_TIME_LIMIT)) {
             Ok(Outcome::Completed(text)) => Some(text),
             _ => None,
         }
@@ -165,8 +183,15 @@ impl Machine for ThisMac {
         free_space::free_bytes(folder)
     }
 
-    fn readiness(&self, layout: &Layout, service_user: u32) -> Option<ReadinessReport> {
-        let Answer::Ok { result } = ask(layout, service_user, &Request::Readiness {})? else {
+    fn readiness(
+        &self,
+        layout: &Layout,
+        service_user: u32,
+        within: Duration,
+    ) -> Option<ReadinessReport> {
+        let within = within.min(READINESS_ANSWER_LIMIT);
+        let request = Request::Readiness {};
+        let Answer::Ok { result } = ask_within(layout, service_user, &request, within)? else {
             return None;
         };
         ReadinessReport::from_result(result).ok()

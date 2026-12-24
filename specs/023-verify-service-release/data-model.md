@@ -5,11 +5,12 @@
 ## Measurement
 
 - **Fields**: Kind, hardware, system, versions, account size, workload, values, result
-- **Rules**: Incomplete runs are not used
+- **Rules**: Incomplete runs are not used. An idle run needs a sample in 95 of every 100 seconds. A seven-day
+  run needs an accepted send and a read inbox at least once a day
 - **States and lifetime**: One for each run
 
 ## Evidence entry
 
 - **Fields**: Requirement, result, date, link
-- **Rules**: Every M3 requirement has one
+- **Rules**: Every M3 requirement has one. Only the group case may be excluded, with its reason
 - **States and lifetime**: Reviewed by the owner

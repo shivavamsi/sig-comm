@@ -51,6 +51,10 @@ old keys back would break encryption with your contacts.
 messages and settings, for root alone. The copy is deleted when the new version is allowed to take messages,
 or after a return.
 
+A return uses the copy only if it is complete and unchanged. If recovery says that the copy is missing or
+damaged, it has left the data as it is and the service stopped, and it cannot finish by itself. Keep
+`upgrade/` and the data for examination. sig-comm has no command that settles this case.
+
 ## Limit
 
 An upgrade does not change the service's start settings (`com.sig-comm.daemon.plist`). A release that needs

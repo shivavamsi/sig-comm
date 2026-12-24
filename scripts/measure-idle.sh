@@ -34,6 +34,8 @@ report() {
         if (gap) discard("a gap between samples")
         span = last - first
         if (!count || span < measured) discard("fewer than ten minutes after warm-up")
+        # The peak is per second, so nearly every second has to have been looked at.
+        if (count < 0.95 * span) discard("fewer than 95 samples in 100 seconds")
         # Decimal units: 30 MB is 30,000,000 bytes, and `ps` counts in 1024.
         bytes = peak * 1024
         hundredths = int((previous - first_used) * 100 + 0.5)

@@ -56,6 +56,12 @@ impl InstallPaths {
         self.base_folder().join("installation.json")
     }
 
+    /// Held by the command that is changing the installation.
+    #[must_use]
+    pub fn lock_file(&self) -> PathBuf {
+        self.base_folder().join("lifecycle.lock")
+    }
+
     /// Where an upgrade keeps what it needs until it is over.
     #[must_use]
     pub fn upgrade_folder(&self) -> PathBuf {

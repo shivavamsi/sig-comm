@@ -2,7 +2,7 @@
 //! without following links.
 
 use std::fmt::Write as _;
-use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -30,10 +30,14 @@ pub const COMMAND_PROGRAM: &str = "sig-comm";
 const PARTIAL: &str = ".installing";
 
 /// Every place installing and upgrading write to, with what may be there already.
-pub fn destinations(paths: &InstallPaths) -> [(PathBuf, Destination); 12] {
+pub fn destinations(
+    paths: &InstallPaths,
+    service_user: Option<u32>,
+) -> [(PathBuf, Destination); 13] {
     let layout = paths.layout();
     let daemon = paths.daemon();
     let bin = daemon.parent().unwrap_or(&daemon).to_owned();
+    let service = Destination::ServiceFolder { service_user };
     [
         (paths.command(), Destination::File),
         (paths.start_settings(), Destination::File),
@@ -41,22 +45,49 @@ pub fn destinations(paths: &InstallPaths) -> [(PathBuf, Destination); 12] {
         (paths.daemon(), Destination::File),
         (layout.settings_file(), Destination::File),
         (paths.record(), Destination::File),
-        (layout.data_folder(), Destination::ServiceFolder),
-        (layout.logs_folder(), Destination::ServiceFolder),
-        (layout.run_folder(), Destination::ServiceFolder),
+        (layout.data_folder(), service),
+        (layout.logs_folder(), service),
+        (layout.run_folder(), service),
         (layout.hold_marker(), Destination::File),
         (paths.upgrade_folder(), Destination::Folder),
         (paths.recovery_settings(), Destination::File),
+        (paths.lock_file(), Destination::File),
     ]
 }
 
 /// The first place that someone else could change or has redirected.
 pub fn unsafe_destination(paths: &InstallPaths, administrator: u32) -> Option<PathBuf> {
-    destinations(paths)
+    // A record that cannot be read names nobody, and the caller says that it is damaged.
+    let service_user = read_record(paths)
+        .ok()
+        .flatten()
+        .map(|record| record.service_user_id);
+    destinations(paths, service_user)
         .into_iter()
         .find_map(|(destination, expected)| {
             check_destination(paths.root(), &destination, expected, administrator).err()
         })
+}
+
+/// The installation, held until the file is dropped, so that one command at a time changes it.
+/// The file is root's alone: an account that could open it could hold the lock against root.
+///
+/// # Errors
+/// Fails at once while another command holds it.
+pub fn lock(paths: &InstallPaths) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(PRIVATE_FILE_MODE)
+        .open(paths.lock_file())?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(io::Error::other(
+            "another install, upgrade or removal is running",
+        )),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
 }
 
 /// Creates a folder that others use too, where it is missing. One that is there stays as it is.

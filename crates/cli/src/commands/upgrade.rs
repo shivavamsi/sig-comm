@@ -2,7 +2,7 @@
 //! stage is written down before the step it names, so that a failure, or a restart at any moment,
 //! ends with one version and the data that belongs to it.
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -20,9 +20,9 @@ use crate::commands::Outcome;
 use crate::machine::Machine;
 use crate::service_files::{
     COMMAND_PROGRAM, DAEMON_PROGRAM, PRIVATE_FILE_MODE, PRIVATE_FOLDER_MODE, PROGRAM_MODE,
-    PUBLIC_FILE_MODE, SETTINGS_MODE, WHEEL, ensure_folder, hand_over, ordinary_file, read_record,
-    read_upgrade, remove_file, remove_folder, sha256_hex, unsafe_destination, write_file,
-    write_record,
+    PUBLIC_FILE_MODE, SETTINGS_MODE, WHEEL, ensure_folder, hand_over, lock, ordinary_file,
+    read_record, read_upgrade, remove_file, remove_folder, sha256_hex, unsafe_destination,
+    write_file, write_record,
 };
 
 const MANIFEST: &str = "release.json";
@@ -218,17 +218,11 @@ fn hold(paths: &InstallPaths, machine: &impl Machine) -> Result<(File, Installat
             .filter(|record| record.state != InstallState::Removed)
             .ok_or_else(|| Why::new("sig-comm is not installed."))
     };
+    // Looked at first, so that no lock file is made where nothing is installed.
     installed()?;
-    let folder = File::open(paths.base_folder())?;
-    match folder.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            return Err(Why::new("another upgrade or recovery is running."));
-        }
-        Err(TryLockError::Error(error)) => return Err(error.into()),
-    }
-    // Read again, because the run that was waited for may have changed it.
-    Ok((folder, installed()?))
+    let held = lock(paths)?;
+    // Read again, because the run that held the lock before may have changed it.
+    Ok((held, installed()?))
 }
 
 fn offered(source: &Path, checksum: &str) -> Result<Offer, Why> {
@@ -313,7 +307,11 @@ fn plan(
     };
     check_room(&programs, &old, paths, machine)?;
     let blocked_before = machine
-        .readiness(&paths.layout(), installed.service_user_id)
+        .readiness(
+            &paths.layout(),
+            installed.service_user_id,
+            READINESS_TIME_LIMIT,
+        )
         .map(|report| report.blocked);
     Ok(Plan {
         record: UpgradeRecord {
@@ -324,6 +322,7 @@ fn plan(
             daemon_sha256: manifest.daemon_sha256,
             command_sha256: manifest.command_sha256,
             blocked_before,
+            copy_sha256: None,
         },
         service_user: installed.service_user_id,
         new: programs,
@@ -437,7 +436,7 @@ fn advance(plan: &mut Plan, paths: &InstallPaths, machine: &impl Machine) -> io:
     let marker = paths.layout().hold_marker();
     write_file(machine, &marker, b"", PUBLIC_FILE_MODE, root, WHEEL)?;
     machine.stop_service()?;
-    copy_data(paths, machine)?;
+    plan.record.copy_sha256 = Some(copy_data(paths, machine)?);
 
     save(&mut plan.record, Stage::Installed, paths, machine)?;
     let offered = [&*plan.record.daemon_sha256, &*plan.record.command_sha256];
@@ -455,11 +454,14 @@ fn advance(plan: &mut Plan, paths: &InstallPaths, machine: &impl Machine) -> io:
 }
 
 /// Copies the data and settings of the stopped service. The copy is there whole or not at all.
-fn copy_data(paths: &InstallPaths, machine: &impl Machine) -> io::Result<()> {
+/// Returns the checksum to hold it against before it is used.
+fn copy_data(paths: &InstallPaths, machine: &impl Machine) -> io::Result<String> {
     let kept = paths.upgrade_folder();
     let partial = kept.join("data.partial");
-    copy_folder(&paths.layout().data_folder(), &partial, machine)?;
+    let data = paths.layout().data_folder();
     let settings = paths.layout().settings_file();
+    let checksum = data_sha256(&data, &settings)?;
+    copy_folder(&data, &partial, machine)?;
     if settings.exists() {
         write_file(
             machine,
@@ -471,7 +473,40 @@ fn copy_data(paths: &InstallPaths, machine: &impl Machine) -> io::Result<()> {
         )?;
     }
     fs::rename(partial, kept.join("data"))?;
-    File::open(kept)?.sync_all()
+    File::open(kept)?.sync_all()?;
+    Ok(checksum)
+}
+
+/// One checksum for a data folder and a settings file: which files there are and what is in them.
+fn data_sha256(data: &Path, settings: &Path) -> io::Result<String> {
+    let mut listing = Vec::new();
+    list_checksums(data, data, &mut listing)?;
+    listing.sort_unstable();
+    match fs::read(settings) {
+        Ok(content) => listing.push(format!("settings {}", sha256_hex(&content))),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    Ok(sha256_hex(listing.join("\n").as_bytes()))
+}
+
+/// Links are left out, as the copy leaves them.
+fn list_checksums(base: &Path, folder: &Path, listing: &mut Vec<String>) -> io::Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        let found = fs::symlink_metadata(&path)?;
+        if found.is_dir() {
+            list_checksums(base, &path, listing)?;
+            continue;
+        }
+        if found.is_file() {
+            let name = path.strip_prefix(base).unwrap_or(&path);
+            // The name is hashed too, so that no name can pass for two entries.
+            let name = sha256_hex(name.as_os_str().as_encoded_bytes());
+            listing.push(format!("{name} {}", sha256_hex(&fs::read(&path)?)));
+        }
+    }
+    Ok(())
 }
 
 /// Copies what is in a folder into a new one of root's. Links are left behind.
@@ -527,23 +562,23 @@ fn await_readiness(
 ) -> io::Result<()> {
     let layout = paths.layout();
     let started = machine.now();
-    loop {
+    let left = || READINESS_TIME_LIMIT.saturating_sub(machine.now().duration_since(started));
+    while !left().is_zero() {
         let is_ready = machine
-            .readiness(&layout, service_user)
+            .readiness(&layout, service_user, left())
             .is_some_and(|report| {
                 report.version == record.new_version
                     && is_ready_after(record.blocked_before.as_deref(), &report.blocked)
             });
-        if is_ready {
+        // An answer that came after the minute counts for nothing, whatever it says.
+        if is_ready && machine.now().duration_since(started) <= READINESS_TIME_LIMIT {
             return Ok(());
-        }
-        if machine.now().duration_since(started) >= READINESS_TIME_LIMIT {
-            return Err(io::Error::other(
-                "the new version did not become ready within 60 seconds",
-            ));
         }
         machine.pause(READINESS_INTERVAL);
     }
+    Err(io::Error::other(
+        "the new version did not become ready within 60 seconds",
+    ))
 }
 
 /// Lets the new version take traffic. From the first line on there is no way back.
@@ -576,14 +611,23 @@ fn forward(
 }
 
 /// Puts the old programs, data and settings back. It may be done any number of times.
-fn restore(service_user: u32, paths: &InstallPaths, machine: &impl Machine) -> io::Result<()> {
+fn restore(
+    record: &UpgradeRecord,
+    service_user: u32,
+    paths: &InstallPaths,
+    machine: &impl Machine,
+) -> io::Result<()> {
     let root = machine.administrator();
     let kept = paths.upgrade_folder();
     let data_copy = kept.join("data");
     machine.stop_service()?;
-    // Looked for before anything goes: without the copy, the data that is there has to stay.
+    // Looked at before anything goes: without a whole copy, the data that is there has to stay.
     if !data_copy.is_dir() {
         return Err(io::Error::other("the copy of the data is missing"));
+    }
+    let found = data_sha256(&data_copy, &kept.join("settings.toml"))?;
+    if record.copy_sha256.as_ref() != Some(&found) {
+        return Err(io::Error::other("the copy of the data is damaged"));
     }
     // The installation record still names the old programs: it changes only once traffic may flow.
     let old =
@@ -626,7 +670,7 @@ fn settle(paths: &InstallPaths, machine: &impl Machine, service_user: u32) -> io
             Ending::Returned
         }
         Recovery::Restore => {
-            restore(service_user, paths, machine)?;
+            restore(&record, service_user, paths, machine)?;
             // Saved before the old version may take traffic, after which nothing is restored.
             save(&mut record, Stage::Returned, paths, machine)?;
             start_old(paths, machine)?;

@@ -9,6 +9,7 @@
 #
 # <file> lists the numbers the contact received, such as "1-40 42 43-99". `--sent N` says that the
 # contact sent "test 1" to "test N" to this Mac. No text, name or account is written down.
+# A run with no accepted work, or a day without an accepted send or a read inbox, is discarded.
 # `inbox` takes over everything that waits for the terminal, so give the terminal no other chat
 # while the run lasts.
 set -eu
@@ -49,6 +50,7 @@ collect() {
         write unreachable -
         return 0
     }
+    write collected -
     while IFS= read -r line; do
         if [[ $line =~ $result ]]; then
             of=$(awk -v id="${BASH_REMATCH[2]}" '$2 == "queued" && $4 == id { print $3 }' \
@@ -89,6 +91,7 @@ run() {
         sleep "$every"
     done
     collect
+    write completed -
     echo "long-run: the run is complete. Compare it with 'reconcile'."
 }
 
@@ -126,16 +129,24 @@ reconcile() {
             }
         }
     }
-    NR == 1 { first = $1 }
+    NR == 1 { first = sent_at = read_at = $1 }
     NR > 1 && $1 - last > day { gap = 1 }
     { last = $1 }
+    # A note is written by hand, whenever. It says nothing about how long the run went on.
+    $2 != "note" { end = $1 }
+    $2 == "collected" { if ($1 - read_at > day) idle = 1; read_at = $1 }
+    $2 == "queued" { if ($1 - sent_at > day) idle = 1; sent_at = $1 }
     $2 == "queued" { queued[$3] = 1; accepted++; if ($3 > highest) highest = $3 }
     $2 == "send-unknown" || ($2 == "result" && ($4 == "failed" || $4 == "unknown")) { said[$3] = 1 }
     $2 == "received" { inbound[$3]++; if ($3 > highest_in) highest_in = $3 }
     $2 == "rss" { kib[++samples] = $4; taken[samples] = $1 }
     END {
         if (gap) discard("more than a day without an entry. Start the run again.")
-        if (last - first < required) discard("the run covers less than seven days")
+        if (end - first < required) discard("the run covers less than seven days")
+        # No loss and no duplicate mean something only where there was work all along.
+        if (!accepted) discard("nothing was accepted for sending")
+        if (idle || end - sent_at > day || end - read_at > day)
+            discard("more than a day without an accepted send or a successful collection")
         for (number in queued) {
             if (number in arrived) seen++
             else if (number in said) told++
@@ -147,7 +158,7 @@ reconcile() {
         if (sent > highest_in) highest_in = sent
         for (at = 1; at <= samples; at++) {
             if (taken[at] - first < day && kib[at] + 0 > early) early = kib[at] + 0
-            if (last - taken[at] < day && kib[at] + 0 > late) late = kib[at] + 0
+            if (end - taken[at] < day && kib[at] + 0 > late) late = kib[at] + 0
         }
         print "accepted: " accepted + 0
         print "arrived: " seen + 0

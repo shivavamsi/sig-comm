@@ -54,6 +54,10 @@ pub struct State {
     /// The privileged step at which the whole process stops, as a crash or power cut would.
     pub dies_at: Option<u32>,
     pub answers: bool,
+    /// How long the daemon takes to answer a question about its state.
+    pub answer_takes: Duration,
+    /// How long each question about readiness was given.
+    pub readiness_waits: Vec<Duration>,
     pub waiting: Option<Waiting>,
     pub paused: Duration,
     /// Privileged steps taken, and the one that is to fail, as if the run stopped there.
@@ -117,6 +121,8 @@ impl FakeMac {
                 free_bytes: u64::MAX,
                 dies_at: None,
                 answers: true,
+                answer_takes: Duration::ZERO,
+                readiness_waits: Vec::new(),
                 waiting: None,
                 paused: Duration::ZERO,
                 steps: 0,
@@ -353,9 +359,13 @@ impl Machine for FakeMac {
         Ok(())
     }
 
-    fn status(&self, _layout: &Layout, _service_user: u32) -> Option<String> {
-        let state = self.state.borrow();
-        (state.is_running && state.answers).then(|| ANSWER.to_owned())
+    fn status(&self, _layout: &Layout, _service_user: u32, within: Duration) -> Option<String> {
+        let mut state = self.state.borrow_mut();
+        // As a read time limit does: the question ends when its time is up.
+        let takes = state.answer_takes.min(within);
+        state.paused += takes;
+        let is_in_time = takes == state.answer_takes && !within.is_zero();
+        (is_in_time && state.is_running && state.answers).then(|| ANSWER.to_owned())
     }
 
     fn waiting(&self, _layout: &Layout, _service_user: u32) -> Option<Waiting> {
@@ -374,8 +384,17 @@ impl Machine for FakeMac {
         Ok(self.state.borrow().free_bytes)
     }
 
-    fn readiness(&self, _layout: &Layout, _service_user: u32) -> Option<ReadinessReport> {
-        let state = self.state.borrow();
+    /// Answers even when that took longer than asked, which the caller has to see for itself.
+    fn readiness(
+        &self,
+        _layout: &Layout,
+        _service_user: u32,
+        within: Duration,
+    ) -> Option<ReadinessReport> {
+        let mut state = self.state.borrow_mut();
+        let takes = state.answer_takes;
+        state.paused += takes;
+        state.readiness_waits.push(within);
         if !state.is_running || state.never_ready.contains(&state.running) {
             return None;
         }

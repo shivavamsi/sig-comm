@@ -27,6 +27,9 @@ is run by the installed version, and unless the version offered is newer.
 - While held, the daemon opens its data and control socket only. It opens no Signal connection and admits no
   app.
 - After a restart, the recovery setting continues from the recorded stage.
+- A return replaces the data only if the copy of the data and settings matches the checksum recorded before it
+  was made. Otherwise the data stays, the service stays stopped and the outcome is `unfinished`.
+- The 60 seconds count the time spent asking. An answer that comes later does not count.
 - The command prints the old version, new version and one outcome: `upgraded`, `refused` or `returned`. If
   the return or the forward step itself fails, it prints `unfinished` and names `upgrade --recover`.
 - Before its stop, the old daemon is asked why it cannot work (`readiness`). Both it and `enable_traffic` stay

@@ -8,7 +8,7 @@ mod mac;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use mac::{FakeMac, completed, refusal};
 use sig_comm_core::VERSION;
@@ -220,26 +220,43 @@ fn stopped_with_the_new_version_in_place() -> FakeMac {
 /// What cannot be returned to whole is not returned to at all: the data stays as it is.
 #[test]
 fn restores_nothing_from_a_copy_that_is_gone_or_damaged() {
-    for (damaged, why) in [
-        ("data", "copy of the data is missing"),
-        ("old/sig-commd", "kept copy of sig-commd is damaged"),
-    ] {
-        let mac = stopped_with_the_new_version_in_place();
-        let copy = mac.paths().upgrade_folder().join(damaged);
+    let removed: fn(&Path) = |copy| {
         if copy.is_dir() {
             fs::remove_dir_all(copy).expect("removed");
         } else {
-            fs::write(copy, "damaged").expect("written");
+            fs::remove_file(copy).expect("removed");
         }
+    };
+    let emptied: fn(&Path) = |copy| fs::write(copy, "").expect("written");
+    let written: fn(&Path) = |copy| fs::write(copy, "damaged").expect("written");
+    for (damaged, harm, why) in [
+        ("data", removed, "copy of the data is missing"),
+        ("data/sig-comm.db", removed, "copy of the data is damaged"),
+        ("data/sig-comm.db", emptied, "copy of the data is damaged"),
+        ("data/sig-comm.db", written, "copy of the data is damaged"),
+        (
+            "data/sig-comm.db-wal",
+            written,
+            "copy of the data is damaged",
+        ),
+        ("settings.toml", removed, "copy of the data is damaged"),
+        (
+            "old/sig-commd",
+            written,
+            "kept copy of sig-commd is damaged",
+        ),
+    ] {
+        let mac = stopped_with_the_new_version_in_place();
+        harm(&mac.paths().upgrade_folder().join(damaged));
         let data = fs::read_to_string(inside(&mac, "data/sig-comm.db")).expect("data");
 
         let told = mac.recover();
 
-        assert!(refusal(&told).contains(why), "{told:?}");
+        assert!(refusal(&told).contains(why), "{damaged}: {told:?}");
         let kept = fs::read_to_string(inside(&mac, "data/sig-comm.db")).expect("data");
-        assert_eq!(kept, data);
-        assert_eq!(mac.installed_version(), OFFERED);
-        assert!(!mac.state.borrow().is_running);
+        assert_eq!(kept, data, "{damaged}");
+        assert_eq!(mac.installed_version(), OFFERED, "{damaged}");
+        assert!(!mac.state.borrow().is_running, "{damaged}");
     }
 }
 

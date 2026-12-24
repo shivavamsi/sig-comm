@@ -13,7 +13,7 @@ use sig_comm_core::layout::InstallPaths;
 use crate::commands::{Outcome, needs_a_terminal};
 use crate::machine::Machine;
 use crate::service_files::{
-    PRIVATE_FILE_MODE, WHEEL, hand_over, has_unfinished_upgrade, read_record, remove_file,
+    PRIVATE_FILE_MODE, WHEEL, hand_over, has_unfinished_upgrade, lock, read_record, remove_file,
     remove_folder, remove_program, unsafe_destination, write_record,
 };
 use crate::terminal::Terminal;
@@ -40,6 +40,14 @@ pub fn run(paths: &InstallPaths, machine: &impl Machine, terminal: &mut impl Ter
     if !terminal.is_interactive() {
         return needs_a_terminal();
     }
+    let not_removed =
+        |reason: &dyn Display| Outcome::refused(&reason.to_string(), "Nothing was removed.");
+    // Looked at first, so that no lock file is made where nothing is installed.
+    match read_record(paths) {
+        Ok(Some(_)) => {}
+        Ok(None) => return not_removed(&InstallRefusal::NotInstalled),
+        Err(error) => return not_removed(&error),
+    }
     if let Some(path) = unsafe_destination(paths, machine.administrator()) {
         return Outcome::refused(
             &format!(
@@ -49,14 +57,17 @@ pub fn run(paths: &InstallPaths, machine: &impl Machine, terminal: &mut impl Ter
             "Nothing was removed. Look at how it came to be before going on.",
         );
     }
+    // Held over the question too: what is asked about is what gets removed.
+    let _held = match lock(paths) {
+        Ok(held) => held,
+        Err(error) => return not_removed(&error),
+    };
     if has_unfinished_upgrade(paths) {
         return Outcome::refused(
             "an upgrade is unfinished. Nothing was removed.",
             "Run `sudo sig-comm upgrade --recover` first.",
         );
     }
-    let not_removed =
-        |reason: &dyn Display| Outcome::refused(&reason.to_string(), "Nothing was removed.");
     let record = match read_record(paths) {
         Ok(Some(record)) => record,
         Ok(None) => return not_removed(&InstallRefusal::NotInstalled),
@@ -81,9 +92,16 @@ pub fn run(paths: &InstallPaths, machine: &impl Machine, terminal: &mut impl Ter
             "Run `sudo sig-comm uninstall` again and type `delete` or `keep`.",
         );
     };
-    match remove(paths, machine, record, removal.account, data) {
+    if let Err(error) = remove(paths, machine, record, removal.account, data) {
+        return Outcome::refused(&format!("removing stopped: {error}."), AGAIN);
+    }
+    // Last of all: whatever fails before this is finished by running the command again.
+    match remove_program(&paths.command()) {
         Ok(()) => Outcome::Completed(removed(paths, data)),
-        Err(error) => Outcome::refused(&format!("removing stopped: {error}."), AGAIN),
+        Err(error) => Outcome::refused(
+            &format!("sig-comm is removed, but its command is not: {error}."),
+            &format!("Delete {} with sudo.", paths.command().display()),
+        ),
     }
 }
 
@@ -129,7 +147,6 @@ fn remove(
     let layout = paths.layout();
     let daemon = paths.daemon();
     remove_program(&paths.start_settings())?;
-    remove_program(&paths.command())?;
     remove_program(&daemon)?;
     // What a finished upgrade left, and a hold it could not lift.
     remove_program(&paths.recovery_settings())?;
@@ -155,6 +172,8 @@ fn remove(
             write_record(machine, paths, &record)
         }
         Data::Deleted => {
+            // Before the record, so that a run that stops here can still be finished.
+            remove_file(&paths.lock_file())?;
             remove_program(&paths.record())?;
             remove_if_empty(paths)
         }

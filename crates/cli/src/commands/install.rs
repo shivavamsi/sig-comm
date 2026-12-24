@@ -17,7 +17,7 @@ use crate::machine::Machine;
 use crate::service_files::{
     COMMAND_PROGRAM, DAEMON_PROGRAM, PRIVATE_FOLDER_MODE, PROGRAM_MODE, PUBLIC_FILE_MODE,
     SETTINGS_MODE, WHEEL, ensure_folder, ensure_shared_folder, hand_over, has_unfinished_upgrade,
-    ordinary_file, read_record, sha256_hex, unsafe_destination, write_file, write_record,
+    lock, ordinary_file, read_record, sha256_hex, unsafe_destination, write_file, write_record,
 };
 
 const START_SETTINGS: &[u8] = include_bytes!("../../../../packaging/com.sig-comm.daemon.plist");
@@ -34,6 +34,16 @@ struct Plan {
 }
 
 pub fn run(source: &Path, paths: &InstallPaths, machine: &impl Machine) -> Outcome {
+    // Looked at once before anything is made, so that a refusal changes nothing.
+    if let Err(refusal) = preflight(source, paths, machine) {
+        return refusal;
+    }
+    let held = ensure_shared_folder(&paths.base_folder()).and_then(|()| lock(paths));
+    let _held = match held {
+        Ok(held) => held,
+        Err(error) => return Outcome::refused(&format!("{error}."), NOTHING_CHANGED),
+    };
+    // And again now that no other command can change what was seen.
     let plan = match preflight(source, paths, machine) {
         Ok(plan) => plan,
         Err(refusal) => return refusal,
@@ -98,9 +108,19 @@ fn preflight(source: &Path, paths: &InstallPaths, machine: &impl Machine) -> Res
     let recorded_id =
         plan_install(known, found).map_err(|why| refuse(&why.to_string(), NOTHING_CHANGED))?;
     let was_installed = known.is_some_and(|known| known.state != InstallState::Removed);
-    let foreign = [paths.command(), paths.daemon(), paths.start_settings()]
+    let layout = paths.layout();
+    let programs = [paths.command(), paths.daemon(), paths.start_settings()]
         .into_iter()
-        .find(|path| !was_installed && path.exists());
+        .filter(|_| !was_installed);
+    // The record is written before these are made and stays with kept data.
+    let folders = [
+        layout.data_folder(),
+        layout.logs_folder(),
+        layout.run_folder(),
+    ]
+    .into_iter()
+    .filter(|_| known.is_none());
+    let foreign = programs.chain(folders).find(|path| path.exists());
     if let Some(path) = foreign {
         return Err(refuse(
             &format!(
@@ -216,12 +236,14 @@ fn install_settings(machine: &impl Machine, settings: &Path, service: u32) -> io
 
 fn wait_for_service(paths: &InstallPaths, machine: &impl Machine, service_user: u32) -> Outcome {
     let layout = paths.layout();
-    let mut waited = Duration::ZERO;
+    let started = machine.now();
+    let left = || STATUS_TIME_LIMIT.saturating_sub(machine.now().duration_since(started));
     loop {
-        if let Some(status) = machine.status(&layout, service_user) {
+        // Asking takes time too, so each question gets what is left of the whole.
+        if let Some(status) = machine.status(&layout, service_user, left()) {
             return Outcome::Completed(format!("sig-comm is installed.\n\n{status}"));
         }
-        if waited >= STATUS_TIME_LIMIT {
+        if left().is_zero() {
             return Outcome::refused(
                 "sig-comm is installed, but did not answer within 30 seconds.",
                 &format!(
@@ -231,6 +253,5 @@ fn wait_for_service(paths: &InstallPaths, machine: &impl Machine, service_user: 
             );
         }
         machine.pause(STATUS_INTERVAL);
-        waited += STATUS_INTERVAL;
     }
 }

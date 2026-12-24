@@ -73,6 +73,14 @@ expect 3 "discarded: fewer than ten minutes after warm-up" idle
 samples 800 10000 1 > "$temp/samples"
 sed -i.bak '/^140[012] /d' "$temp/samples"
 expect 3 "discarded: a gap between samples" idle
+# A sample every other second is not one of each second. A sampler a little slower than the
+# clock loses a second now and then, and that is still a measurement.
+samples 661 10000 1 | awk 'NR % 2' > "$temp/samples"
+expect 3 "discarded: fewer than 95 samples in 100 seconds" idle
+samples 661 10000 1 | awk 'NR % 10' > "$temp/samples"
+expect 3 "discarded: fewer than 95 samples in 100 seconds" idle
+samples 661 10000 1 | awk 'NR % 40' > "$temp/samples"
+expect 0 "samples: 586" idle
 {
     samples 661 10000 1
     echo "1661 10000 0:00.10"
@@ -92,6 +100,7 @@ week() {
             number = hour + 1
             print at, "queued", number, "s-" number
             print at, "result", number, "sent"
+            print at, "collected", "-"
             print at, "rss", "-", (hour < 24 ? 12000 : 12500)
         }
     }' > "$temp/run/log"
@@ -144,6 +153,24 @@ week
 awk -v day=$day '$1 <= 6 * day' "$temp/run/log" > "$temp/short"
 mv "$temp/short" "$temp/run/log"
 expect 3 "discarded: the run covers less than seven days" reconcile
+# A note written later does not make the run any longer.
+echo "$((7 * day)) note - stopped it yesterday" >> "$temp/run/log"
+expect 3 "discarded: the run covers less than seven days" reconcile
+
+# A week without accepted work, or with a day in which nothing was accepted or read, says nothing.
+awk -v day=$day 'BEGIN {
+    print 0, "start", "-"
+    for (passed = 1; passed <= 7; passed++) print passed * day, "unreachable", "-"
+}' > "$temp/run/log"
+: > "$temp/contact"
+expect 3 "discarded: nothing was accepted for sending" reconcile
+for stopped in queued collected; do
+    week
+    awk -v day=$day -v stopped=$stopped '!($2 == stopped && $1 > 5 * day)' "$temp/run/log" \
+        > "$temp/part"
+    mv "$temp/part" "$temp/run/log"
+    expect 3 "discarded: more than a day without an accepted send or a successful collection" reconcile
+done
 
 # The run itself, against a stand-in for the command.
 cat > "$temp/sig-comm" <<'STUB'
@@ -157,6 +184,7 @@ case $1 in
         echo "queued s-${3#test }"
         ;;
     inbox)
+        [[ -z ${LONG_RUN_STUB_EMPTY-} ]] || exit 0
         number=$(cat "$LONG_RUN_STUB/count" 2>/dev/null || echo 0)
         number=$((number + 1))
         echo "$number" > "$LONG_RUN_STUB/count"
@@ -174,6 +202,14 @@ for entry in "queued 1 s-1" "result 1 sent" "received 1" "queued 2 s-2"; do
     grep -q " $entry\$" "$temp/run/log" || fail "no '$entry' in: $(cat "$temp/run/log")"
 done
 ! grep -q "private\|alex" "$temp/run/log" || fail "the log keeps what it must not"
+# The end of a run is on record even when the last look finds nothing.
+LONG_RUN_STUB=$temp LONG_RUN_STUB_EMPTY=1 SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=3 \
+    LONG_RUN_EVERY=1 bash scripts/long-run.sh run "$temp/quiet" alex > /dev/null
+[ "$(tail -n 1 "$temp/quiet/log" | cut -d' ' -f2-)" = "completed -" ] ||
+    fail "the end is not on record: $(cat "$temp/quiet/log")"
+awk 'NR == 1 { first = $1 } END { exit !($1 - first >= 3) }' "$temp/quiet/log" ||
+    fail "the log ends early: $(cat "$temp/quiet/log")"
+grep -q " collected -$" "$temp/quiet/log" || fail "an empty inbox is not on record"
 # A refusal stays one even when its reason has the word of a lost answer.
 answered() {
     rm -rf "$temp/answered"
@@ -220,8 +256,14 @@ release: not approved" report
 
 complete_report > "$temp/report.md"
 expect 0 "release: approved" report
-complete_report | sed 's/^| C-3 | something | Passed/| C-3 | something | Excluded/' > "$temp/report.md"
+# Only the case that needs groups can be left out, and only with the reason for it.
+complete_report | sed 's/^| C-9 | something | Passed/| C-9 | something | Excluded/' > "$temp/report.md"
 expect 0 "release: approved" report
+refuses 's/| Passed |/| Excluded |/' "NF-1 may not be excluded"
+for id in PF-2 RS-8 NF-3 SL-2 C-3 C-11 Q-7; do
+    refuses "s/^\(| $id | something | \)Passed/\1Excluded/" "$id may not be excluded"
+done
+refuses 's/^\(| C-9 | something | \)Passed\(.*\)\[run\](m3.md)/\1Excluded\2-/' "C-9 has no evidence"
 
 refuses '/^| RS-8 /d' "RS-8 has no entry"
 refuses '/^| C-4 /d' "C-4 has no entry"

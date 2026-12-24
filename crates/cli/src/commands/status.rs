@@ -14,7 +14,7 @@ use sig_comm_core::safe_text::printable;
 use crate::commands::Outcome;
 
 /// Longer than the daemon takes to answer.
-const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(10);
+pub const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(10);
 
 /// Asks the administrator's socket, which answers where the status socket is not open.
 ///
@@ -27,13 +27,14 @@ pub fn ask(client: &mut ControlClient) -> Result<Outcome, ClientError> {
     }))
 }
 
-/// Reads the one answer the status socket gives whoever may ask. Nothing is sent.
+/// Reads the one answer the status socket gives whoever may ask, waiting `within` at most, which
+/// must be more than nothing. Nothing is sent.
 ///
 /// # Errors
 /// Fails when the daemon gives no usable answer.
-pub fn run(stream: UnixStream) -> Result<Outcome, ClientError> {
+pub fn run(stream: UnixStream, within: Duration) -> Result<Outcome, ClientError> {
     // Fails once the daemon has hung up, and then no read can block.
-    let _closed_already = stream.set_read_timeout(Some(ANSWER_TIME_LIMIT));
+    let _closed_already = stream.set_read_timeout(Some(within));
     let mut answer = Vec::new();
     let limit = u64::try_from(CONTROL_LINE_BYTES).unwrap_or(u64::MAX);
     stream

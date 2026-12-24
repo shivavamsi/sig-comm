@@ -5,7 +5,8 @@
 
 mod mac;
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use mac::{Entry, FakeMac, completed, refusal};
@@ -71,6 +72,8 @@ fn finishes_a_removal_that_stopped_at_any_step() {
                 refusal(&told).contains("again"),
                 "{choice} {failing}: {told:?}"
             );
+            // What it says to run again has to be there to run.
+            assert!(mac.paths().command().exists(), "{choice} {failing}");
 
             mac.state.borrow_mut().fails_at = None;
             completed(&mac.uninstall(&[choice]).0);
@@ -112,6 +115,14 @@ fn waits_thirty_seconds_for_the_service_and_no_longer() {
     let outcome = mac.install();
     assert!(refusal(&outcome).contains("30 seconds"), "{outcome:?}");
     assert_eq!(mac.state.borrow().paused, Duration::from_secs(30));
+
+    // The time spent asking a silent service counts too.
+    let slow = FakeMac::new();
+    slow.state.borrow_mut().answers = false;
+    slow.state.borrow_mut().answer_takes = Duration::from_secs(10);
+    let outcome = slow.install();
+    assert!(refusal(&outcome).contains("30 seconds"), "{outcome:?}");
+    assert_eq!(slow.state.borrow().paused, Duration::from_secs(30));
 }
 
 #[test]
@@ -126,6 +137,24 @@ fn takes_over_data_that_was_kept() {
     // The daemon that started again has added to what was there.
     assert!(fs::read(&data).expect("kept").starts_with(b"keys"));
     assert_eq!(mac.owner(&data), Some((450, 450)));
+}
+
+/// Kept data is root's alone. A folder that others can write is not what was kept.
+#[test]
+fn takes_over_no_data_that_others_could_have_changed() {
+    for mode in [0o770, 0o707] {
+        let mac = FakeMac::new();
+        completed(&mac.install());
+        completed(&mac.uninstall(&["keep"]).0);
+        fs::set_permissions(inside(&mac, "data"), Permissions::from_mode(mode)).expect("mode");
+        let before = outline(&mac);
+        let told = mac.install();
+        assert!(
+            refusal(&told).contains("another user"),
+            "{mode:o}: {told:?}"
+        );
+        assert_eq!(outline(&mac), before, "{mode:o}");
+    }
 }
 
 #[test]

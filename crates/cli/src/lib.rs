@@ -223,7 +223,7 @@ fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Out
     match command {
         AdminCommand::Status => {
             match connect_to_daemon(&layout.status_socket(), service_user, &Host) {
-                Ok(stream) => status::run(stream),
+                Ok(stream) => status::run(stream, status::ANSWER_TIME_LIMIT),
                 // A daemon held by an upgrade opens no status socket. It tells root over control.
                 Err(unreachable) => match control() {
                     Ok(mut client) => status::ask(&mut client),

@@ -57,6 +57,8 @@ fn puts_each_item_where_the_contract_says_with_its_owner_and_mode() {
         assert_eq!(mac.owner(&at), Some(owner), "{path}");
         assert_eq!(mode(&at), permissions, "{path}");
     }
+    // Made by root and open to no one else, who could otherwise hold the lock against root.
+    assert_eq!(mode(&mac.paths().lock_file()), 0o600);
     let installed = |path: &str| fs::read(mac.on_disk(path)).expect("installed");
     assert_eq!(installed(COMMAND), b"sig-comm first");
     assert_eq!(installed(&inside("bin/sig-commd")), b"sig-commd first");
@@ -104,7 +106,7 @@ type Obstacle = (&'static str, fn(&FakeMac));
 
 #[test]
 fn refuses_before_anything_is_changed() {
-    let obstacles: [Obstacle; 11] = [
+    let obstacles: [Obstacle; 14] = [
         ("no administrator rights", |mac| {
             mac.state.borrow_mut().is_root = false;
         }),
@@ -134,6 +136,16 @@ fn refuses_before_anything_is_changed() {
             fs::create_dir_all(mac.on_disk("Library/Application Support")).expect("made");
             fs::create_dir(mac.on_disk("elsewhere")).expect("made");
             symlink(mac.on_disk("elsewhere"), mac.on_disk(APPLICATION)).expect("linked");
+        }),
+        ("a data folder that no installation made", |mac| {
+            fs::create_dir_all(mac.on_disk(&inside("data"))).expect("made");
+            fs::write(mac.on_disk(&inside("data/theirs")), "theirs").expect("written");
+        }),
+        ("a log folder that no installation made", |mac| {
+            fs::create_dir_all(mac.on_disk(&inside("logs"))).expect("made");
+        }),
+        ("a socket folder that no installation made", |mac| {
+            fs::create_dir_all(mac.on_disk(&inside("run"))).expect("made");
         }),
         ("a link for the command", |mac| {
             fs::create_dir(mac.on_disk("usr/local/bin")).expect("made");

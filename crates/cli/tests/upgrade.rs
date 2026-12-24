@@ -11,6 +11,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use mac::{FakeMac, completed, refusal};
+use sig_comm_cli::commands::Outcome;
 use sig_comm_contract::installation::InstallationRecord;
 use sig_comm_contract::upgrade::ReleaseManifest;
 use sig_comm_core::VERSION;
@@ -126,6 +127,38 @@ fn returns_the_previous_version_when_the_new_one_is_not_ready_in_a_minute() {
     assert!(is_cleared(&mac));
 }
 
+/// A question asked in time may be answered too late. Such an answer must not commit the upgrade.
+#[test]
+fn takes_no_answer_that_comes_after_the_minute() {
+    let mac = installed();
+    let release = mac.release("9.0.0");
+    mac.state.borrow_mut().answer_takes = Duration::from_secs(61);
+
+    let told = mac.upgrade(&release);
+
+    assert!(refusal(&told).contains("60 seconds"), "{told:?}");
+    assert_eq!(mac.installed_version(), VERSION);
+}
+
+#[test]
+fn gives_each_question_only_what_is_left_of_the_minute() {
+    let mac = installed();
+    let release = mac.release("9.0.0");
+    mac.state
+        .borrow_mut()
+        .never_ready
+        .insert("9.0.0".to_owned());
+    mac.state.borrow_mut().answer_takes = Duration::from_secs(35);
+
+    let told = mac.upgrade(&release);
+
+    assert!(refusal(&told).contains("60 seconds"), "{told:?}");
+    // One question before the upgrade, then two within the minute.
+    let waits = mac.state.borrow().readiness_waits.clone();
+    let minute = Duration::from_secs(60);
+    assert_eq!(waits, [minute, minute, Duration::from_millis(24_500)]);
+}
+
 #[test]
 fn refuses_a_release_that_is_not_the_one_expected() {
     let mac = installed();
@@ -211,15 +244,30 @@ fn needs_room_for_one_more_copy_of_the_data_and_programs() {
     completed(&mac.upgrade(&release));
 }
 
+type Run = fn(&FakeMac) -> Outcome;
+
+/// One command at a time: none changes the installation while another does.
 #[test]
-fn waits_for_an_upgrade_that_is_already_running() {
+fn changes_nothing_while_another_command_is_at_work() {
     let mac = installed();
     let release = mac.release("9.0.0");
-    let other = File::open(mac.paths().base_folder()).expect("open");
+    let other = File::open(mac.paths().lock_file()).expect("open");
     other.try_lock().expect("locked");
-    refused_without_a_trace(&mac, &release, "another upgrade");
-    let told = mac.recover();
-    assert!(refusal(&told).contains("another upgrade"), "{told:?}");
+    refused_without_a_trace(&mac, &release, "is running");
+
+    let (tree, steps) = (mac.tree(), mac.state.borrow().steps);
+    let commands: [(&str, Run); 4] = [
+        ("recover", FakeMac::recover),
+        ("install", FakeMac::install),
+        ("uninstall, keeping", |mac| mac.uninstall(&["keep"]).0),
+        ("uninstall, deleting", |mac| mac.uninstall(&["delete"]).0),
+    ];
+    for (command, run) in commands {
+        let told = run(&mac);
+        assert!(refusal(&told).contains("is running"), "{command}: {told:?}");
+        assert_eq!(mac.tree(), tree, "{command}");
+        assert_eq!(mac.state.borrow().steps, steps, "{command}");
+    }
 }
 
 fn program(arguments: &[&str]) -> Output {
