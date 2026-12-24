@@ -12,7 +12,7 @@ pub(crate) const UNFINISHED_DATABASE_FILE: &str = "sig-comm.db.new";
 
 /// "SIGC", which tells sig-comm data from any other SQLite database.
 const APPLICATION_ID: i64 = 0x5349_4743;
-const LAYOUT_VERSION: i64 = 1;
+const LAYOUT_VERSION: i64 = sig_comm_core::upgrade::DATA_LAYOUTS.writes;
 
 const DURABILITY: &str = "
     PRAGMA trusted_schema = OFF;

@@ -92,6 +92,31 @@ impl StatusReport {
     }
 }
 
+/// What an upgrade asks the daemon it has started. The version that asks is the old one, so what
+/// later versions add is passed over, not refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadinessReport {
+    pub version: String,
+    /// Why the daemon cannot work, by the names apps are warned with.
+    pub blocked: Vec<String>,
+}
+
+impl ReadinessReport {
+    /// # Errors
+    /// Refuses a result that is not such a report.
+    pub fn from_result(result: Details) -> Result<Self, Malformed> {
+        serde_json::from_value(result).map_err(|_cause| Malformed)
+    }
+
+    /// # Panics
+    /// Never: a report is made of text, which always has a JSON form.
+    #[must_use]
+    pub fn into_answer(self) -> Answer {
+        let result = serde_json::to_value(self).expect("a report is valid JSON");
+        Answer::Ok { result }
+    }
+}
+
 /// One reason the daemon cannot work, and what to do about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

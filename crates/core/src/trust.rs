@@ -62,6 +62,8 @@ pub enum ApprovalRefusal {
     NotPending,
     NameInUse,
     TooManyContacts,
+    /// No contact has the name that is to change.
+    UnknownName,
 }
 
 /// # Errors
@@ -80,6 +82,25 @@ pub fn may_approve(
     } else {
         Ok(())
     }
+}
+
+/// The contact who has `name`, when they may be called `new_name` instead.
+///
+/// # Errors
+/// Refuses a name nobody has, and a new name that a contact has.
+pub fn may_rename<'contacts>(
+    contacts: &'contacts [Contact],
+    name: &Name,
+    new_name: &Name,
+) -> Result<&'contacts Contact, ApprovalRefusal> {
+    let contact = contacts
+        .iter()
+        .find(|contact| contact.name == *name)
+        .ok_or(ApprovalRefusal::UnknownName)?;
+    if contacts.iter().any(|contact| contact.name == *new_name) {
+        return Err(ApprovalRefusal::NameInUse);
+    }
+    Ok(contact)
 }
 
 /// What may pass between a contact and the apps.

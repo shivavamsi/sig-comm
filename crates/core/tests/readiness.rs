@@ -47,6 +47,7 @@ fn explains_every_reason_with_a_step_to_take() {
         BlockReason::DeviceRemoved,
         BlockReason::SignalVersionExpired,
         BlockReason::DenialUnsaved,
+        BlockReason::UpgradeHeld,
     ] {
         assert!(!reason.description().is_empty(), "{reason:?}");
         assert!(!reason.next_step().is_empty(), "{reason:?}");
@@ -111,6 +112,7 @@ fn logs_connection_events_with_durations_and_nothing_else() {
             Severity::Info,
         ),
         (LogEvent::StopForced, "stop-forced", Severity::Warning),
+        (LogEvent::Stalled, "stalled", Severity::Warning),
     ] {
         assert_eq!(event.to_string(), line);
         assert_eq!(event.severity(), severity, "{event}");
@@ -144,6 +146,7 @@ fn logs_trust_changes_without_saying_who() {
             Severity::Info,
         ),
         (LogEvent::ContactRemoved, "contact-removed", Severity::Info),
+        (LogEvent::ContactRenamed, "contact-renamed", Severity::Info),
         (
             LogEvent::ContactSuspended,
             "contact-suspended",

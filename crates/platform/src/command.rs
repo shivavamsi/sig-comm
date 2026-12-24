@@ -33,6 +33,32 @@ pub(crate) fn answer_of(
     answer
 }
 
+/// Whether a program ends successfully within `time_limit`. What it prints is not read.
+pub(crate) fn succeeds(program: &Path, arguments: &[&str], time_limit: Duration) -> bool {
+    let deadline = Instant::now() + time_limit;
+    let started = Command::new(program)
+        .args(arguments)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = started else {
+        return false;
+    };
+    let succeeded = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.success(),
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            _ => break false,
+        }
+    };
+    // Ends a program that is still running. Both calls fail harmlessly once it has been waited for.
+    let _already_exited = child.kill();
+    let _already_waited = child.wait();
+    succeeded
+}
+
 /// The output is read on another thread, because a program that does not answer must not stop the
 /// caller.
 fn answer_before(child: &mut Child, deadline: Instant) -> Option<String> {

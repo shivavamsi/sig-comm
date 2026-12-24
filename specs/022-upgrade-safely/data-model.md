@@ -4,7 +4,7 @@
 
 ## Upgrade record
 
-- **Fields**: Old and new version, checksums, stage
+- **Fields**: Stage, old and new version, new data layout, new checksums, and why the old daemon could not work
 - **Rules**: Owned by root and saved before each stage
 - **States and lifetime**: Prepared, stopped, installed, held, traffic allowed, finished or returned
 

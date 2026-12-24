@@ -46,7 +46,7 @@ owners && /^\| / && $2 != "---" {
 END {
     for (name in allowed) if (!seen[name]) fail("Missing crate " name)
     for (id in required) if (!assigned[id]) fail("Missing owner " id)
-    if (count != 59 || length(allowed) != 7) fail("Expected 59 requirements and 7 crates")
+    if (count != 60 || length(allowed) != 7) fail("Expected 60 requirements and 7 crates")
     if (failed) exit 1
     print count " requirements with one owner"
 }' docs/requirements.md "$contract" docs/architecture.md

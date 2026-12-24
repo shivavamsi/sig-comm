@@ -33,6 +33,7 @@ with a row under [Exceptions](#exceptions).
 | qrcode | 0.15.0 | - | 2026-11-19T09:44:43Z | 2026-12-23T11:35:28Z |
 | async-trait | 0.1.89 | - | 2025-08-14T17:34:24Z | 2026-12-23T14:12:26Z |
 | unicode-segmentation | 1.13.3 | - | 2026-06-01T15:58:43Z | 2026-12-24T01:36:42Z |
+| sha2 | 0.11.0 | - | 2026-03-25T15:05:27Z | 2026-12-24T05:14:51Z |
 
 ## Vetting
 
@@ -62,6 +63,7 @@ with a row under [Exceptions](#exceptions).
 | qrcode | MIT OR Apache-2.0 | Maintained at a slow pace. 0.15.0 on 2026-11-19 | Draws the linking code on the terminal. Built without its image features | 0 | Claude (AI), owner review pending | 2026-12-23 |
 | async-trait | MIT OR Apache-2.0 | Active. 0.1.89 on 2025-08-14 | Writes the signatures of libsignal's storage traits, which are declared with it. A macro, so it runs only at build time. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-23 |
 | unicode-segmentation | MIT OR Apache-2.0 | Active. 1.14.0 on 2026-12-08 | Finds where each visible character ends, so that no part of a long text breaks one. The version already locked | 0 | Claude (AI), owner review pending | 2026-12-23 |
+| sha2 | MIT OR Apache-2.0 | Active. 0.11.3 on 2026-11-30 | Tells whether installed programs are the ones on offer, and checks an upgrade's files. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-24 |
 
 ## Exceptions
 

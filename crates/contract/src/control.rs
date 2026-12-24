@@ -14,11 +14,26 @@ pub enum Request {
     Status {},
     Reload {},
     Link {},
-    TrustContact { account_id: String, alias: String },
-    Untrust { alias: String },
-    Verify { alias: String },
+    TrustContact {
+        account_id: String,
+        alias: String,
+    },
+    Untrust {
+        alias: String,
+    },
+    Rename {
+        alias: String,
+        new_alias: String,
+    },
+    Verify {
+        alias: String,
+    },
     Pending {},
     List {},
+    /// What an upgrade asks of the daemon it has started. Kept compatible across versions.
+    Readiness {},
+    /// Allows a held daemon to start, once the upgrade has removed its marker.
+    EnableTraffic {},
 }
 
 /// The reply to a request for confirmation. The token names what was shown.

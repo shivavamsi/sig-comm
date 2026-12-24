@@ -45,6 +45,13 @@ fn reads_the_requests_this_version_knows() {
             Request::Untrust { alias: alias() },
         ),
         (
+            r#"{"command":"rename","alias":"alex","new_alias":"sam"}"#,
+            Request::Rename {
+                alias: alias(),
+                new_alias: "sam".to_owned(),
+            },
+        ),
+        (
             r#"{"alias":"alex","command":"verify"}"#,
             Request::Verify { alias: alias() },
         ),

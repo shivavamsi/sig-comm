@@ -2,15 +2,19 @@
 
 pub mod chat;
 pub mod inbox;
+pub mod install;
 pub mod link;
 pub mod list;
 pub mod listen;
 pub mod pending;
 pub mod reload;
+pub mod rename;
 pub mod send;
 pub mod status;
 pub mod trust;
+pub mod uninstall;
 pub mod untrust;
+pub mod upgrade;
 pub mod verify;
 
 use sig_comm_contract::reload::Withdrawal;

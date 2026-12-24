@@ -8,6 +8,7 @@ All commands need `sudo` and use the
 | `trust contact <account-id> --as <alias>` | Shows the account ID and safety number, asks for confirmation, then approves | The ID is not pending, the alias is used or the identity changed meanwhile |
 | `trust contact <+number> --as <alias>` | Checks the number and explains that the contact must write first | Always leaves trust unchanged |
 | `untrust <alias>` | Removes permission in both directions | The alias is unknown |
+| `rename <alias> <new-alias>` | Changes the name only | See [026](../../026-rename-contact/spec.md) |
 | `verify <alias>` | Shows the current safety number and ends the suspension after confirmation | The identity changed again before confirmation |
 | `pending` | Lists account ID, last seen and count | Never |
 | `list` | Lists contacts, state and account ID | Never |

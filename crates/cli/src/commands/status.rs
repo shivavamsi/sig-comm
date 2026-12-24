@@ -3,8 +3,8 @@ use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, SystemTime};
 
-use sig_comm_contract::client::ClientError;
-use sig_comm_contract::control::{Answer, parse};
+use sig_comm_contract::client::{ClientError, ControlClient};
+use sig_comm_contract::control::{Answer, Request, parse};
 use sig_comm_contract::notification::Connection;
 use sig_comm_contract::status::{Facts, QueueUse, StatusReport, Totals};
 use sig_comm_core::calendar;
@@ -15,6 +15,17 @@ use crate::commands::Outcome;
 
 /// Longer than the daemon takes to answer.
 const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(10);
+
+/// Asks the administrator's socket, which answers where the status socket is not open.
+///
+/// # Errors
+/// Fails when the daemon gives no usable answer.
+pub fn ask(client: &mut ControlClient) -> Result<Outcome, ClientError> {
+    let answer = client.request(&Request::Status {})?;
+    Ok(Outcome::of(answer, StatusReport::from_result, |report| {
+        describe(&report)
+    }))
+}
 
 /// Reads the one answer the status socket gives whoever may ask. Nothing is sent.
 ///

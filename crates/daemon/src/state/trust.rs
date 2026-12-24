@@ -8,7 +8,7 @@ use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::name::Name;
 use sig_comm_core::readiness::BlockReason;
 use sig_comm_core::trust::{
-    ApprovalId, ApprovalRefusal, Contact, Identity, Standing, may_approve, standing,
+    ApprovalId, ApprovalRefusal, Contact, Identity, Standing, may_approve, may_rename, standing,
 };
 use sig_comm_core::withdrawal::Withdrawn;
 use sig_comm_platform::random::random_bytes;
@@ -18,12 +18,15 @@ use tokio::sync::oneshot;
 
 use super::{DaemonState, Operation};
 use crate::log_files::record;
+use crate::settings_file;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrustDenial {
     Blocked(BlockReason),
     Refused(ApprovalRefusal),
     UnknownName,
+    /// The settings file gives this app the chat under the old name and not the new one.
+    NamedInSettings(Name),
     /// The link or the contact is no longer what was shown.
     Changed,
     Full,
@@ -61,6 +64,8 @@ pub enum TrustCommand {
     Judge(Subject, Identity, Reply<bool>),
     Verify(Verification, Identity, Reply<()>),
     Untrust(Name, Reply<Withdrawn>),
+    /// The contact's name, and the one it is to have.
+    Rename(Name, Name, Reply<()>),
     Pending(Reply<PendingList>),
     List(Reply<ContactList>),
 }
@@ -125,6 +130,9 @@ impl DaemonState {
                 // Before the answer, so that no app can use the chat once removal is reported.
                 self.prune_routes();
                 let _nobody_waits = reply.send(outcome);
+            }
+            TrustCommand::Rename(name, new_name, reply) => {
+                let _nobody_waits = reply.send(self.rename(&name, new_name));
             }
             TrustCommand::Pending(reply) => {
                 let _nobody_waits = reply.send(self.pending_list());
@@ -348,6 +356,36 @@ impl DaemonState {
         self.awaited_by_change.extend(&withdrawn.awaited);
         record(LogEvent::ContactRemoved);
         Ok(withdrawn)
+    }
+
+    /// Only the name changes: the approval, the identity, the sessions and each app's chats go by
+    /// the account.
+    fn rename(&mut self, name: &Name, new_name: Name) -> Result<(), TrustDenial> {
+        let (store, link) = self.linked()?;
+        let number = link.number;
+        let contacts = store.contacts(number).map_err(unavailable)?;
+        let contact = may_rename(&contacts, name, &new_name).map_err(TrustDenial::Refused)?;
+        // A start reads the file again, and takes a chat from an app that names no contact for it.
+        // So an app with the old name needs the new one next to it before the name changes.
+        let settings = settings_file::load(&self.layout.settings_file(), self.host.as_ref())
+            .map_err(TrustDenial::Blocked)?;
+        let mut apps = settings.apps().iter();
+        if let Some(app) =
+            apps.find(|app| app.chats().contains(name) && !app.chats().contains(&new_name))
+        {
+            return Err(TrustDenial::NamedInSettings(app.name().clone()));
+        }
+        let Operation::Running { store, .. } = &mut self.operation else {
+            return Err(TrustDenial::Unavailable);
+        };
+        let renamed = Contact {
+            name: new_name,
+            ..contact.clone()
+        };
+        // A contact is on no waiting list, so this saves the new name and nothing else.
+        store.approve(number, &renamed).map_err(refusal)?;
+        record(LogEvent::ContactRenamed);
+        Ok(())
     }
 
     /// Those who wrote last come first.

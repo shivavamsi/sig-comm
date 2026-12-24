@@ -2,20 +2,22 @@
 
 use std::fmt;
 use std::fs;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use sig_comm_contract::control::{Answer, Request};
 use sig_comm_contract::reload::{OneAttempt, Withdrawal};
-use sig_comm_contract::status::StatusReport;
+use sig_comm_contract::status::{ReadinessReport, StatusReport};
 use sig_comm_core::clock::Clock;
 use sig_comm_core::health::{DISK_ENCRYPTION_CHECK_INTERVAL, Warnings};
 use sig_comm_core::host::HostSystem;
 use sig_comm_core::layout::Layout;
 use sig_comm_core::log_event::LogEvent;
+use sig_comm_core::progress::PROGRESS_INTERVAL;
 use sig_comm_core::readiness::BlockReason;
 use sig_comm_core::signal_service::SignalService;
 use sig_comm_platform::private_files::{effective_user_id, prepare_private_folder};
+use tokio::net::UnixListener;
 use tokio::sync::{oneshot, watch};
 
 use crate::app_socket::{APP_SOCKET_MODE, AppLimits, Refusals, Shared, serve_apps};
@@ -25,6 +27,7 @@ use crate::control_socket::{
     serve_control,
 };
 use crate::handover;
+use crate::held_start;
 use crate::instance_lock::{InstanceLock, LockError};
 use crate::link_session;
 use crate::log_files::record;
@@ -33,6 +36,7 @@ use crate::state::{DaemonState, Reloaded};
 use crate::state_thread::{StateQueue, WeakStateQueue};
 use crate::status_socket::serve_status;
 use crate::trust_commands::TrustCommands;
+use crate::watchdog;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartError {
@@ -58,11 +62,35 @@ impl fmt::Display for StartError {
 
 impl std::error::Error for StartError {}
 
+/// What the apps and `status` callers are served on.
+struct Sockets {
+    apps: UnixListener,
+    status: UnixListener,
+}
+
+fn bind_served(layout: &Layout) -> Result<Sockets, StartError> {
+    let bind = |path: std::path::PathBuf| {
+        bind_socket(&path, APP_SOCKET_MODE).map_err(|_cause| StartError::Socket)
+    };
+    Ok(Sockets {
+        apps: bind(layout.app_socket())?,
+        status: bind(layout.status_socket())?,
+    })
+}
+
+/// What a held daemon still has to open.
+struct Hold {
+    layout: Layout,
+    release: oneshot::Sender<Sockets>,
+}
+
 /// Answers the administrator's commands from the state thread.
 pub struct DaemonHandler<Signal> {
     queue: StateQueue<StateCommand>,
     signal: Arc<Signal>,
     stopping: watch::Receiver<bool>,
+    /// There while an upgrade has the daemon wait.
+    hold: Mutex<Option<Hold>>,
 }
 
 impl<Signal> fmt::Debug for DaemonHandler<Signal> {
@@ -164,6 +192,36 @@ impl<Signal: SignalService> DaemonHandler<Signal> {
             queue,
             signal,
             stopping,
+            hold: Mutex::new(None),
+        }
+    }
+
+    fn hold(&self) -> MutexGuard<'_, Option<Hold>> {
+        self.hold.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Opens what a held daemon had kept closed, once the state agrees.
+    async fn enable_traffic(&self) -> Result<Answer, Answer> {
+        if !ask_state(&self.queue, StateCommand::EnableTraffic).await? {
+            return Ok(refused(
+                "The upgrade has not allowed traffic yet. Nothing was changed.",
+                "Run `sudo sig-comm upgrade --recover`.",
+            ));
+        }
+        let mut hold = self.hold();
+        let Some(Hold { layout, release }) = hold.take() else {
+            return Ok(Answer::done());
+        };
+        match bind_served(&layout) {
+            // Failing to hand them over means that the daemon is stopping.
+            Ok(sockets) => {
+                let _stopping = release.send(sockets);
+                Ok(Answer::done())
+            }
+            Err(error) => {
+                *hold = Some(Hold { layout, release });
+                Ok(refused(&format!("{error}."), "Restart the service."))
+            }
         }
     }
 
@@ -176,8 +234,31 @@ impl<Signal: SignalService> DaemonHandler<Signal> {
     }
 }
 
+/// Whether a command changes what a return to the old version would put back.
+const fn changes_something(request: &Request) -> bool {
+    match request {
+        Request::Reload {}
+        | Request::Link {}
+        | Request::TrustContact { .. }
+        | Request::Untrust { .. }
+        | Request::Rename { .. }
+        | Request::Verify { .. } => true,
+        Request::Status {}
+        | Request::Pending {}
+        | Request::List {}
+        | Request::Readiness {}
+        | Request::EnableTraffic {} => false,
+    }
+}
+
 impl<Signal: SignalService> ControlHandler for DaemonHandler<Signal> {
     async fn handle(&self, request: Request) -> Outcome {
+        if changes_something(&request) && self.hold().is_some() {
+            return Outcome::Answer(refused(
+                "An upgrade is in progress. Nothing was changed.",
+                "Finish it with `sudo sig-comm upgrade --recover`.",
+            ));
+        }
         let answer = match request {
             Request::Status {} => ask_state(&self.queue, StateCommand::Status)
                 .await
@@ -194,9 +275,16 @@ impl<Signal: SignalService> ControlHandler for DaemonHandler<Signal> {
                 return self.trust().approve(&account_id, &alias).await;
             }
             Request::Untrust { alias } => return self.trust().untrust(&alias).await,
+            Request::Rename { alias, new_alias } => {
+                return self.trust().rename(&alias, &new_alias).await;
+            }
             Request::Verify { alias } => return self.trust().verify(&alias).await,
             Request::Pending {} => return self.trust().pending().await,
             Request::List {} => return self.trust().list().await,
+            Request::Readiness {} => ask_state(&self.queue, StateCommand::Readiness)
+                .await
+                .map(ReadinessReport::into_answer),
+            Request::EnableTraffic {} => self.enable_traffic().await,
         };
         Outcome::Answer(answer.unwrap_or_else(|refusal| refusal))
     }
@@ -215,6 +303,41 @@ async fn check_disk_encryption(host: Arc<dyn HostSystem>, queue: WeakStateQueue<
         });
         // Without a thread this check is skipped, and the next one is due tomorrow.
         let _skipped = started;
+    }
+}
+
+/// Shows the watchdog that both threads move, those of an idle or offline daemon too.
+async fn beat(queue: StateQueue<StateCommand>, mut stopped: watch::Receiver<bool>) {
+    let mut interval = tokio::time::interval(PROGRESS_INTERVAL);
+    loop {
+        tokio::select! {
+            _ = interval.tick() => {}
+            _ = stopped.wait_for(|is_stopping| *is_stopping) => return,
+        }
+        watchdog::main_moved();
+        // A full queue is one the state thread is working through.
+        let _busy = queue.submit(StateCommand::Heartbeat);
+    }
+}
+
+/// Takes messages and serves apps and status callers, once nothing holds the daemon back.
+async fn serve_traffic(
+    open: Option<Sockets>,
+    released: oneshot::Receiver<Sockets>,
+    mut stopped: watch::Receiver<bool>,
+    shared: Shared,
+    connection: impl Future<Output = ()>,
+) {
+    let open = match open {
+        Some(sockets) => Some(sockets),
+        None => held_start::released(released, &mut stopped).await,
+    };
+    if let Some(Sockets { apps, status }) = open {
+        tokio::join!(
+            serve_apps(apps, shared.clone()),
+            serve_status(status, shared),
+            connection
+        );
     }
 }
 
@@ -271,10 +394,13 @@ pub async fn serve_within<Signal: SignalService>(
     // Listening starts before the data is opened, so that a fault in it can be asked about.
     let listener =
         bind_control_socket(&layout.control_socket()).map_err(|_cause| StartError::Socket)?;
-    let apps =
-        bind_socket(&layout.app_socket(), APP_SOCKET_MODE).map_err(|_cause| StartError::Socket)?;
-    let status = bind_socket(&layout.status_socket(), APP_SOCKET_MODE)
-        .map_err(|_cause| StartError::Socket)?;
+    // A daemon an upgrade has asked to wait opens nothing else until it is allowed to.
+    let is_held = held_start::is_marked(&layout.hold_marker());
+    let open = if is_held {
+        None
+    } else {
+        Some(bind_served(&layout)?)
+    };
     let Surroundings {
         signal,
         host,
@@ -315,11 +441,24 @@ pub async fn serve_within<Signal: SignalService>(
         stopping: stopped.clone(),
         refusals: Refusals::default(),
     };
-    let apps = serve_apps(apps, shared.clone());
-    let status = serve_status(status, shared);
+    let heartbeat = beat(queue.clone(), stopped.clone());
     let stopping_queue = queue.clone();
-    let handler = Arc::new(DaemonHandler::new(queue, signal, stopped.clone()));
-    let server = serve_control(listener, host, handler, ControlLimits::default(), stopped);
+    let handler = DaemonHandler::new(queue, signal, stopped.clone());
+    let (release, released) = oneshot::channel();
+    if open.is_none() {
+        *handler.hold() = Some(Hold {
+            layout: layout.clone(),
+            release,
+        });
+    }
+    let traffic = serve_traffic(open, released, stopped.clone(), shared, connection);
+    let server = serve_control(
+        listener,
+        host,
+        Arc::new(handler),
+        ControlLimits::default(),
+        stopped,
+    );
 
     record(LogEvent::Started);
     on_ready();
@@ -328,7 +467,7 @@ pub async fn serve_within<Signal: SignalService>(
         record(LogEvent::Stopping);
         let _already_stopped = stopping.send(true);
     };
-    tokio::join!(server, apps, status, connection, watch_for_stop);
+    tokio::join!(server, traffic, heartbeat, watch_for_stop);
     // Without this the next start cannot tell that this run ended as asked.
     let _unrecorded = ask_state(&stopping_queue, StateCommand::Stopping).await;
     // The state thread ends once nothing can ask it anything.

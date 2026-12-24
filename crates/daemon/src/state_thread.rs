@@ -7,6 +7,8 @@ use std::thread::{self, JoinHandle};
 use sig_comm_core::limits::STATE_QUEUE_LENGTH;
 use tokio::sync::mpsc;
 
+use crate::watchdog;
+
 pub trait Worker: Send + 'static {
     type Command: Send + 'static;
 
@@ -69,6 +71,7 @@ impl<Command: Send + 'static> StateQueue<Command> {
             .spawn(move || {
                 while let Some(command) = receiver.blocking_recv() {
                     worker.handle(command);
+                    watchdog::state_moved();
                 }
             })?;
         Ok((Self { sender }, thread))

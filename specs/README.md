@@ -68,6 +68,14 @@ section 10 is recorded.
 
 **Gate**: No newly added group member receives old queued text.
 
+## Added later
+
+| Spec | Outcome | Depends on | Covers |
+| --- | --- | --- | --- |
+| [026-rename-contact](026-rename-contact/spec.md) | Give an approved contact another name without a new approval. | 009, 018 | TR-9 |
+
+It was built on 2026-12-24, before M4.
+
 ## Work That Can Overlap
 
 - 001 and 002 are independent.
@@ -79,11 +87,6 @@ section 10 is recorded.
 - Implement and merge one spec at a time unless it is listed above.
 - Review the remaining specs after M1. What it shows about Signal may change M2 to M4.
 - Resolve every [NEEDS CLARIFICATION] before planning and every UNCONFIRMED assumption before coding.
-
-## Ideas Without a Spec
-
-- **Rename a trusted contact** (noted 2026-12-23). Today it takes `untrust` and a new approval, which discards
-  the contact's waiting and unsent messages and the encryption session. It needs a spec before any code.
 
 ## Plans
 

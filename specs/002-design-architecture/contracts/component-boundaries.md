@@ -7,7 +7,7 @@ These boundaries apply to every later plan. The compiler and `cargo deny` enforc
 | Crate | Single responsibility | May depend on |
 | --- | --- | --- |
 | `core` | Decide: trust, admission, limits, delays, send outcomes, formatting, health | Standard library, `unicode-segmentation` (017) |
-| `contract` | Define and check the app, control and status message formats | `core`, `serde`, `serde_json` |
+| `contract` | Define and check the app, control and status message formats, and the records of an installation (021) and an upgrade (022) | `core`, `serde`, `serde_json` |
 | `store` | Save and load state in transactions, within the budget | `core`, `rusqlite` |
 | `signal` | Talk to Signal and run protocol steps | `core`, libsignal, `prost`, `tokio`, `http`, `serde_json`, `base64`, `rand`, `async-trait` |
 | `platform` | Everything specific to an operating system | `core`, `nix` |
@@ -27,7 +27,9 @@ Not allowed: `core` using any other part, `store` and `signal` using each other,
 
 ## Replaceable parts
 
-The core defines these traits. Production code and simulations both implement them.
+The core defines these traits. Production code and simulations both implement them. The terminal commands
+keep two of their own, which only they use: `Terminal`, and `Machine` (021) for what needs administrator
+rights.
 
 | Trait | Purpose | Simulation can | In production | In tests |
 | --- | --- | --- | --- | --- |

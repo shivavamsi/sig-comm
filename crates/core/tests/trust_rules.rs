@@ -5,7 +5,7 @@ use sig_comm_core::link::AccountId;
 use sig_comm_core::name::Name;
 use sig_comm_core::pending::{PendingSender, RollingAllowance, noted};
 use sig_comm_core::trust::{
-    ApprovalId, ApprovalRefusal, Contact, Identity, Standing, may_approve, standing,
+    ApprovalId, ApprovalRefusal, Contact, Identity, Standing, may_approve, may_rename, standing,
 };
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -61,6 +61,22 @@ fn approves_only_a_sender_who_is_waiting_under_a_free_name() {
         may_approve(&contacts, true, &name("alex")),
         Err(ApprovalRefusal::NameInUse)
     );
+}
+
+#[test]
+fn renames_a_contact_only_to_a_name_that_is_free() {
+    let contacts = [contact(1, "alex"), contact(2, "sam")];
+
+    let renamed = may_rename(&contacts, &name("alex"), &name("alexa"));
+    assert_eq!(renamed, Ok(&contacts[0]));
+    for (from, to, refusal) in [
+        ("nobody", "sam", ApprovalRefusal::UnknownName),
+        ("alex", "sam", ApprovalRefusal::NameInUse),
+        ("alex", "alex", ApprovalRefusal::NameInUse),
+    ] {
+        let refused = may_rename(&contacts, &name(from), &name(to));
+        assert_eq!(refused, Err(refusal), "{from} {to}");
+    }
 }
 
 #[test]

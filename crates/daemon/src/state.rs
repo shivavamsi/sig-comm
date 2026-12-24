@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::notification::Connection;
 use sig_comm_contract::reload::{Removal, RemovedApp};
-use sig_comm_contract::status::StatusReport;
+use sig_comm_contract::status::{ReadinessReport, StatusReport};
 use sig_comm_core::account::Credentials;
 use sig_comm_core::assignment::{Occasion, Routes};
 use sig_comm_core::client_request::ScopeId;
@@ -36,6 +36,7 @@ use sig_comm_platform::private_files::{
 use sig_comm_store::{LinkRecord, OpenError, Store, StoreError};
 use tokio::sync::{oneshot, watch};
 
+use crate::held_start;
 use crate::log_files::record;
 use crate::settings_file;
 use crate::state_thread::Worker;
@@ -101,6 +102,12 @@ pub enum StateCommand {
     },
     /// Messages wait for room until no more can be taken in, or no longer do.
     ReceivingPaused(bool),
+    /// Asks only for a sign that the state thread still takes commands.
+    Heartbeat,
+    /// What an upgrade asks of the daemon it has started.
+    Readiness(oneshot::Sender<ReadinessReport>),
+    /// Ends the wait an upgrade asked for. Answers whether traffic may start.
+    EnableTraffic(oneshot::Sender<bool>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,6 +139,8 @@ impl fmt::Debug for DaemonState {
 
 pub struct DaemonState {
     layout: Layout,
+    /// Whether an upgrade has asked the daemon to wait.
+    is_held: bool,
     host: Arc<dyn HostSystem>,
     clock: Arc<dyn Clock>,
     operation: Operation,
@@ -200,10 +209,13 @@ impl DaemonState {
         warnings: Warnings,
         trust_roots: Vec<[u8; IDENTITY_BYTES]>,
     ) -> Self {
+        // Looked at before anything else is, so that no restart during an upgrade starts traffic.
+        let is_held = held_start::is_marked(&layout.hold_marker());
         let clock_watch = ClockWatch::new(None, clock.now());
         let (started_at, awake) = (clock.now(), clock.awake());
         let mut state = Self {
             layout,
+            is_held,
             host,
             clock,
             operation: Operation::Blocked(BlockReason::SettingsMissing),
@@ -317,7 +329,20 @@ impl DaemonState {
             .is_version_expired
             .then_some(BlockReason::SignalVersionExpired);
         let unsaved = (!self.unsaved_denials.is_empty()).then_some(BlockReason::DenialUnsaved);
-        fault.into_iter().chain(expired).chain(unsaved).collect()
+        let held = self.is_held.then_some(BlockReason::UpgradeHeld);
+        fault
+            .into_iter()
+            .chain(expired)
+            .chain(unsaved)
+            .chain(held)
+            .collect()
+    }
+
+    /// Ends the wait once the administrator's marker is gone, whatever asked for it.
+    fn enable_traffic(&mut self) -> bool {
+        let is_marked = held_start::is_marked(&self.layout.hold_marker());
+        self.is_held &= is_marked;
+        !is_marked
     }
 
     /// The report the administrator gets.
@@ -593,6 +618,14 @@ impl Worker for DaemonState {
                 let _nobody_waits = reply.send(self.receive(link, envelope, arrived));
             }
             StateCommand::ReceivingPaused(is_paused) => self.note_receiving(is_paused),
+            // Handled only to be counted as a move, which the queue does.
+            StateCommand::Heartbeat => return,
+            StateCommand::Readiness(reply) => {
+                let _nobody_waits = reply.send(self.readiness_report());
+            }
+            StateCommand::EnableTraffic(reply) => {
+                let _nobody_waits = reply.send(self.enable_traffic());
+            }
         }
         // Whatever ended a send, the app that asked for it is owed the result.
         self.conclude_app_sends();

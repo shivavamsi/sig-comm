@@ -275,7 +275,13 @@ impl SimulatedSignal {
     /// Submissions to other accounts that reached the server, taken or not.
     #[must_use]
     pub fn submissions(&self) -> usize {
-        self.shared.server().directory.submissions
+        self.shared.server().directory.submitted.len()
+    }
+
+    /// When each of those reached Signal, for measuring how long a send takes.
+    #[must_use]
+    pub fn submission_times(&self) -> Vec<std::time::Instant> {
+        self.shared.server().directory.submitted.clone()
     }
 
     /// Submissions to the sender's own account, which carry copies, taken or not.

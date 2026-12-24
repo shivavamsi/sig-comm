@@ -182,3 +182,17 @@ Warning: Old library.
 "
     );
 }
+
+#[test]
+fn asks_the_control_socket_where_a_held_daemon_opens_no_status_socket() {
+    let base = Base::answering(concat!(
+        r#"{"answer":"ok","result":{"ready":false,"blocked":[{"reason":"An upgrade is in "#,
+        r#"progress.","next_step":"Finish it."}],"warnings":[]}}"#
+    ));
+    let output = base.run(&["status"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        text(&output.stdout).contains("Next: Finish it."),
+        "{output:?}"
+    );
+}

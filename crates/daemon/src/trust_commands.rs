@@ -35,7 +35,18 @@ fn denied(denial: TrustDenial) -> Answer {
             "There are already 500 contacts.",
             "Remove one with `sudo sig-comm untrust`.",
         ),
-        TrustDenial::UnknownName => ("No contact has that name.", "Check `sudo sig-comm list`."),
+        TrustDenial::UnknownName | TrustDenial::Refused(ApprovalRefusal::UnknownName) => {
+            ("No contact has that name.", "Check `sudo sig-comm list`.")
+        }
+        TrustDenial::NamedInSettings(app) => {
+            return refused(
+                &format!(
+                    "apps.{app}.chats in the settings file has the old name without the new one. \
+                     Nothing was changed."
+                ),
+                "Write both names there and run the command again. Then remove the old one.",
+            );
+        }
         TrustDenial::Changed => (
             "The contact or the link changed meanwhile. Nothing was changed.",
             "Run the command again.",
@@ -263,6 +274,17 @@ impl<Signal: SignalService> TrustCommands<Signal> {
             Ok(withdrawn) => handover::answer(handover::finish(&self.queue, withdrawn).await),
             Err(refusal) => refusal,
         })
+    }
+
+    pub async fn rename(self, alias: &str, new_alias: &str) -> Outcome {
+        let (name, new_name) = match (name_of(alias), name_of(new_alias)) {
+            (Ok(name), Ok(new_name)) => (name, new_name),
+            (Err(refusal), _) | (_, Err(refusal)) => return Outcome::Answer(refusal),
+        };
+        let renamed = self
+            .state(|reply| TrustCommand::Rename(name, new_name, reply))
+            .await;
+        Outcome::Answer(renamed.map_or_else(|refusal| refusal, |()| Answer::done()))
     }
 
     pub async fn pending(self) -> Outcome {

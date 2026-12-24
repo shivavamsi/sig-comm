@@ -254,7 +254,11 @@ fn sends_again_once_a_late_answer_shows_that_signal_took_the_allowed_attempt() {
     agent
         .send(&scope, "c-1", "alex", "held", "")
         .expect("accepted");
-    wait_until("the challenge", || receiving.signal.submissions() == 1);
+    // Signal has the submission before the daemon has recorded its answer.
+    wait_until("the challenge", || {
+        let warnings = agent.health().health.warnings;
+        warnings.iter().any(|name| name == "challenge_required")
+    });
     receiving.signal.delay_submission_answers(LATE);
     let (client, question) = asks(&receiving.base, &receiving.host, &Request::Reload {});
     assert_eq!(decide(client, &question, true), Answer::done());
@@ -831,4 +835,57 @@ fn is_wholly_before_or_after_a_change_through_100_forced_stops() {
         "{before} stopped before the change, {after} after it"
     );
     assert!(before > 0 && after > 0, "{before} before, {after} after");
+}
+
+#[test]
+fn keeps_what_waits_and_the_chats_app_through_a_rename() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    receiving.alex_writes("waits");
+    let layout = receiving.base.layout();
+    let (mut agent, hello) = introduced(&layout, &receiving.host, AGENT, "agent", None);
+    let waiting = agent.message();
+    receiving.signal.set_reachable(false);
+    receiving.signal.drop_connection();
+    let queued = agent
+        .send(&hello.scope_id, "c-1", "alex", "queued", "")
+        .expect("accepted");
+    drop(agent);
+
+    // Both names are in the file while it changes, so that a restart at any point finds one.
+    receiving
+        .base
+        .write_settings(&TWO_APPS.replace("\"alex\"", "\"alex\", \"alexa\""));
+    receiving.restart();
+    let rename = Request::Rename {
+        alias: "alex".to_owned(),
+        new_alias: "alexa".to_owned(),
+    };
+    let (_client, renamed) = asks(&receiving.base, &receiving.host, &rename);
+    assert_eq!(renamed, Answer::done());
+    receiving.restart();
+    receiving
+        .base
+        .write_settings(&TWO_APPS.replace("\"alex\"", "\"alexa\""));
+    // Nothing is taken back, so there is nothing to tell.
+    let (_client, reloaded) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+    assert_eq!(reloaded, Answer::done());
+    let (mut agent, hello) = introduced(&layout, &receiving.host, AGENT, "agent", None);
+    let replayed = agent.message();
+    assert_eq!(replayed.event_id, waiting.event_id);
+    assert_eq!(replayed.chat, "alexa");
+    assert_eq!(agent.notification(), Notification::ReplayEnd {});
+    receiving.signal.set_reachable(true);
+    let delivery = agent.delivery();
+    assert_eq!(delivery.send_id, queued);
+    assert_eq!(delivery.outcome, Outcome::Sent);
+    // An app that lost the answer learns the same send ID, so it has no reason to send again.
+    let repeat = agent.send(&hello.scope_id, "c-1", "alex", "queued", "");
+    assert_eq!(repeat, Ok(queued));
+    let old = agent.send(&hello.scope_id, "c-2", "alex", "hi", "");
+    assert_eq!(old, Err("denied_chat"));
+    assert!(
+        agent
+            .send(&hello.scope_id, "c-3", "alexa", "hi", "")
+            .is_ok()
+    );
 }
