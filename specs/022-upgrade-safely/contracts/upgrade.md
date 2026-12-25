@@ -22,6 +22,9 @@ is run by the installed version, and unless the version offered is newer.
 - The daemon looks for the marker at every start, before anything else, and stays held while it exists or cannot
   be checked. A restart by macOS during an upgrade therefore never starts traffic.
 - `enable_traffic` is refused while the marker exists.
+- If `enable_traffic` fails, the service is started again, and the upgrade is finished only once the new
+  version answers within 60 seconds. It opens its app and status sockets before it answers. Without an
+  answer the outcome is `unfinished`, and `upgrade --recover` goes forward again.
 - A held daemon shows the blocked reason `upgrade_held` to root, with `sudo sig-comm upgrade --recover` as the
   next step.
 - While held, the daemon opens its data and control socket only. It opens no Signal connection and admits no

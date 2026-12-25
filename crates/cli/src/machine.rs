@@ -38,9 +38,16 @@ pub trait Machine {
     /// # Errors
     /// Fails when the computer cannot tell.
     fn service_account(&self) -> io::Result<FoundAccount>;
+    /// Whether no user has this ID.
+    ///
     /// # Errors
     /// Fails when the computer cannot tell.
-    fn is_free_id(&self, id: u32) -> io::Result<bool>;
+    fn is_free_user_id(&self, id: u32) -> io::Result<bool>;
+    /// Whether no group has this ID.
+    ///
+    /// # Errors
+    /// Fails when the computer cannot tell.
+    fn is_free_group_id(&self, id: u32) -> io::Result<bool>;
     /// Creates whatever of the account and its group is missing, and sets each property.
     ///
     /// # Errors
@@ -121,8 +128,12 @@ impl Machine for ThisMac {
         service_account::find(SERVICE_ACCOUNT)
     }
 
-    fn is_free_id(&self, id: u32) -> io::Result<bool> {
-        service_account::is_free(id)
+    fn is_free_user_id(&self, id: u32) -> io::Result<bool> {
+        service_account::is_free_user_id(id)
+    }
+
+    fn is_free_group_id(&self, id: u32) -> io::Result<bool> {
+        service_account::is_free_group_id(id)
     }
 
     fn create_service_account(&self, id: u32) -> io::Result<()> {

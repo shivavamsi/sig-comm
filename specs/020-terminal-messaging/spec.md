@@ -28,7 +28,7 @@ The operator opens one conversation, sees waiting and new messages and types rep
 1. **Given** a trusted chat assigned to the terminal, **When** the operator runs `chat`, **Then** waiting
    and new events appear and each nonempty line is sent
 2. **Given** an open chat, **When** the operator enters `/quit`, ends the input or interrupts, **Then** the
-   command ends and other chats' events stay waiting
+   command ends and previously queued events for other chats stay waiting
 3. **Given** a received text `/quit`, **When** it arrives, **Then** it is only displayed
 
 ---
@@ -82,8 +82,8 @@ The operator or a script sends one text and sees that it was queued.
 - **FR-002**: The terminal MUST run under the account set for it, which may be the person's own login, and
   use the same connection, trust checks and limits as every app.
 - **FR-003**: It MUST NOT need administrator rights, direct storage access or a background process.
-- **FR-004**: The administrator MUST assign chats to it explicitly. It MUST NOT take over unassigned or
-  offline apps' chats.
+- **FR-004**: The administrator MUST assign chats to it explicitly. It receives new texts only while
+  connected for their chat, independently of other configured listeners (IN-5).
 - **FR-005**: `queued` MUST be clearly different from acceptance by Signal.
 - **FR-006**: Results MUST show the send ID with `sent`, `failed` or `unknown`, the reason and any partial
   completion. Identify results by send ID alone, without guessing a chat alias.
@@ -120,7 +120,8 @@ The operator or a script sends one text and sees that it was queued.
   setup.
 - **SC-002**: In 1,000 interruptions during output, no message is lost.
 - **SC-003**: No prepared control sequence changes the terminal's state.
-- **SC-004**: No command changes or reads another app's chats.
+- **SC-004**: Terminal reads only its own events. When Terminal and another app share a chat,
+  both receive each new message and neither consumes the other’s copy.
 
 ## Assumptions
 

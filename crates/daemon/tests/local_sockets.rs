@@ -249,7 +249,7 @@ fn opens_a_connection_for_one_chat_of_the_app_alone() {
 }
 
 #[test]
-fn refuses_settings_that_name_an_untrusted_chat_or_give_one_to_two_apps() {
+fn refuses_settings_that_name_an_untrusted_chat_or_repeat_one_within_an_app() {
     let (base, host) = installed(TWO_APPS);
     let daemon = RunningDaemon::start(&base, Arc::clone(&host));
     for (settings, named) in [
@@ -258,7 +258,7 @@ fn refuses_settings_that_name_an_untrusted_chat_or_give_one_to_two_apps() {
             "apps.terminal.chats",
         ),
         (
-            TWO_APPS.replace(r#"["sam"]"#, r#"["alex"]"#),
+            TWO_APPS.replace(r#"["sam"]"#, r#"["sam", "sam"]"#),
             "apps.terminal.chats",
         ),
     ] {

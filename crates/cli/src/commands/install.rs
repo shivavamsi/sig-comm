@@ -8,7 +8,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use sig_comm_contract::installation::InstallationRecord;
-use sig_comm_core::installation::{InstallState, Known, SERVICE_IDS, System, plan_install};
+use sig_comm_core::installation::{
+    FoundAccount, InstallState, Known, SERVICE_IDS, System, plan_install,
+};
 use sig_comm_core::layout::InstallPaths;
 use sig_comm_core::upgrade::DATA_LAYOUTS;
 
@@ -130,15 +132,7 @@ fn preflight(source: &Path, paths: &InstallPaths, machine: &impl Machine) -> Res
             "Nothing was changed. Move it away, then run install again.",
         ));
     }
-    let is_account_there = found.user_id.is_some() || found.group_id.is_some();
-    let service_user_id = choose_id(recorded_id, is_account_there, machine)
-        .map_err(unreadable)?
-        .ok_or_else(|| {
-            refuse(
-                "no account ID between 450 and 499 is free.",
-                NOTHING_CHANGED,
-            )
-        })?;
+    let service_user_id = service_id(recorded_id, found, machine)?;
     // Staying `installed` through a repeated run keeps another version out, should it stop.
     let is_installed = known.is_some_and(|known| known.state == InstallState::Installed);
     let state = if is_installed {
@@ -160,6 +154,35 @@ fn preflight(source: &Path, paths: &InstallPaths, machine: &impl Machine) -> Res
     })
 }
 
+/// The ID the service's account has or is to get.
+fn service_id(
+    recorded: Option<u32>,
+    found: FoundAccount,
+    machine: &impl Machine,
+) -> Result<u32, Outcome> {
+    let unreadable = |error: io::Error| Outcome::refused(&format!("{error}."), NOTHING_CHANGED);
+    let is_account_there = found.user_id.is_some() || found.group_id.is_some();
+    // A missing half is made anew with the recorded number, which others may have taken since.
+    if let Some(id) = recorded
+        && is_account_there
+        && ((found.user_id.is_none() && !machine.is_free_user_id(id).map_err(unreadable)?)
+            || (found.group_id.is_none() && !machine.is_free_group_id(id).map_err(unreadable)?))
+    {
+        return Err(Outcome::refused(
+            &format!("another user or group now has ID {id}, which the service's account had."),
+            "Nothing was changed. Run `sudo sig-comm uninstall`, type `keep`, then install again.",
+        ));
+    }
+    choose_id(recorded, is_account_there, machine)
+        .map_err(unreadable)?
+        .ok_or_else(|| {
+            Outcome::refused(
+                "no account ID between 450 and 499 is free.",
+                NOTHING_CHANGED,
+            )
+        })
+}
+
 /// The recorded ID while it is still ours to use, and otherwise the first free one.
 fn choose_id(
     recorded: Option<u32>,
@@ -167,16 +190,20 @@ fn choose_id(
     machine: &impl Machine,
 ) -> io::Result<Option<u32>> {
     if let Some(id) = recorded
-        && (is_account_there || machine.is_free_id(id)?)
+        && (is_account_there || is_free_id(machine, id)?)
     {
         return Ok(Some(id));
     }
     for id in SERVICE_IDS {
-        if machine.is_free_id(id)? {
+        if is_free_id(machine, id)? {
             return Ok(Some(id));
         }
     }
     Ok(None)
+}
+
+fn is_free_id(machine: &impl Machine, id: u32) -> io::Result<bool> {
+    Ok(machine.is_free_user_id(id)? && machine.is_free_group_id(id)?)
 }
 
 fn carry_out(mut plan: Plan, paths: &InstallPaths, machine: &impl Machine) -> io::Result<()> {

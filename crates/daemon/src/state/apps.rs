@@ -9,7 +9,7 @@ use sig_comm_contract::rejection::Rejection;
 use sig_comm_contract::reload::{Removal, RemovedApp};
 use sig_comm_contract::request::SendRequest;
 use sig_comm_core::assignment::{
-    AccountIdentity, AssignmentId, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
+    AccountIdentity, AppBinding, AssignmentId, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
 };
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::fair_share::{self, Usage};
@@ -88,7 +88,7 @@ impl SessionKey {
 
 #[derive(Debug)]
 pub struct Welcome {
-    pub session: SessionKey,
+    pub session: Arc<SessionKey>,
     pub health: Health,
     /// What waited when the app introduced itself.
     pub replay: Replay,
@@ -267,6 +267,7 @@ pub(super) fn plan_routes(
     store: &Store,
     link: Option<&LinkRecord>,
     occasion: Occasion,
+    now: SystemTime,
 ) -> Result<Planned, BlockReason> {
     let data = |_cause: StoreError| BlockReason::DataUnavailable;
     let saved = match link {
@@ -296,7 +297,8 @@ pub(super) fn plan_routes(
             declared
         })
         .collect();
-    let mut plan = plan(&saved, &declared, occasion, || random_bytes().ok()).map_err(refusal)?;
+    let mut plan =
+        plan(&saved, &declared, occasion, now, || random_bytes().ok()).map_err(refusal)?;
     let removed = match link {
         Some(link) => removed_apps(store, link, &saved, &plan.routes).map_err(data)?,
         None => Vec::new(),
@@ -375,6 +377,7 @@ impl DaemonState {
 
     /// Plans and installs the routes of the settings in force, as a new link needs.
     pub(super) fn renew_routes(&mut self) {
+        let now = self.signal_now();
         let Operation::Running {
             settings,
             store,
@@ -389,6 +392,7 @@ impl DaemonState {
             store,
             link.as_ref(),
             Occasion::Start,
+            now,
         );
         // Without routes no app is admitted, and the next reload tries again.
         if planned
@@ -545,6 +549,15 @@ impl DaemonState {
         }
     }
 
+    /// Whether the account an app was bound to still holds its user ID. Nothing when that cannot be
+    /// told.
+    pub(super) fn keeps_account(&self, app: &AppBinding) -> Option<bool> {
+        match self.host.account_identity(app.user_id) {
+            Some(identity) => Some(identity == app.identity),
+            None => (self.host.account(app.user_id) == Account::Missing).then_some(false),
+        }
+    }
+
     /// Whether the caller is the app it says it is, and what it may use.
     fn welcome(
         &mut self,
@@ -568,13 +581,27 @@ impl DaemonState {
             // The same answer whether the name is unknown, unassigned or another app's.
             Some(name) => Some(self.chat_of(admitted, name).ok_or(Rejection::DeniedChat)?),
         };
-        let session = SessionKey {
+        self.listeners.retain(|listener| {
+            listener
+                .upgrade()
+                .is_some_and(|session| session.is_in(&directory))
+        });
+        if self
+            .listeners
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .any(|session| session.app == *app)
+        {
+            return Err(Rejection::AlreadyConnected);
+        }
+        let session = Arc::new(SessionKey {
             app: admitted.name.clone(),
             scope: admitted.scope.clone(),
             chat,
-        };
+        });
         let health = self.health_of(&session);
         let replay = self.replay_of(&session)?;
+        self.listeners.push(Arc::downgrade(&session));
         Ok(Welcome {
             session,
             health,

@@ -1,9 +1,10 @@
-//! Which app each chat belongs to, and what ties that app to its computer account.
+//! Which apps each chat reaches, and what ties that app to its computer account.
 //!
 //! Work is bound to an app's scope and messages to their chat's assignment, so that neither passes
 //! to another app or another account, whatever their names and user IDs.
 
 use std::fmt::Write;
+use std::time::SystemTime;
 
 use crate::client_request::ScopeId;
 use crate::link::AccountId;
@@ -58,6 +59,19 @@ pub struct Assignment {
     pub chat: AccountId,
     pub app: Name,
     pub id: AssignmentId,
+    /// When the chat became this app's, by Signal's time. Nothing for one saved before that was
+    /// kept.
+    pub since: Option<SystemTime>,
+}
+
+impl Assignment {
+    /// Whether what was sent at `sent` was sent before the chat became this app's, and so is not
+    /// for it (TR-6). A message that does not say cannot be shown to be later.
+    #[must_use]
+    pub fn began_after(&self, sent: Option<SystemTime>) -> bool {
+        self.since
+            .is_some_and(|since| sent.is_none_or(|sent| sent < since))
+    }
 }
 
 /// Every app that has been admitted and every chat that has one.
@@ -73,11 +87,15 @@ impl Routes {
         self.apps.iter().find(|binding| binding.name == *app)
     }
 
+    /// Only an unambiguous single assignment can receive legacy events without an owner.
     #[must_use]
     pub fn assignment_of(&self, chat: AccountId) -> Option<&Assignment> {
-        self.assignments
+        let mut matches = self
+            .assignments
             .iter()
-            .find(|assignment| assignment.chat == chat)
+            .filter(|assignment| assignment.chat == chat);
+        let only = matches.next()?;
+        matches.next().is_none().then_some(only)
     }
 
     /// Puts back the binding and the chats that `saved` has for each of `removed`. An app that now
@@ -90,8 +108,10 @@ impl Routes {
             self.apps.push(binding.clone());
             for assignment in &saved.assignments {
                 if assignment.app == binding.name {
-                    self.assignments
-                        .retain(|claim| claim.chat != assignment.chat);
+                    // Keep other continuing listeners, but defer a transfer to a new app.
+                    self.assignments.retain(|claim| {
+                        claim.chat != assignment.chat || saved.assignments.contains(claim)
+                    });
                     self.assignments.push(assignment.clone());
                 }
             }
@@ -147,6 +167,7 @@ fn scope_from(bytes: [u8; RANDOM_BYTES]) -> Option<ScopeId> {
 }
 
 /// The routes that follow from `declared`, keeping every scope and ID that nothing has changed.
+/// A chat that is newly an app's is its from `now` on, by Signal's time.
 ///
 /// # Errors
 /// A reload refuses an account that cannot be checked and a chat that is not trusted. A start
@@ -155,6 +176,7 @@ pub fn plan(
     saved: &Routes,
     declared: &[Declared],
     occasion: Occasion,
+    now: SystemTime,
     mut random: impl FnMut() -> Option<[u8; RANDOM_BYTES]>,
 ) -> Result<Plan, RouteRefusal> {
     let mut plan = Plan {
@@ -201,19 +223,19 @@ pub fn plan(
                 }
                 continue;
             };
-            let kept = saved
-                .assignment_of(chat)
-                .filter(|assignment| !is_replaced && assignment.app == app.name)
-                .map(|assignment| assignment.id);
-            let id = match kept {
-                Some(id) => id,
-                None => AssignmentId(random().ok_or(RouteRefusal::NoRandomness)?),
-            };
-            plan.routes.assignments.push(Assignment {
-                chat,
-                app: app.name.clone(),
-                id,
+            let kept = saved.assignments.iter().find(|assignment| {
+                !is_replaced && assignment.chat == chat && assignment.app == app.name
             });
+            let assignment = match kept {
+                Some(kept) => kept.clone(),
+                None => Assignment {
+                    chat,
+                    app: app.name.clone(),
+                    id: AssignmentId(random().ok_or(RouteRefusal::NoRandomness)?),
+                    since: Some(now),
+                },
+            };
+            plan.routes.assignments.push(assignment);
         }
     }
     Ok(plan)

@@ -9,17 +9,18 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::notification::Outcome;
+use sig_comm_core::assignment::AccountIdentity;
 use sig_comm_signal::simulation::messages::Written;
-use support::apps::{AGENT, ALEX, App, Moving, Receiving, TERMINAL, TWO_APPS, link_of};
+use support::apps::{AGENT, ALEX, App, Moving, Receiving, TERMINAL, TWO_APPS, link_of, wait_until};
 
 /// The agent's connection once Alex has written, so that the chat is known to have no timer, with
 /// the agent's scope and the ID of what Alex wrote.
 fn agent(receiving: &mut Receiving) -> (App, String, String) {
-    receiving.alex_writes("hello agent");
     let mut app = receiving.connect(AGENT);
     let scope = app.introduce("agent").scope_id;
-    let written = app.message().event_id;
     app.replayed();
+    receiving.alex_writes("hello agent");
+    let written = app.message().event_id;
     (app, scope, written)
 }
 
@@ -156,9 +157,8 @@ fn quotes_a_waiting_message_by_its_author_and_time() {
 fn quotes_nothing_taken_over_and_nothing_of_another_chat() {
     let mut receiving = Receiving::start(TWO_APPS);
     let (mut app, scope, written) = agent(&mut receiving);
-    receiving.sam_writes("for the terminal");
-    let mut terminal = receiving.connect(TERMINAL);
-    let _welcome = terminal.introduce("terminal");
+    receiving.leave_for_terminal("for the terminal");
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
     let foreign = terminal.message().event_id;
     let foreign = format!(r#","quote_id":"{foreign}""#);
 
@@ -193,6 +193,138 @@ fn keeps_the_quote_and_no_quoted_text_once_the_source_is_taken_over() {
     assert_eq!(read[0].quoted.map(|quoted| quoted.author), Some(ALEX));
 }
 
+/// A send taken by a wrong time of day would still be alive long after its lifetime.
+#[test]
+fn takes_no_send_while_the_time_of_day_is_in_doubt_and_sends_nothing_late() {
+    let a_minute = r#","ttl_ms":60000"#;
+    for restarts in [false, true] {
+        let clock = Moving::new();
+        let mut receiving = Receiving::start_at(TWO_APPS, Arc::<Moving>::clone(&clock));
+        let (mut app, scope, _) = agent(&mut receiving);
+        receiving.signal.set_reachable(false);
+        // Being offline alone holds nothing back.
+        let queued = app.send(&scope, "c-0", "alex", "queued", a_minute);
+        assert!(queued.is_ok(), "{queued:?}");
+        // The time of day leaps a day ahead, as a wrong correction would make it.
+        clock.sleep_through(Duration::from_hours(25));
+        if restarts {
+            wait_until("the doubt to be noticed", || {
+                let health = app.health().health;
+                health.warnings.iter().any(|one| one == "clock_uncertain")
+            });
+            drop(app);
+            receiving.restart();
+            app = receiving.introduced(AGENT, "agent", None);
+        }
+
+        let refused = app.send(&scope, "c-1", "alex", "taken too late", a_minute);
+
+        assert_eq!(refused, Err("unavailable"), "restarted: {restarts}");
+
+        clock.set_right();
+        clock.move_on(Duration::from_hours(25));
+        receiving.signal.set_reachable(true);
+        // Once Signal has confirmed the time, sends are taken again.
+        wait_until("a send to be taken", || {
+            app.send(&scope, "c-2", "alex", "in time", "").is_ok()
+        });
+        // The first one, a minute long, is long over and was older: it would have gone first.
+        let mut read = Vec::new();
+        wait_until("it to be sent", || {
+            read.extend(texts(&receiving));
+            !read.is_empty()
+        });
+        assert_eq!(read, ["in time"], "restarted: {restarts}");
+    }
+}
+
+/// A text of the agent's and then one of the terminal's, both queued while Signal is out of
+/// reach. The terminal's shows afterwards that sending went on.
+fn one_queued_by_each(receiving: &mut Receiving) {
+    let (mut app, scope, _) = agent(receiving);
+    receiving.sam_writes("hello terminal");
+    let mut terminal = receiving.connect(TERMINAL);
+    let terminal_scope = terminal.introduce("terminal").scope_id;
+    terminal.replayed();
+    receiving.signal.set_reachable(false);
+    assert!(app.send(&scope, "c-1", "alex", "queued", "").is_ok());
+    let other = terminal.send(&terminal_scope, "c-1", "sam", "to sam", "");
+    assert!(other.is_ok(), "{other:?}");
+}
+
+/// What an app asked to have sent goes out only while its account is the one that asked.
+#[test]
+fn stops_a_queued_send_once_its_apps_account_is_replaced_or_removed() {
+    for is_replaced in [true, false] {
+        let mut receiving = Receiving::start(TWO_APPS);
+        one_queued_by_each(&mut receiving);
+        if is_replaced {
+            // The same name and user ID, but another account, found at the next start.
+            receiving.stop();
+            set_identity(&receiving, Some(AccountIdentity::from_bytes([9; 16])));
+            receiving.restart();
+        } else {
+            let names = &receiving.host.account_names;
+            names.lock().expect("unpoisoned").insert(AGENT, None);
+        }
+
+        receiving.signal.set_reachable(true);
+
+        let other = receiving.introduced(TERMINAL, "terminal", None).result();
+        assert_eq!(other.outcome, Outcome::Sent, "replaced: {is_replaced}");
+        // The app that asked is told, once it is there again.
+        receiving
+            .host
+            .account_names
+            .lock()
+            .expect("unpoisoned")
+            .clear();
+        receiving
+            .host
+            .identities
+            .lock()
+            .expect("unpoisoned")
+            .clear();
+        receiving.restart();
+        let result = receiving.introduced(AGENT, "agent", None).result();
+        assert_eq!(result.outcome, Outcome::Failed, "replaced: {is_replaced}");
+        assert_eq!(result.reason.as_deref(), Some("access_removed"));
+        assert_eq!(receiving.signal.submissions(), 1);
+        assert_eq!(texts(&receiving), [""; 0]);
+    }
+}
+
+/// A look-up that fails for a while costs no send, and lets none out.
+#[test]
+fn holds_a_queued_send_while_its_apps_account_cannot_be_checked() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    one_queued_by_each(&mut receiving);
+    set_identity(&receiving, None);
+
+    receiving.signal.set_reachable(true);
+
+    let other = receiving.introduced(TERMINAL, "terminal", None).result();
+    assert_eq!(other.outcome, Outcome::Sent);
+    assert_eq!(receiving.signal.submissions(), 1);
+    assert_eq!(texts(&receiving), [""; 0]);
+    receiving
+        .host
+        .identities
+        .lock()
+        .expect("unpoisoned")
+        .clear();
+    wait_until("the held send", || receiving.signal.submissions() == 2);
+    assert_eq!(texts(&receiving), ["queued"]);
+}
+
+fn set_identity(receiving: &Receiving, identity: Option<AccountIdentity>) {
+    let identities = &receiving.host.identities;
+    identities
+        .lock()
+        .expect("unpoisoned")
+        .insert(AGENT, identity);
+}
+
 #[test]
 fn forgets_no_client_id_while_the_time_is_in_doubt() {
     let clock = Moving::new();
@@ -208,6 +340,6 @@ fn forgets_no_client_id_while_the_time_is_in_doubt() {
     let another = app.send(&scope, "reply-2", "alex", "another", "");
     let repeated = app.send(&scope, "reply-1", "alex", "once", "");
 
-    assert!(another.is_ok(), "{another:?}");
+    assert_eq!(another, Err("unavailable"));
     assert_eq!(repeated, first);
 }

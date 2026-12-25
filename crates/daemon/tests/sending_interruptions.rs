@@ -832,7 +832,10 @@ async fn takes_no_send_without_room_for_it() {
     let mut store = gateway.stop().await;
     fill_new_work(&mut store);
     drop(store);
-    gateway.computer.base.write_settings("data_budget_mb = 7");
+    gateway
+        .computer
+        .base
+        .write_settings(&format!("data_budget_mb = 7\n{}", support::APP_WITH_ALEX));
     gateway.start().await;
 
     assert_eq!(

@@ -404,3 +404,60 @@ fn offers_for_a_quote_only_a_waiting_message_of_that_chat_and_app() {
     assert!(acknowledged(&mut store, link, &agent.owner(), 1, at(10)));
     assert_eq!(quotable(&store, ALEX, 1, &agent.owner()), None);
 }
+
+#[test]
+fn shared_body_survives_first_ack_and_is_removed_after_last_listener() {
+    let (_folder, mut store, link) = linked("shared");
+    let mut text = message(1, ALEX, AGENTS_CHAT);
+    text.text = TextMessage::new("x".repeat(65_536)).expect("maximum text");
+    let copies: Vec<_> = (2..=16)
+        .map(|id| {
+            (
+                AssignmentId::from_bytes([id + 10; 16]),
+                EventId::from_bytes([id; 16]),
+            )
+        })
+        .collect();
+    store
+        .take_in(link, |change| change.save_for_listeners(&text, &copies))
+        .expect("stored")
+        .expect("saved");
+    let agent = Agent::new();
+    assert!(
+        store
+            .quotable(link, &agent.owner(), ALEX, text.id)
+            .expect("quote")
+            .is_some()
+    );
+    assert!(acknowledged(&mut store, link, &agent.owner(), 1, at(3)));
+    for (assignment, event) in copies {
+        let scope = scope("other");
+        let owner = Owner {
+            scope: &scope,
+            assignments: &[assignment],
+            chat: None,
+        };
+        assert!(
+            store
+                .has_delivery(link, text.server_id, at(4))
+                .expect("known")
+        );
+        let Some(Owed::Message(item)) = store.owed_item(link, &owner, event).expect("read") else {
+            panic!("missing shared event");
+        };
+        assert_eq!(item.id, event);
+        assert_eq!(item.assignment, Some(assignment));
+        assert_eq!(item.text, text.text);
+        assert!(
+            store
+                .acknowledge(link, &owner, event, at(5))
+                .expect("taken")
+        );
+    }
+    assert_eq!(store.waiting_events(link).expect("read"), []);
+    assert!(
+        !store
+            .has_delivery(link, text.server_id, at(6))
+            .expect("gone")
+    );
+}

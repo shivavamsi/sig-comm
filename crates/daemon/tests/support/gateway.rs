@@ -108,7 +108,7 @@ impl Gateway {
     }
 
     pub async fn start(&mut self) {
-        self.daemon = Some(self.computer.start_daemon());
+        self.daemon = Some(self.computer.start_listening());
         self.computer.connects().await;
         let signal = &self.computer.signal;
         within(A_WHILE, || {
@@ -131,7 +131,7 @@ impl Gateway {
     /// Without waiting for a connection, which there is none to have.
     pub async fn restart_offline(&mut self) {
         drop(self.stop().await);
-        self.daemon = Some(self.computer.start_daemon());
+        self.daemon = Some(self.computer.start_listening());
     }
 
     pub fn signal(&self) -> &SimulatedSignal {

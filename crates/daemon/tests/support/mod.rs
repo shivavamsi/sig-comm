@@ -67,6 +67,13 @@ pub struct FakeHost {
     pub let_in: Mutex<Vec<String>>,
 }
 
+impl FakeHost {
+    fn is_removed(&self, user_id: u32) -> bool {
+        let changed = self.account_names.lock().expect("unpoisoned");
+        changed.get(&user_id) == Some(&None)
+    }
+}
+
 impl Default for FakeHost {
     fn default() -> Self {
         Self {
@@ -140,6 +147,9 @@ impl HostSystem for FakeHost {
 
     fn account(&self, user_id: u32) -> Account {
         thread::sleep(get(&self.account_delay));
+        if self.is_removed(user_id) {
+            return Account::Missing;
+        }
         let administrators = self.administrators.lock().expect("unpoisoned");
         if administrators.contains(&user_id) {
             return Account::Administrator;
@@ -156,6 +166,9 @@ impl HostSystem for FakeHost {
     }
 
     fn account_identity(&self, user_id: u32) -> Option<AccountIdentity> {
+        if self.is_removed(user_id) {
+            return None;
+        }
         let changed = self.identities.lock().expect("unpoisoned");
         changed.get(&user_id).copied().unwrap_or_else(|| {
             let mut bytes = [0x1d; 16];

@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::RecordKind;
 use sig_comm_core::admission::{Admission, DiscardReason, Meaning, admit};
+use sig_comm_core::assignment::{Assignment, Routes};
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::limits::MAXIMUM_TEXT_BYTES;
@@ -70,6 +71,7 @@ impl Correspondent {
 struct Heard {
     server_id: ServerId,
     sent_milliseconds: Option<u64>,
+    server_milliseconds: Option<u64>,
     arrived: SystemTime,
     from: FromDevice,
     correspondent: Correspondent,
@@ -241,13 +243,42 @@ fn heed_resend_request(
 /// What became of a text that was for an app.
 enum Placed {
     NotForAnApp,
-    /// `has_spare` is whether a text of any length would still fit after it.
-    Saved {
-        app: Name,
-        has_spare: bool,
-    },
+    /// Apps for which even a maximum-size message would still fit.
+    Saved(Vec<Name>),
     /// Its app's share of the room is used up, so it waits at Signal.
     NoRoom(Name),
+}
+
+/// The time that so many milliseconds since 1970 name.
+fn time_of(milliseconds: u64) -> Option<SystemTime> {
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(milliseconds))
+}
+
+/// The online assignments for this message and the reason to report if there are none.
+fn recipients_for<'a>(
+    routes: &'a Routes,
+    sender: AccountId,
+    sent: Option<SystemTime>,
+    listening: &[Name],
+) -> (Vec<&'a Assignment>, DiscardReason) {
+    let mut reason = DiscardReason::Unassigned;
+    let mut recipients = Vec::new();
+    for assignment in routes
+        .assignments
+        .iter()
+        .filter(|route| route.chat == sender)
+    {
+        if reason == DiscardReason::Unassigned {
+            reason = DiscardReason::Withdrawn;
+        }
+        if !assignment.began_after(sent) {
+            reason = DiscardReason::NoListener;
+            if listening.contains(&assignment.app) {
+                recipients.push(assignment);
+            }
+        }
+    }
+    (recipients, reason)
 }
 
 /// Saves what a message that was read amounts to.
@@ -257,6 +288,7 @@ fn save(
     heard: &Heard,
     limit: u32,
     shares: Shares<'_>,
+    listening: &[Name],
     placed: &mut Placed,
 ) -> Result<(), StepFailure> {
     let meaning = meaning_of(change, us, heard)?;
@@ -269,32 +301,50 @@ fn save(
             let Correspondent::Contact(contact) = &heard.correspondent else {
                 return Ok(());
             };
-            // A chat that no app has is disabled.
-            let Some(assignment) = shares.routes.assignment_of(sender) else {
+            let sent = heard.server_milliseconds.and_then(time_of);
+            let (recipients, reason) = recipients_for(shares.routes, sender, sent, listening);
+            let Some((first, others)) = recipients.split_first() else {
                 return change
-                    .count_discard(DiscardReason::Unassigned, None, heard.arrived)
+                    .count_discard(reason, None, heard.arrived)
                     .map_err(unsaved);
             };
-            let waiting = change.waiting_sizes().map_err(unsaved)?;
-            if !shares.have_room(&assignment.app, &waiting, text.as_str().len()) {
-                *placed = Placed::NoRoom(assignment.app.clone());
-                // Failing undoes the session step, so that Signal can deliver it again.
-                return Err(StepFailure::Records(RecordsFailure));
+            let mut waiting = change.waiting_sizes().map_err(unsaved)?;
+            let bytes = text.as_str().len();
+            for assignment in &recipients {
+                if !shares.have_room(&assignment.app, &waiting, bytes) {
+                    *placed = Placed::NoRoom(assignment.app.clone());
+                    return Err(StepFailure::Records(RecordsFailure));
+                }
+                waiting.push(sig_comm_store::WaitingText {
+                    sequence: 0,
+                    chat: sender,
+                    assignment: Some(assignment.id),
+                    bytes: u64::try_from(bytes).map_err(unsaved)?,
+                });
             }
-            let bytes = text.as_str().len() + MAXIMUM_TEXT_BYTES;
-            *placed = Placed::Saved {
-                app: assignment.app.clone(),
-                has_spare: shares.have_room(&assignment.app, &waiting, bytes),
-            };
-            let sent_at = heard.sent_milliseconds.and_then(|milliseconds| {
-                SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(milliseconds))
-            });
+            *placed = Placed::Saved(
+                recipients
+                    .iter()
+                    .filter(|assignment| {
+                        shares.have_room(&assignment.app, &waiting, MAXIMUM_TEXT_BYTES)
+                    })
+                    .map(|assignment| assignment.app.clone())
+                    .collect(),
+            );
+            let mut copies = Vec::with_capacity(others.len());
+            for assignment in others {
+                copies.push((
+                    assignment.id,
+                    EventId::from_bytes(random_bytes().map_err(unsaved)?),
+                ));
+            }
+            let sent_at = heard.sent_milliseconds.and_then(time_of);
             let event = IncomingEvent {
                 id: EventId::from_bytes(random_bytes().map_err(unsaved)?),
                 server_id: heard.server_id,
                 sender,
                 approval: contact.approval,
-                assignment: Some(assignment.id),
+                assignment: Some(first.id),
                 sent_at,
                 received_at: heard.arrived,
                 text,
@@ -302,7 +352,7 @@ fn save(
             change
                 .save_accepted_times(sender, &times)
                 .map_err(unsaved)?;
-            change.save_event(&event).map_err(unsaved)
+            change.save_for_listeners(&event, &copies).map_err(unsaved)
         }
         Admission::Discard(reason) => {
             let app = shares.routes.assignment_of(sender).map(|found| &found.app);
@@ -413,6 +463,7 @@ impl DaemonState {
         let heard = Heard {
             server_id: delivery.server_id,
             sent_milliseconds: delivery.sent_milliseconds,
+            server_milliseconds: delivery.server_milliseconds,
             arrived,
             from,
             correspondent,
@@ -420,8 +471,21 @@ impl DaemonState {
         self.read_and_save(delivery.addressed_to, &heard)
     }
 
+    fn listeners_for(&self, chat: AccountId) -> Vec<Name> {
+        let directory = self.directory.borrow();
+        self.listeners
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .filter(|session| {
+                session.is_in(&directory) && session.chat.is_none_or(|(only, _)| only == chat)
+            })
+            .map(|session| session.app.clone())
+            .collect()
+    }
+
     /// Changes the session and keeps what the message amounts to in one step, or neither.
     fn read_and_save(&mut self, address: Address, heard: &Heard) -> Result<bool, StoreError> {
+        let listening = self.listeners_for(heard.from.sender.account);
         let mut placed = Placed::NotForAnApp;
         let Self {
             operation, routes, ..
@@ -439,7 +503,7 @@ impl DaemonState {
         let shares = Shares::new(routes, settings);
         let taken = store.take_in(link, |change| {
             match us {
-                Some(us) => save(change, us, heard, limit, shares, &mut placed)?,
+                Some(us) => save(change, us, heard, limit, shares, &listening, &mut placed)?,
                 None => change
                     .count_discard(DiscardReason::Unreadable, None, heard.arrived)
                     .map_err(unsaved)?,
@@ -448,17 +512,15 @@ impl DaemonState {
                 .remember(heard.server_id, heard.arrived)
                 .map_err(unsaved)
         })?;
-        if matches!((&placed, &taken), (Placed::Saved { .. }, Ok(()))) {
-            self.delivery_changes.send_replace(());
-        }
         match placed {
             Placed::NoRoom(app) => self.note_queue(app, true),
-            // A short text can fit while a longer one of the same app still waits.
-            Placed::Saved {
-                app,
-                has_spare: true,
-            } if matches!(taken, Ok(())) => self.note_queue(app, false),
-            Placed::Saved { .. } | Placed::NotForAnApp => {}
+            Placed::Saved(spare) if matches!(taken, Ok(())) => {
+                self.delivery_changes.send_replace(());
+                for app in spare {
+                    self.note_queue(app, false);
+                }
+            }
+            Placed::Saved(_) | Placed::NotForAnApp => {}
         }
         match (taken, us) {
             (Ok(()) | Err(StepFailure::Protocol(ProtocolFailure::Duplicate)), _) => Ok(true),

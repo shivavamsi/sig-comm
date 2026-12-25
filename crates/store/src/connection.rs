@@ -1,5 +1,5 @@
-//! The little that is kept about the connection to Signal: a delay Signal asked for, and the last
-//! time the clock was known to be right.
+//! The little that is kept about the connection to Signal: delays Signal asked for, the last time
+//! the clock was known to be right and whether it is in doubt.
 
 use std::time::{Duration, SystemTime};
 
@@ -11,6 +11,7 @@ use crate::{Purpose, Store, StoreError, unavailable};
 const REQUESTED_DELAY: &[u8] = b"requested-delay";
 const LATEST_TRUSTED_TIME: &[u8] = b"trusted-time";
 const REQUESTED_KEY_DELAY: &[u8] = b"requested-key-delay";
+const CLOCK_DOUBTED: &[u8] = b"clock-doubted";
 
 /// Times are stored as milliseconds, in eight bytes each.
 fn milliseconds(duration: Duration) -> [u8; 8] {
@@ -112,6 +113,26 @@ impl Store {
         let value = milliseconds(since_epoch(time));
         self.write(Purpose::Completion, |transaction| {
             transaction.put_record(Collection::ConnectionState, LATEST_TRUSTED_TIME, &value)
+        })
+    }
+
+    /// Whether the time of day was in doubt when that was last written.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read.
+    pub fn is_clock_doubted(&self) -> Result<bool, StoreError> {
+        Ok(self.connection_record(CLOCK_DOUBTED)?.is_some())
+    }
+
+    /// # Errors
+    /// Fails when the data cannot be written.
+    pub fn save_clock_doubt(&mut self, is_doubted: bool) -> Result<(), StoreError> {
+        self.write(Purpose::Completion, |transaction| {
+            if is_doubted {
+                transaction.put_record(Collection::ConnectionState, CLOCK_DOUBTED, &[1])
+            } else {
+                transaction.delete_record(Collection::ConnectionState, CLOCK_DOUBTED)
+            }
         })
     }
 

@@ -335,6 +335,7 @@ fn routes(assigned: &[(AccountId, u8)]) -> Routes {
                 chat,
                 app: Name::parse("terminal").expect("a name"),
                 id: AssignmentId::from_bytes([id; 16]),
+                since: None,
             })
             .collect(),
     }

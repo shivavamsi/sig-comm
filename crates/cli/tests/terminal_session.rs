@@ -6,15 +6,20 @@
 mod support;
 
 use std::io::{self, ErrorKind, Write};
+use std::time::Duration;
 
 use sig_comm_cli::commands::{inbox, send};
 use sig_comm_cli::display;
 use sig_comm_cli::messaging_session::{Failure, Session};
 use sig_comm_contract::notification::{Notification, Outcome};
+use sig_comm_core::limits::CLIENT_ID_WINDOW;
 use sig_comm_core::name::Name;
 use sig_comm_platform::Host;
 use sig_comm_platform::private_files::effective_user_id;
 use support::{Behaviour, Daemon, delivery, message};
+
+/// An uptime for the tests in which no time passes.
+const STANDING_STILL: fn() -> Option<Duration> = || Some(Duration::from_secs(1));
 
 fn session(daemon: &Daemon) -> Result<Session, Failure> {
     Session::open(&daemon.socket(), effective_user_id(), &Host, None)
@@ -148,7 +153,7 @@ fn repeats_a_send_once_with_the_same_client_id_when_its_answer_is_lost() {
         ..Behaviour::default()
     });
 
-    let send_id = send::run(|| session(&daemon), &alex(), "Hello").expect("queued");
+    let send_id = send::run(|| session(&daemon), STANDING_STILL, &alex(), "Hello").expect("queued");
 
     let behaviour = daemon.behaviour();
     assert_eq!(send_id, "s-2");
@@ -166,10 +171,50 @@ fn does_not_repeat_a_send_under_another_scope_or_a_second_time() {
             ..Behaviour::default()
         });
 
-        let outcome = send::run(|| session(&daemon), &alex(), "Hello");
+        let outcome = send::run(|| session(&daemon), STANDING_STILL, &alex(), "Hello");
 
         assert!(matches!(outcome, Err(Failure::Unknown)), "{outcome:?}");
         assert_eq!(daemon.behaviour().sends.len(), asked);
+    }
+}
+
+/// The daemon may forget a send a day after it ends, so a later repeat could make a second message.
+#[test]
+fn repeats_a_send_only_while_less_than_a_day_is_sure_to_have_passed() {
+    let asked_at = Duration::from_secs(1);
+    let last_moment = (asked_at + CLIENT_ID_WINDOW).saturating_sub(Duration::from_nanos(1));
+    for (first, second, asked) in [
+        (Some(asked_at), Some(last_moment), 2),
+        (Some(asked_at), Some(asked_at + CLIENT_ID_WINDOW), 1),
+        (Some(asked_at), None, 1),
+        (None, Some(asked_at), 1),
+        (Some(asked_at), Some(Duration::ZERO), 1),
+    ] {
+        let daemon = Daemon::start(Behaviour {
+            lost_send_answers: 1,
+            ..Behaviour::default()
+        });
+        // Time passes while the answer to the first ask is awaited.
+        let uptime = || {
+            if daemon.behaviour().sends.is_empty() {
+                first
+            } else {
+                second
+            }
+        };
+
+        let outcome = send::run(|| session(&daemon), uptime, &alex(), "Hello");
+
+        assert_eq!(
+            daemon.behaviour().sends.len(),
+            asked,
+            "{first:?} {second:?}"
+        );
+        if asked == 2 {
+            assert!(outcome.is_ok(), "{outcome:?}");
+        } else {
+            assert!(matches!(outcome, Err(Failure::Unknown)), "{outcome:?}");
+        }
     }
 }
 

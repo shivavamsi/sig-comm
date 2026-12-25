@@ -41,11 +41,11 @@ fn is_within_budget(p99: Duration) -> bool {
 /// The agent's connection once it has taken over the message Alex wrote, which is what makes the
 /// chat's timer known.
 fn ready_to_send(receiving: &mut Receiving) -> (App, String) {
-    receiving.alex_writes("hi");
     let layout = receiving.base.layout();
     let (mut agent, hello) = introduced(&layout, &receiving.host, AGENT, "agent", None);
-    let message = agent.message();
     assert_eq!(agent.notification(), Notification::ReplayEnd {});
+    receiving.alex_writes("hi");
+    let message = agent.message();
     agent.ack(&message.event_id).expect("taken over");
     (agent, hello.scope_id)
 }

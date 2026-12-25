@@ -25,6 +25,9 @@ Application folder: `/Library/Application Support/sig-comm/`
 5. Wait up to 30 seconds for `status` and show the next step.
 
 Running it again continues an interrupted installation. An installed version is changed only by `upgrade`.
+If only the `_sigcomm` user or only the group is left, the other is made with the same ID. Where another user
+or group has that ID by then, the run is refused with nothing changed, and `uninstall` with `keep` followed
+by `install` moves the data to a free ID.
 
 `install`, `uninstall` and `upgrade` hold `lifecycle.lock` while they work. A second one is refused.
 

@@ -32,6 +32,8 @@ pub struct Delivery {
     pub server_id: ServerId,
     /// When the sender says it was sent.
     pub sent_milliseconds: Option<u64>,
+    /// When Signal's server says it took the message.
+    pub server_milliseconds: Option<u64>,
     pub addressed_to: Address,
     pub origin: Origin,
 }
@@ -122,6 +124,7 @@ fn delivery(
     Some(Delivery {
         server_id: server_id(&envelope)?,
         sent_milliseconds: envelope.client_timestamp,
+        server_milliseconds: envelope.server_timestamp,
         addressed_to: addressed_to(&envelope)?,
         origin,
     })

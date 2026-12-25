@@ -12,9 +12,11 @@
 
 ## Assignment
 
-- **Fields**: Assignment ID, app, chat ID
-- **Rules**: Each chat has one. Needs a trusted chat
-- **States and lifetime**: Unchanged assignments keep their ID on reload
+- **Fields**: Assignment ID, app, chat ID, when it began by Signal's time
+- **Rules**: One per trusted chat and app pair. A message Signal took before it began is discarded as
+  withdrawn, so that one still waiting at Signal does not pass to the chat's new app (TR-6). Assignments
+  saved before the time was kept have none and discard nothing for it.
+- **States and lifetime**: Unchanged assignments keep their ID and time on reload
 
 ## App connection
 

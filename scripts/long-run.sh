@@ -10,6 +10,7 @@
 # <file> lists the numbers the contact received, such as "1-40 42 43-99". `--sent N` says that the
 # contact sent "test 1" to "test N" to this Mac. No text, name or account is written down.
 # A run with no accepted work, or a day without an accepted send or a read inbox, is discarded.
+# One without a memory sample on the first and on the last day is incomplete.
 # `inbox` takes over everything that waits for the terminal, so give the terminal no other chat
 # while the run lasts.
 set -eu
@@ -117,6 +118,8 @@ reconcile() {
         split("", twice)
         split("", missed)
         split("", again)
+        split("", denied)
+        split("", contradicted)
         while ((getline line < contact) > 0) {
             pieces = split(line, piece, /[ ,\t]+/)
             for (at = 1; at <= pieces; at++) {
@@ -138,8 +141,10 @@ reconcile() {
     $2 == "queued" { if ($1 - sent_at > day) idle = 1; sent_at = $1 }
     $2 == "queued" { queued[$3] = 1; accepted++; if ($3 > highest) highest = $3 }
     $2 == "send-unknown" || ($2 == "result" && ($4 == "failed" || $4 == "unknown")) { said[$3] = 1 }
+    # What was reported as not sent, for certain.
+    $2 == "refused" || ($2 == "result" && $4 == "failed") { denied[$3] = 1 }
     $2 == "received" { inbound[$3]++; if ($3 > highest_in) highest_in = $3 }
-    $2 == "rss" { kib[++samples] = $4; taken[samples] = $1 }
+    $2 == "rss" && $4 > 0 { kib[++samples] = $4; taken[samples] = $1 }
     END {
         if (gap) discard("more than a day without an entry. Start the run again.")
         if (end - first < required) discard("the run covers less than seven days")
@@ -153,6 +158,7 @@ reconcile() {
             else lost[number] = 1
         }
         for (number in arrived) if (arrived[number] > 1) twice[number] = 1
+        for (number in denied) if (number in arrived) contradicted[number] = 1
         for (number = 1; number <= sent; number++) if (!(number in inbound)) missed[number] = 1
         for (number in inbound) if (inbound[number] > 1) again[number] = 1
         if (sent > highest_in) highest_in = sent
@@ -164,13 +170,18 @@ reconcile() {
         print "arrived: " seen + 0
         failures = told_of("lost", lost, highest)
         print "told: " told + 0
+        failures += told_of("contradicted", contradicted, highest)
         failures += told_of("duplicates", twice, highest)
         failures += told_of("inbound_lost", missed, highest_in)
         failures += told_of("inbound_duplicates", again, highest_in)
-        print "memory_first_day_peak_kib: " early + 0
-        print "memory_last_day_peak_kib: " late + 0
-        print "result: " (failures ? "failed" : "passed")
-        exit failures > 0
+        print "memory_first_day_peak_kib: " (early ? early : "unavailable")
+        print "memory_last_day_peak_kib: " (late ? late : "unavailable")
+        if (failures) { print "result: failed"; exit 1 }
+        if (!early || !late) {
+            print "result: incomplete, no memory sample on the first or the last day"
+            exit 3
+        }
+        print "result: passed"
     }'
 }
 

@@ -24,9 +24,15 @@ fn reloaded(saved: &Routes, declared: &[Declared]) -> Routes {
         let next = GIVEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Some([next; 16])
     };
-    plan(saved, declared, Occasion::Reload, random)
-        .expect("planned")
-        .routes
+    plan(
+        saved,
+        declared,
+        Occasion::Reload,
+        std::time::SystemTime::UNIX_EPOCH,
+        random,
+    )
+    .expect("planned")
+    .routes
 }
 
 fn id_of(routes: &Routes, chat: AccountId) -> AssignmentId {

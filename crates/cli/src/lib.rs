@@ -23,6 +23,7 @@ use sig_comm_core::name::Name;
 use sig_comm_core::safe_text::printable;
 use sig_comm_platform::Host;
 use sig_comm_platform::accounts::user_id_of;
+use sig_comm_platform::awake_time::uptime_with_sleep;
 use sig_comm_platform::private_files::effective_user_id;
 
 use crate::commands::{
@@ -258,7 +259,7 @@ fn exchange(base_folder: Option<PathBuf>, command: MessagingCommand) -> Result<(
         MessagingCommand::Send { alias, text } => {
             let chat = named(&alias)?;
             let text = send::text_from(text, io::stdin())?;
-            let send_id = send::run(|| open(None), &chat, &text)?;
+            let send_id = send::run(|| open(None), uptime_with_sleep, &chat, &text)?;
             writeln!(output, "queued {}", printable(&send_id))
                 .and_then(|()| output.flush())
                 .map_err(|_cause| Failure::Output)

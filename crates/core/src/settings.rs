@@ -195,7 +195,6 @@ fn check_apps(
         return Err(SettingsProblem::new("apps", Problem::TooMany));
     }
     let mut names = HashSet::new();
-    let mut chats = HashSet::new();
     let mut apps = Vec::with_capacity(declared.len());
     for entry in declared {
         let app = check_app(entry, account_of)?;
@@ -203,7 +202,8 @@ fn check_apps(
         if !names.insert(app.name.clone()) {
             return Err(repeated(format!("apps.{}", app.name)));
         }
-        if !app.chats.iter().all(|chat| chats.insert(chat.clone())) {
+        let mut chats = HashSet::new();
+        if !app.chats.iter().all(|chat| chats.insert(chat)) {
             return Err(repeated(format!("apps.{}.chats", app.name)));
         }
         apps.push(app);

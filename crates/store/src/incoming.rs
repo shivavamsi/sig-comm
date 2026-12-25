@@ -188,6 +188,7 @@ fn save_event(
     transaction: &mut Transaction<'_>,
     link: LinkNumber,
     event: &IncomingEvent,
+    listeners: &[(AssignmentId, EventId)],
 ) -> Result<(), StoreError> {
     let last = index(transaction, link)?
         .iter()
@@ -196,7 +197,7 @@ fn save_event(
         .max(last_result_place(transaction, link)?);
     let sequence = last.map_or(1, |last| last.saturating_add(1));
     transaction.put_record(EVENTS, &event_key(link, sequence), &event_record(event))?;
-    let entry = Entry {
+    let mut entry = Entry {
         key: link.key(event.server_id.bytes()),
         sequence,
         sender: event.sender,
@@ -204,7 +205,34 @@ fn save_event(
         assignment: event.assignment,
         event: Some(event.id),
     };
-    transaction.put_record(INDEX, &entry.key, &entry.record())
+    transaction.put_record(INDEX, &entry.key, &entry.record())?;
+    // Share one body even for sixteen listeners reading a maximum-size message.
+    for &(assignment, id) in listeners {
+        entry.assignment = Some(assignment);
+        entry.event = Some(id);
+        let key = [entry.key.as_slice(), id.bytes()].concat();
+        transaction.put_record(INDEX, &key, &entry.record())?;
+    }
+    Ok(())
+}
+
+impl Entry {
+    pub(crate) fn remove(
+        &self,
+        transaction: &mut Transaction<'_>,
+        link: LinkNumber,
+    ) -> Result<(), StoreError> {
+        transaction.delete_record(INDEX, &self.key)?;
+        // All recipients share the link and 16-byte server ID prefix.
+        let prefix = self
+            .key
+            .get(..link.key(&[0; 16]).len())
+            .ok_or(StoreError::Unavailable)?;
+        if transaction.records_with_prefix(INDEX, prefix)?.is_empty() {
+            transaction.delete_record(EVENTS, &event_key(link, self.sequence))?;
+        }
+        Ok(())
+    }
 }
 
 fn waiting_sizes(
@@ -336,7 +364,19 @@ impl LinkChange<'_, '_> {
     /// # Errors
     /// Fails when there is no room or the data cannot be written.
     pub fn save_event(&mut self, event: &IncomingEvent) -> Result<(), StoreError> {
-        let outcome = save_event(self.transaction, self.link, event);
+        self.save_for_listeners(event, &[])
+    }
+
+    /// Save the first event and the other listeners' independent claims to its text.
+    ///
+    /// # Errors
+    /// Fails if the body or any listener's event cannot be saved.
+    pub fn save_for_listeners(
+        &mut self,
+        event: &IncomingEvent,
+        listeners: &[(AssignmentId, EventId)],
+    ) -> Result<(), StoreError> {
+        let outcome = save_event(self.transaction, self.link, event, listeners);
         self.noted(outcome)
     }
 
@@ -586,8 +626,7 @@ impl Store {
         for chunk in entries.chunks(WITHDRAWN_AT_ONCE) {
             self.write(Purpose::Completion, |transaction| {
                 for entry in chunk {
-                    transaction.delete_record(EVENTS, &event_key(link, entry.sequence))?;
-                    transaction.delete_record(INDEX, &entry.key)?;
+                    entry.remove(transaction, link)?;
                     let app = routes
                         .assignments
                         .iter()

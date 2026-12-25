@@ -1,27 +1,55 @@
 # Upgrade the service
 
-One command replaces the installed version with a newer one. If the new one does not become ready within 60
-seconds, the previous one runs again with its data as it was. sig-comm never checks for releases, downloads
+Use the installed `sig-comm` command to replace an existing installation. For a first install,
+follow [Install the service](install.md#install). sig-comm never checks for releases, downloads
 them or upgrades by itself.
+
+## Upgrade from a download
+
+1. Check `sig-comm --version`. Choose a higher base version from
+   [GitHub Releases](https://github.com/shivavamsi/sig-comm/releases).
+2. Follow [the download and verification steps](install.md#2-download-and-check-the-mac-package).
+   Extract the ZIP, enter the extracted folder and check both versions. Skip `install`.
+3. Find the checksum for **`release.json`** in the release notes. The ZIP has a different
+   checksum. Replace `CHECKSUM` and run the installed command from the extracted folder.
+
+   ```sh
+   sudo sig-comm upgrade "$PWD" --sha256 CHECKSUM
+   ```
+
+4. [Check the outcome](#check-the-outcome) before reconnecting clients.
 
 ## Build the release
 
 Work from a copy of the source you trust, on an Apple Silicon Mac.
 
-1. Check that `version` in `Cargo.toml` is higher than what `sig-comm --version` shows.
-2. Run `scripts/release.sh <new folder>`. It builds both programs, writes `release.json` and prints the
-   checksum of that file.
+1. Run `sig-comm --version` and `sudo sig-comm status`. Check that the version under
+   `[workspace.package]` in the new source's `Cargo.toml` is higher.
+2. In Terminal, open the new project's folder. Choose a folder name that doesn't yet exist.
+   The following command builds both programs and writes them alongside `release.json`.
 
-Keep the checksum apart from the folder. It tells the upgrade that the folder holds what you built. It is not
-a signature: whoever can change both the folder and the checksum you type can pass their own programs.
+   ```sh
+   bash scripts/release.sh target/new-release
+   ```
 
-## Upgrade
+3. Copy the final 64-character checksum. It identifies the exact contents of `release.json`.
+
+Keep the checksum apart from the folder. It lets the installer check that the files match
+what you built. Anyone who can change both the folder and the checksum you type can
+substitute their own programs.
+
+## Upgrade from a source build
+
+Stay in the same project folder. Replace `CHECKSUM` below with the value you saved.
+Use the installed command to start the upgrade.
 
 ```sh
-sudo sig-comm upgrade <folder> --sha256 <checksum>
+sudo sig-comm upgrade "$PWD/target/new-release" --sha256 CHECKSUM
 ```
 
-It prints one outcome with the old and new version:
+## Check the outcome
+
+The command reports the old and new versions and one outcome.
 
 | Outcome | Meaning |
 | --- | --- |
@@ -30,20 +58,26 @@ It prints one outcome with the old and new version:
 | `returned` | The previous version runs again, with its data as it was |
 | `unfinished` | It could neither finish nor return. Run `sudo sig-comm upgrade --recover` |
 
-Messages wait at Signal while the service is stopped.
+After `upgraded`, run `sig-comm --version` and `sudo sig-comm status`. Confirm the new
+version, connection and expected apps. Reconnect clients that were running during the upgrade.
 
-It refuses a version that is not newer, one that cannot read the stored data, files that do not match the
-checksum, and a disk without room for a copy of the data and programs. Run the installed command: the
-upgrade refuses to run from any other version of `sig-comm`.
+Messages wait at Signal while the service is stopped. If the new service fails its initial
+60-second readiness check before permission to handle traffic, sig-comm attempts to restore
+the previous version and its data.
+
+The installer checks that the release is newer, can read the stored data and matches the
+checksum. It also checks for room on disk to copy the data and programs. Only the installed
+version of `sig-comm` can perform the upgrade.
 
 ## If it is interrupted
 
-Restarting the Mac is enough: macOS then finishes or undoes the upgrade. Without a restart, run
-`sudo sig-comm upgrade --recover`. Until one of them has run, the daemon takes no message and no app.
-`sudo sig-comm status` then says that an upgrade is in progress, or that the daemon is not running.
+Run `sudo sig-comm status`. If it shows an interrupted upgrade or the service is down
+after an upgrade, run `sudo sig-comm upgrade --recover`. Restarting the Mac also triggers
+recovery. Check status again before reconnecting apps.
 
 Once the new version has been allowed to take messages there is no way back, even if it fails later. Putting
-old keys back would break encryption with your contacts.
+old keys back would break encryption with your contacts. If the new version then does not answer, the outcome
+is `unfinished`. Once the cause is gone, run `sudo sig-comm upgrade --recover`, which only goes forward.
 
 ## What it keeps while it works
 

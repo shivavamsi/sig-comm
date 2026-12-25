@@ -229,11 +229,7 @@ fn take_over(
             && owner.chat.is_none_or(|chat| chat == entry.sender)
     });
     if let Some(entry) = message {
-        transaction.delete_record(
-            Collection::IncomingMessages,
-            &event_key(link, entry.sequence),
-        )?;
-        transaction.delete_record(Collection::IncomingIndex, &entry.key)?;
+        entry.remove(transaction, link)?;
         return Ok(Some(entry.sender));
     }
     let result = results(transaction, link)?
@@ -353,7 +349,12 @@ impl Store {
                 let key = event_key(link, entry.sequence);
                 let value = transaction.record(Collection::IncomingMessages, &key)?;
                 return value
-                    .map(|value| event_from(&value).map(Owed::Message))
+                    .map(|value| {
+                        let mut message = event_from(&value)?;
+                        message.id = event;
+                        message.assignment = entry.assignment;
+                        Ok(Owed::Message(message))
+                    })
                     .transpose();
             }
             let result = results(transaction, link)?
@@ -392,13 +393,18 @@ impl Store {
                     .assignment
                     .is_some_and(|id| owner.assignments.contains(&id));
                 if entry.event == Some(event) && is_owners {
-                    quoted = sent_at;
+                    quoted = Some((entry.sequence, sent_at));
                 } else {
-                    others.push(sent_at);
+                    others.push((entry.sequence, sent_at));
                 }
             }
             Ok(quoted
-                .filter(|_| !others.contains(&quoted))
+                .filter(|&(sequence, time)| {
+                    !others
+                        .iter()
+                        .any(|&(other, sent)| other != sequence && sent == time)
+                })
+                .and_then(|(_, time)| time)
                 .map(|sent_at| Quoted {
                     author: chat,
                     sent_milliseconds: milliseconds_since_1970(sent_at),

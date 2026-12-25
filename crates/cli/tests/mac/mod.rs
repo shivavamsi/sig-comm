@@ -10,7 +10,9 @@ use std::fs::{self, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -25,6 +27,24 @@ use sig_comm_platform::private_files::effective_user_id;
 
 pub const ANSWER: &str = "sig-comm is blocked.\n- Not linked.\n  Next: run `sudo sig-comm link`.\n";
 
+/// A program being started holds a copy of every open file for a moment, and so may still hold the
+/// lock another test's command has let go of. Commands run together; a program starts alone.
+static PROGRAM_STARTS: RwLock<()> = RwLock::new(());
+
+fn at_work() -> RwLockReadGuard<'static, ()> {
+    PROGRAM_STARTS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What a program prints, started while no command of another test is at work.
+pub fn output_alone(command: &mut Command) -> Output {
+    let _alone = PROGRAM_STARTS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    command.output().expect("the program runs")
+}
+
 #[derive(Debug, Clone)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -36,7 +56,9 @@ pub struct State {
     pub is_root: bool,
     pub user_account: Option<u32>,
     pub group_account: Option<u32>,
-    pub taken_ids: BTreeSet<u32>,
+    /// IDs that other users and other groups have.
+    pub taken_user_ids: BTreeSet<u32>,
+    pub taken_group_ids: BTreeSet<u32>,
     /// By inode, so that a file keeps its owner when it is renamed into place.
     owners: BTreeMap<u64, (u32, u32)>,
     pub is_running: bool,
@@ -46,6 +68,8 @@ pub struct State {
     pub is_held: bool,
     /// Versions that start and never say they are ready.
     pub never_ready: BTreeSet<String>,
+    /// Versions that run while held and then cannot open what apps connect to.
+    pub cannot_serve: BTreeSet<String>,
     /// Why the daemon cannot work, whatever its version.
     pub blocked: Vec<String>,
     /// The version that took each message, in order. Each is also a line in the data.
@@ -109,13 +133,15 @@ impl FakeMac {
                 is_root: true,
                 user_account: None,
                 group_account: None,
-                taken_ids: BTreeSet::new(),
+                taken_user_ids: BTreeSet::new(),
+                taken_group_ids: BTreeSet::new(),
                 owners: BTreeMap::new(),
                 is_running: false,
                 starts: 0,
                 running: String::new(),
                 is_held: false,
                 never_ready: BTreeSet::new(),
+                cannot_serve: BTreeSet::new(),
                 blocked: Vec::new(),
                 traffic: Vec::new(),
                 free_bytes: u64::MAX,
@@ -153,19 +179,23 @@ impl FakeMac {
     }
 
     pub fn install(&self) -> Outcome {
+        let _at_work = at_work();
         install::run(&self.source(), &self.paths(), self)
     }
 
     pub fn upgrade(&self, (folder, sha256): &(PathBuf, String)) -> Outcome {
+        let _at_work = at_work();
         upgrade::run(folder, sha256, &self.paths(), self)
     }
 
     pub fn recover(&self) -> Outcome {
+        let _at_work = at_work();
         upgrade::recover(&self.paths(), self)
     }
 
     /// Uninstalls with these lines typed at the questions.
     pub fn uninstall(&self, typed: &[&str]) -> (Outcome, String) {
+        let _at_work = at_work();
         let mut terminal = Typed::new(typed);
         let outcome = uninstall::run(&self.paths(), self, &mut terminal);
         (outcome, terminal.shown)
@@ -252,7 +282,11 @@ impl FakeMac {
             self.note(&format!("opened by {version}"));
         }
         let mut state = self.state.borrow_mut();
-        state.is_running = true;
+        // launchd takes the request all the same: the daemon ends as it starts.
+        state.is_running = is_held || !state.cannot_serve.contains(&version);
+        if !state.is_running {
+            return;
+        }
         state.running = version;
         state.is_held = is_held;
         drop(state);
@@ -318,8 +352,12 @@ impl Machine for FakeMac {
         })
     }
 
-    fn is_free_id(&self, id: u32) -> io::Result<bool> {
-        Ok(!self.state.borrow().taken_ids.contains(&id))
+    fn is_free_user_id(&self, id: u32) -> io::Result<bool> {
+        Ok(!self.state.borrow().taken_user_ids.contains(&id))
+    }
+
+    fn is_free_group_id(&self, id: u32) -> io::Result<bool> {
+        Ok(!self.state.borrow().taken_group_ids.contains(&id))
     }
 
     fn create_service_account(&self, id: u32) -> io::Result<()> {
@@ -410,7 +448,11 @@ impl Machine for FakeMac {
 
     fn enable_traffic(&self, _layout: &Layout, _service_user: u32) -> io::Result<()> {
         self.step()?;
-        if self.marker().exists() || !self.state.borrow().is_running {
+        let is_refused = {
+            let state = self.state.borrow();
+            !state.is_running || state.cannot_serve.contains(&state.running)
+        };
+        if self.marker().exists() || is_refused {
             return Err(io::Error::other("refused"));
         }
         if self.state.borrow().is_held {

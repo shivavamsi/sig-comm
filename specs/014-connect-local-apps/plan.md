@@ -6,7 +6,7 @@
 
 ## Summary
 
-Open the app socket, identify each app by its operating system account, assign every chat to one app and
+Open the app socket, identify each app by its operating system account, check each app’s chat list and
 keep slow or hostile apps from affecting others.
 
 ## Technical Context
@@ -73,7 +73,7 @@ specs/014-connect-local-apps/
 
 ```text
 crates/core/src/
-├── assignment.rs              # One app for each chat
+├── assignment.rs              # One assignment per app and chat
 └── fair_share.rs              # Queue space for each app
 crates/platform/src/
 ├── local_accounts.rs          # Ordinary, administrator or service account

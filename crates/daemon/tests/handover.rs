@@ -14,7 +14,9 @@ use sig_comm_contract::control::{Answer, Request};
 use sig_comm_contract::notification::{Notification, Outcome};
 use sig_comm_contract::reload::Withdrawal;
 use sig_comm_contract::status::StatusReport;
+use sig_comm_core::admission::DiscardReason;
 use sig_comm_core::client_request::{ClientId, TextFormat};
+use sig_comm_core::clock::Clock;
 use sig_comm_core::formatting::Part;
 use sig_comm_core::health::Warnings;
 use sig_comm_core::name::Name;
@@ -26,6 +28,7 @@ use sig_comm_core::text_message::{EventId, TextMessage};
 use sig_comm_daemon::state::{DaemonState, StateCommand, TrustCommand};
 use sig_comm_daemon::state_thread::Worker;
 use sig_comm_platform::awake_time::SystemClock;
+use sig_comm_signal::simulation::messages::Written;
 use sig_comm_store::{AppSend, NewSend};
 use support::apps::{
     AGENT, ALEX, App, Moving, Receiving, SAM, TERMINAL, TWO_APPS, an_identity, approve,
@@ -89,10 +92,10 @@ fn connected(receiving: &Receiving, user_id: u32, app: &str) -> (App, String) {
 /// The agent's connection once it has taken over the one message Alex wrote, which is what makes
 /// the chat's timer known.
 fn ready_to_send(receiving: &mut Receiving) -> (App, String) {
-    receiving.alex_writes("hi");
     let (mut agent, scope) = connected(receiving, AGENT, "agent");
-    let message = agent.message();
     assert_eq!(agent.notification(), Notification::ReplayEnd {});
+    receiving.alex_writes("hi");
+    let message = agent.message();
     agent.ack(&message.event_id).expect("taken over");
     (agent, scope)
 }
@@ -129,8 +132,8 @@ fn move_alex(receiving: &Receiving) -> Withdrawal {
 #[test]
 fn discards_and_stops_what_waits_for_a_removed_contact() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("one");
-    receiving.alex_writes("two");
+    receiving.leave_for_agent("one");
+    receiving.leave_for_agent("two");
     let (mut app, scope) = connected(&receiving, AGENT, "agent");
     assert_eq!(replayed(&mut app).0, ["one", "two"]);
     receiving.signal.set_reachable(false);
@@ -380,7 +383,7 @@ fn never_completes_a_line_of_a_removed_contact_that_was_partly_written() {
 #[test]
 fn hands_a_moved_chat_to_the_new_app_without_what_waited() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("old");
+    receiving.leave_for_agent("old");
     let (mut agent, scope) = connected(&receiving, AGENT, "agent");
     assert_eq!(replayed(&mut agent).0, ["old"]);
     receiving.signal.set_reachable(false);
@@ -429,7 +432,7 @@ fn sends_no_further_part_once_the_chat_has_moved() {
 #[test]
 fn takes_back_at_start_what_a_stop_left_after_a_saved_change() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("old");
+    receiving.leave_for_agent("old");
     let (mut agent, scope) = connected(&receiving, AGENT, "agent");
     receiving.signal.set_reachable(false);
     let send = agent
@@ -458,14 +461,14 @@ fn takes_back_at_start_what_a_stop_left_after_a_saved_change() {
 #[test]
 fn changes_nothing_for_settings_with_one_error_among_valid_entries() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("one");
+    receiving.leave_for_agent("one");
     let (mut agent, scope) = connected(&receiving, AGENT, "agent");
     receiving.signal.set_reachable(false);
     agent
         .send(&scope, "c-1", "alex", "later", "")
         .expect("accepted");
     receiving.base.write_settings(&format!(
-        "{ALEX_MOVED}\n[apps.other]\nuser_id = 504\nchats = [\"alex\"]\n"
+        "{ALEX_MOVED}\n[apps.other]\nuser_id = 504\nchats = [\"alex\", \"alex\"]\n"
     ));
 
     let (_client, answer) = asks(&receiving.base, &receiving.host, &Request::Reload {});
@@ -481,7 +484,7 @@ fn changes_nothing_for_settings_with_one_error_among_valid_entries() {
 #[test]
 fn leaves_waiting_work_alone_when_something_else_changes() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("one");
+    receiving.leave_for_agent("one");
     let (mut agent, scope) = connected(&receiving, AGENT, "agent");
     receiving.signal.set_reachable(false);
     agent
@@ -533,7 +536,7 @@ fn takes_back_what_waits_when_a_contact_shows_a_new_identity() {
 #[test]
 fn gives_nothing_old_to_another_contact_who_gets_the_same_name() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("old");
+    receiving.leave_for_agent("old");
     let (mut agent, scope) = connected(&receiving, AGENT, "agent");
     receiving.signal.set_reachable(false);
     let send = agent
@@ -840,7 +843,7 @@ fn is_wholly_before_or_after_a_change_through_100_forced_stops() {
 #[test]
 fn keeps_what_waits_and_the_chats_app_through_a_rename() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("waits");
+    receiving.leave_for_agent("waits");
     let layout = receiving.base.layout();
     let (mut agent, hello) = introduced(&layout, &receiving.host, AGENT, "agent", None);
     let waiting = agent.message();
@@ -888,4 +891,136 @@ fn keeps_what_waits_and_the_chats_app_through_a_rename() {
             .send(&hello.scope_id, "c-3", "alexa", "hi", "")
             .is_ok()
     );
+}
+
+/// TR-6: what was sent before a chat moved is not for the app that has it now, also while it still
+/// waits at Signal for room.
+#[test]
+fn passes_nothing_sent_before_a_chat_moved_on_to_the_app_that_has_it_now() {
+    for waits_through in ["the reload", "a reconnect", "a restart"] {
+        let mut receiving = Receiving::start(TWO_APPS);
+        receiving.stop();
+        // The agent's part of the room is used up.
+        fill_waiting(&receiving.base, &[(ALEX, 375), (SAM, 125)]);
+        receiving.restart();
+        let _agent = receiving.introduced(AGENT, "agent", None);
+        support::set(&receiving.host.caller, sig_comm_core::host::Caller::User(0));
+        let envelope = receiving.alex.writes(&Written::text("before"));
+        receiving.signal.send(&envelope);
+        wait_until("the message to wait for room", || {
+            let warnings = receiving.daemon().status().warnings;
+            warnings
+                .iter()
+                .any(|warning| warning.contains("waiting messages is full"))
+        });
+        let before = receiving.signal.acknowledged();
+
+        match waits_through {
+            "the reload" => {
+                move_alex(&receiving);
+            }
+            "a reconnect" => {
+                receiving.signal.set_reachable(false);
+                move_alex(&receiving);
+                receiving.signal.set_reachable(true);
+            }
+            _ => {
+                receiving.stop();
+                receiving.base.write_settings(ALEX_MOVED);
+                receiving.restart();
+            }
+        }
+
+        wait_until("the message to be dealt with", || {
+            receiving.signal.acknowledged() > before
+        });
+        let listener = receiving.introduced(TERMINAL, "terminal", Some("alex"));
+        receiving.alex_writes("after");
+        drop(listener);
+        let (mut terminal, _) = connected(&receiving, TERMINAL, "terminal");
+        let (texts, _) = replayed(&mut terminal);
+        assert_eq!(texts, ["after"], "waits through {waits_through}");
+        // Counted with the 500 that waited in the queues and went with the move.
+        drop(terminal);
+        receiving.stop();
+        let discards = receiving.base.store().discards().expect("read");
+        let withdrawn = discards
+            .iter()
+            .find(|discard| discard.reason == DiscardReason::Withdrawn)
+            .map(|discard| discard.count);
+        assert_eq!(withdrawn, Some(501), "waits through {waits_through}");
+    }
+}
+
+/// Signal's time says what was sent first, also when this computer's clock is somewhat off.
+#[test]
+fn goes_by_signals_time_to_tell_what_was_sent_before_a_move() {
+    for is_computer_ahead in [true, false] {
+        let ahead = Moving::new();
+        ahead.move_on(Duration::from_secs(30));
+        let true_time: Arc<dyn Clock> = Arc::new(SystemClock::new());
+        let (computer, signals): (Arc<dyn Clock>, _) = if is_computer_ahead {
+            (ahead, true_time)
+        } else {
+            (true_time, ahead)
+        };
+        let mut receiving = Receiving::start_against(TWO_APPS, computer, signals);
+        receiving.signal.set_reachable(false);
+        let envelope = receiving.alex.writes(&Written::text("before"));
+        receiving.signal.send(&envelope);
+        receiving.base.write_settings(ALEX_MOVED);
+        let reload = Request::Reload {};
+        let (_client, answer) = asks(&receiving.base, &receiving.host, &reload);
+        assert_eq!(answer, Answer::done());
+        thread::sleep(Duration::from_millis(20));
+        let envelope = receiving.alex.writes(&Written::text("after"));
+        receiving.signal.send(&envelope);
+        let before = receiving.signal.acknowledged();
+
+        let listener = receiving.introduced(TERMINAL, "terminal", None);
+        receiving.signal.set_reachable(true);
+
+        wait_until("both messages to be dealt with", || {
+            receiving.signal.acknowledged() >= before + 2
+        });
+        drop(listener);
+        let (mut terminal, _) = connected(&receiving, TERMINAL, "terminal");
+        let (texts, _) = replayed(&mut terminal);
+        assert_eq!(texts, ["after"], "computer ahead: {is_computer_ahead}");
+    }
+}
+
+/// A clock put back since Signal told the time must not put the time of a move back with it.
+#[test]
+fn passes_nothing_on_when_the_clock_was_put_back_before_a_move() {
+    let computer = Moving::new();
+    let signals: Arc<dyn Clock> = Arc::new(SystemClock::new());
+    let clock: Arc<dyn Clock> = Arc::<Moving>::clone(&computer);
+    let mut receiving = Receiving::start_against(TWO_APPS, clock, signals);
+    // Signal tells the time again while the computer's clock is an hour ahead.
+    receiving.signal.set_reachable(false);
+    computer.sleep_through(Duration::from_secs(3600));
+    receiving.signal.set_reachable(true);
+    wait_until("another connection", || receiving.signal.is_connected());
+    receiving.sam_writes("on that connection");
+    receiving.signal.set_reachable(false);
+    let envelope = receiving.alex.writes(&Written::text("before"));
+    receiving.signal.send(&envelope);
+    computer.set_right();
+    thread::sleep(Duration::from_millis(20));
+    receiving.base.write_settings(ALEX_MOVED);
+    let reload = Request::Reload {};
+    let (_client, answer) = asks(&receiving.base, &receiving.host, &reload);
+    // Sam's message moves too, and goes with the move.
+    assert!(matches!(answer, Answer::Ok { .. }), "{answer:?}");
+    let before = receiving.signal.acknowledged();
+
+    receiving.signal.set_reachable(true);
+
+    wait_until("the message to be dealt with", || {
+        receiving.signal.acknowledged() > before
+    });
+    let (mut terminal, _) = connected(&receiving, TERMINAL, "terminal");
+    let (texts, _) = replayed(&mut terminal);
+    assert_eq!(texts, [""; 0]);
 }

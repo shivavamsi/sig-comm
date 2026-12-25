@@ -17,5 +17,6 @@
 ## Clock state
 
 - **Fields**: Last trusted time, certain or uncertain
-- **Rules**: Uncertain pauses expiry, rate limits and delivery decisions
-- **States and lifetime**: Certain again after agreement with Signal
+- **Rules**: Uncertain pauses expiry, rate limits and delivery decisions, and refuses new sends
+- **States and lifetime**: Certain again after agreement with Signal. Uncertainty is saved and outlasts a
+  restart

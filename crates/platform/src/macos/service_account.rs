@@ -26,14 +26,20 @@ pub fn find(name: &str) -> io::Result<FoundAccount> {
     })
 }
 
-/// Whether neither a user nor a group has this ID.
+/// Whether no user has this ID.
 ///
 /// # Errors
 /// Fails when the computer cannot tell.
-pub fn is_free(id: u32) -> io::Result<bool> {
-    let user = User::from_uid(Uid::from_raw(id))?;
-    let group = Group::from_gid(Gid::from_raw(id))?;
-    Ok(user.is_none() && group.is_none())
+pub fn is_free_user_id(id: u32) -> io::Result<bool> {
+    Ok(User::from_uid(Uid::from_raw(id))?.is_none())
+}
+
+/// Whether no group has this ID.
+///
+/// # Errors
+/// Fails when the computer cannot tell.
+pub fn is_free_group_id(id: u32) -> io::Result<bool> {
+    Ok(Group::from_gid(Gid::from_raw(id))?.is_none())
 }
 
 /// Creates the user and its group, or sets each of their properties again.

@@ -24,7 +24,7 @@ libsignal-protocol = { git = "https://github.com/signalapp/libsignal", rev = "b2
 libsignal-provisioning = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
 base64 = "=0.22.1"
 log = { version = "=0.4.33", features = ["std"] }
-nix = { version = "=0.32.0", default-features = false, features = ["fs", "net", "socket", "user"] }
+nix = { version = "=0.32.0", default-features = false, features = ["fs", "net", "socket", "time", "user"] }
 proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
 prost = "=0.14.4"
 prost-build = "=0.14.4"

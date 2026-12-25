@@ -10,7 +10,7 @@ use sig_comm_core::health::Warnings;
 use sig_comm_core::signal_service::SignalService;
 use sig_comm_daemon::connection_task::{Decisions, keep_connected};
 use sig_comm_daemon::serve::Surroundings;
-use sig_comm_daemon::state::{DaemonState, StateCommand};
+use sig_comm_daemon::state::{AppCommand, DaemonState, SessionKey, StateCommand};
 use sig_comm_daemon::state_thread::Worker;
 use sig_comm_signal::simulation::SimulatedSignal;
 use tokio::sync::watch;
@@ -18,6 +18,22 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::{APP_WITH_ALEX, Base, FakeHost};
+
+/// Hold a real hello open while a test drives the state directly, without a socket.
+pub fn listen(state: &mut DaemonState, user_id: u32, name: &str) -> Arc<SessionKey> {
+    let (reply, mut answer) = tokio::sync::oneshot::channel();
+    state.handle(StateCommand::App(AppCommand::Hello {
+        user_id,
+        app: sig_comm_core::name::Name::parse(name).expect("app name"),
+        chat: None,
+        reply,
+    }));
+    answer
+        .try_recv()
+        .expect("answered")
+        .expect("authorized listener")
+        .session
+}
 
 /// The calendar keeps running while the computer sleeps, and the administrator may set it.
 pub struct TestClock {
@@ -134,15 +150,24 @@ impl Computer {
     }
 
     pub fn start_daemon(&self) -> ConnectionDaemon {
+        self.start(false)
+    }
+
+    pub fn start_listening(&self) -> ConnectionDaemon {
+        self.start(true)
+    }
+
+    fn start(&self, listen_for_alex: bool) -> ConnectionDaemon {
         let host = Arc::clone(&self.host);
         let clock: Arc<dyn Clock> = Arc::<TestClock>::clone(&self.clock);
-        let state = DaemonState::start(
+        let mut state = DaemonState::start(
             self.base.layout(),
             host,
             Arc::clone(&clock),
             Warnings::default(),
             self.signal.trust_roots(),
         );
+        let listener = listen_for_alex.then(|| listen(&mut state, 502, "terminal"));
         let state = Direct(Arc::new(Mutex::new(state)));
         let surroundings = Surroundings {
             signal: self.signal.clone(),
@@ -159,7 +184,12 @@ impl Computer {
             send_changes,
             stopped,
         ));
-        ConnectionDaemon { state, stop, task }
+        ConnectionDaemon {
+            state,
+            stop,
+            task,
+            _listener: listener,
+        }
     }
 
     /// Waits for a new connection that works, and reports how long it took.
@@ -184,6 +214,7 @@ impl Computer {
 
 pub struct ConnectionDaemon {
     pub state: Direct,
+    _listener: Option<Arc<SessionKey>>,
     stop: watch::Sender<bool>,
     task: JoinHandle<()>,
 }

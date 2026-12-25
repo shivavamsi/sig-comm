@@ -4,7 +4,7 @@
 
 mod support;
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::{Credentials, DeviceId, NewLink};
 use sig_comm_core::assignment::{AccountIdentity, AppBinding, Assignment, AssignmentId, Routes};
@@ -60,6 +60,9 @@ fn most() -> Routes {
                     chat: AccountId::from_bytes(chat),
                     app: app(u8::try_from(number % 16).expect("small")),
                     id: AssignmentId::from_bytes(chat),
+                    since: (number % 2 == 0).then(|| {
+                        SystemTime::UNIX_EPOCH + Duration::from_millis(1 + u64::from(number))
+                    }),
                 }
             })
             .collect(),
@@ -107,6 +110,32 @@ fn retires_the_routes_of_an_earlier_link() {
 
     assert_eq!(store.routes(link).expect("read"), Routes::default());
     assert_eq!(store.routes(next).expect("read"), Routes::default());
+}
+
+#[test]
+fn reads_routes_saved_without_when_each_assignment_began() {
+    let (_folder, mut store, link) = linked("routes-earlier");
+    // Version 1, no app, one assignment.
+    let mut record = vec![1, 0, 0, 1];
+    record.extend([7; 16]);
+    record.push(5);
+    record.extend(b"agent");
+    record.extend([9; 16]);
+    store
+        .write(Purpose::NewWork, |transaction| {
+            transaction.put_record(Collection::Routes, &link.key(&[]), &record)
+        })
+        .expect("written");
+
+    let routes = store.routes(link).expect("read");
+
+    let assignment = Assignment {
+        chat: AccountId::from_bytes([7; 16]),
+        app: name("agent"),
+        id: AssignmentId::from_bytes([9; 16]),
+        since: None,
+    };
+    assert_eq!(routes.assignments, [assignment]);
 }
 
 #[test]

@@ -88,8 +88,9 @@ fn replay(app: &mut App) -> Vec<MessageNotice> {
     loop {
         match app.notification() {
             Notification::Message(message) => messages.push(message),
+            Notification::Health { .. } => {}
             Notification::ReplayEnd {} => return messages,
-            other => panic!("not replayed: {other:?}"),
+            other @ Notification::Delivery(_) => panic!("not replayed: {other:?}"),
         }
     }
 }
@@ -267,8 +268,10 @@ fn fill_suspensions(base: &Base) {
 #[test]
 fn releases_no_text_of_a_contact_whose_suspension_cannot_be_saved() {
     let mut receiving = Receiving::start(TWO_APPS);
+    let _listener = receiving.introduced(AGENT, "agent", None);
     receiving.alex_writes("written before the identity changed");
     receiving.stop();
+    set(&receiving.host.caller, Caller::User(ROOT_USER));
     fill_suspensions(&receiving.base);
     receiving.restart();
 
@@ -452,6 +455,7 @@ fn removes_an_app_with_waiting_events_only_once_the_administrator_agrees() {
 #[test]
 fn asks_again_when_more_waits_than_was_shown() {
     let mut receiving = Receiving::start(TWO_APPS);
+    let _listener = receiving.introduced(AGENT, "agent", None);
     receiving.alex_writes("one");
     let base_settings = TERMINAL_ALONE;
     receiving.base.write_settings(base_settings);
@@ -578,10 +582,11 @@ fn gives_and_takes_nothing_over_a_connection_of_an_account_made_anew() {
 #[test]
 fn keeps_nothing_owed_or_remembered_after_a_relink() {
     let mut receiving = Receiving::start(TWO_APPS);
+    let listener = receiving.introduced(AGENT, "agent", None);
     receiving.alex_writes("one");
     receiving.alex_writes("two");
-    let mut app = receiving.connect(AGENT);
-    let _welcome = app.introduce("agent");
+    drop(listener);
+    let mut app = receiving.introduced(AGENT, "agent", None);
     let before = replay(&mut app);
     assert_eq!(app.ack(&before[0].event_id), Ok(()));
     drop(app);
@@ -601,6 +606,7 @@ fn keeps_nothing_owed_or_remembered_after_a_relink() {
 fn judges_the_delay_anew_each_time_and_leaves_the_times_as_they_were() {
     let clock = Moving::new();
     let mut receiving = Receiving::start_at(TWO_APPS, Arc::<Moving>::clone(&clock));
+    let _listener = receiving.introduced(AGENT, "agent", None);
     receiving.alex_writes("fresh");
     receiving.stop();
     let now = SystemTime::now();
@@ -642,4 +648,96 @@ fn judges_the_delay_anew_each_time_and_leaves_the_times_as_they_were() {
         assert_eq!(old.sent_at_ms, new.sent_at_ms);
         assert_eq!(old.received_at_ms, new.received_at_ms);
     }
+}
+
+const SHARED: &str = r#"
+[apps.agent]
+user_id = 502
+chats = ["sam", "alex"]
+
+[apps.terminal]
+user_id = 503
+chats = ["alex", "sam"]
+"#;
+
+#[test]
+fn shared_chats_reach_both_listeners_and_acknowledgements_are_independent() {
+    let mut receiving = Receiving::start(SHARED);
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    assert_eq!(terminal.replayed(), Vec::<String>::new());
+    for text in ["from Sam", "from Alex"] {
+        if text == "from Sam" {
+            receiving.sam_writes(text);
+        } else {
+            receiving.alex_writes(text);
+        }
+        let first = agent.message();
+        let second = terminal.message();
+        assert_eq!(first.text, text);
+        assert_eq!(second.text, text);
+        assert_ne!(first.event_id, second.event_id);
+        assert_eq!(terminal.ack(&first.event_id), Err("unknown_event"));
+        assert_eq!(terminal.ack(&second.event_id), Ok(()));
+    }
+    drop((agent, terminal));
+    receiving.stop();
+    receiving.restart();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(agent.replayed(), ["from Sam", "from Alex"]);
+    assert_eq!(terminal.replayed(), Vec::<String>::new());
+}
+
+#[test]
+fn shared_chats_skip_offline_apps_and_listeners_for_another_chat() {
+    let mut receiving = Receiving::start(SHARED);
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    receiving.sam_writes("agent alone");
+    assert_eq!(agent.message().text, "agent alone");
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", Some("alex"));
+    assert_eq!(terminal.replayed(), Vec::<String>::new());
+    receiving.sam_writes("only listening for Alex");
+    assert_eq!(agent.message().text, "only listening for Alex");
+    drop(terminal);
+    let mut all = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(all.replayed(), Vec::<String>::new());
+}
+
+#[test]
+fn counts_one_discard_per_message_when_nobody_listens() {
+    for settings in [TWO_APPS, SHARED] {
+        let mut receiving = Receiving::start(settings);
+        receiving.sam_writes("nobody listening");
+        let queue = totals(&receiving).queue.expect("queue");
+        assert_eq!(queue.waiting_events, 0);
+        assert_eq!(queue.discarded.get("no_listener"), Some(&1));
+        assert_eq!(
+            receiving.introduced(TERMINAL, "terminal", None).replayed(),
+            Vec::<String>::new()
+        );
+    }
+}
+
+#[test]
+fn removing_one_live_assignment_leaves_the_others_work_alone() {
+    let mut receiving = Receiving::start(SHARED);
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    agent.replayed();
+    terminal.replayed();
+    receiving.alex_writes("before reload");
+    let old = agent.message();
+    assert_eq!(terminal.message().text, old.text);
+    receiving.base.write_settings(TWO_APPS);
+    let (_client, answer) = asks(&receiving.base, &receiving.host, &Request::Reload {});
+    assert_eq!(answer, discarding(1));
+    drop((agent, terminal));
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.message().event_id, old.event_id);
+    assert_eq!(agent.ack(&old.event_id), Ok(()));
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(terminal.replayed(), Vec::<String>::new());
 }

@@ -12,8 +12,11 @@
 
 ## R2. Lost answer to `send`
 
-- **Decision**: Create the client ID once and retry once only if the original scope is still current
-- **Rationale**: The daemon recognizes it, so no second message is sent
+- **Decision**: Create the client ID once and retry once only if the original scope is still current and
+  less than 24 hours have passed since the first attempt, sleep included. Where the time cannot be told,
+  report the outcome as unknown
+- **Rationale**: The daemon recognizes it for that long, so no second message is sent. The clock is the one
+  that goes on through sleep and cannot be set: `CLOCK_MONOTONIC_RAW` on macOS, `CLOCK_BOOTTIME` on Linux
 - **Alternatives considered**: Reporting an error leaves the operator unsure
 
 ## R3. Harmful characters

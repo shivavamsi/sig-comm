@@ -135,6 +135,46 @@ echo "1-169 7" > "$temp/contact"
 expect 1 "duplicates: 1 (7)
 result: failed" reconcile
 
+# What was reported as not sent and arrived all the same contradicts the report.
+week
+sed -i.bak 's/ result 42 sent$/ result 42 failed/' "$temp/run/log"
+expect 1 "contradicted: 1 (42)
+result: failed" reconcile
+# One that did not arrive is told, as it was reported.
+echo "1-41 43-169" > "$temp/contact"
+expect 0 "lost: 0
+told: 1
+contradicted: 0
+result: passed" reconcile
+week
+sed -i.bak 's/ queued 42 s-42$/ refused 42 -/; / result 42 sent$/d' "$temp/run/log"
+expect 1 "contradicted: 1 (42)
+result: failed" reconcile
+
+# Without a sample on the first and on the last day nothing can be said about growth.
+week
+sed -i.bak '/ rss /d' "$temp/run/log"
+expect 3 "memory_first_day_peak_kib: unavailable
+memory_last_day_peak_kib: unavailable
+result: incomplete, no memory sample on the first or the last day" reconcile
+week
+awk -v day=$day '!($2 == "rss" && $1 >= 6 * day)' "$temp/run/log" > "$temp/part"
+mv "$temp/part" "$temp/run/log"
+expect 3 "memory_first_day_peak_kib: 12000
+memory_last_day_peak_kib: unavailable" reconcile
+week
+awk -v day=$day '!($2 == "rss" && $1 < day)' "$temp/run/log" > "$temp/part"
+mv "$temp/part" "$temp/run/log"
+expect 3 "memory_first_day_peak_kib: unavailable
+memory_last_day_peak_kib: 12500" reconcile
+# A sample without a size is none. A failure is still reported as one.
+week
+sed -i.bak 's/ rss - .*/ rss - 0/' "$temp/run/log"
+expect 3 "memory_first_day_peak_kib: unavailable" reconcile
+echo "1-169 7" > "$temp/contact"
+expect 1 "duplicates: 1 (7)
+result: failed" reconcile
+
 # What the contact sent is compared too.
 week
 printf '%s received 1\n%s received 2\n%s received 2\n' 10 20 30 >> "$temp/run/log"

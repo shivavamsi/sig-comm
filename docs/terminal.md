@@ -1,74 +1,173 @@
 # Terminal messaging
 
-`sig-comm` can send and read Signal messages from the terminal. It does so as an app named `terminal`, with
-only the chats the settings give it.
+You can read and send Signal texts entirely in Terminal. No other app needs to be running
+on your Mac besides the installed service. This walkthrough uses `alex` as the name you
+gave a contact. Substitute your own approved name throughout.
+
+Already running another app? You can leave it connected. `inbox`, `listen` and `chat` read
+only the conversations you assign to `terminal`. [See who gets each message](../README.md#who-gets-each-message).
+
+**Start listening before anyone sends a text.** If nobody is listening for that chat,
+sig-comm discards the text, even when Terminal is the only app assigned to it. To check
+the count across all chats, run `sudo sig-comm status` and look for `Discarded (no_listener)`.
+Opening `inbox` later cannot recover discarded texts.
 
 ## Set it up
 
-1. In the [settings file](../specs/006-setup-privileges/contracts/settings-file.md), add `[apps.terminal]`
-   with your `user_id` (`id -u` prints it) and the `chats` it may use. Your own login works, also when it may
-   administer the Mac. Other apps may use it too.
-2. Run `sudo sig-comm reload`.
+### 1. Check the phone and contact
 
-Then run the commands yourself, for example `sig-comm chat alex`.
+If you're starting from scratch, [install the service](install.md#install),
+[link the phone](account.md#link) and [approve Alex](contacts.md#approve-a-contact) first.
 
-Know what sharing your login means:
+```sh
+sudo sig-comm status
+sudo sig-comm list
+id -u
+```
 
-- Any program running as you can read and send in these chats, under the name of any app set up for your
-  login. It does not need `terminal` to be running.
-- It cannot read the Signal keys or change trusted contacts without `sudo`. If you may administer the Mac,
-  `sudo` remembers your password for 5 minutes in the window you typed it in, and a program started there can
-  use it. `sudo -k` makes it forget at once.
-- To keep an app apart, give it an account of its own and run it as that: `sudo -u <account> <command>`.
+Look for `Connection: connected` and a line for `alex` without `suspended`. The last command
+prints your Mac login's numeric user ID (UID). Run it without `sudo` and write down the number.
+Terminal commands run as that login. You only need this number during setup.
+See [how an app gets its UID](app-guide.md#how-does-my-app-get-its-uid) for other logins.
+
+### 2. Assign Alex to the terminal
+
+```sh
+sudo nano "/Library/Application Support/sig-comm/settings.toml"
+```
+
+An empty file is normal on a fresh install. Paste the following settings into the file,
+**not** into the shell. Replace `501` with the number from `id -u`.
+
+```toml
+[apps.terminal]
+user_id = 501
+chats = ["alex"]
+```
+
+If `[apps.terminal]` already exists, edit that section. To keep another approved contact,
+list both names, for example `chats = ["alex", "jules"]`. Leave other sections intact.
+Alex can also appear in another app's list. Both apps receive new texts when both listen.
+Save in nano with Ctrl-O, press Return to confirm the filename, then Ctrl-X.
+
+**Who can use this chat?** Any program running under your login can connect as `terminal`
+or another app assigned to that login. Use separate Mac logins for apps that need isolation.
+The service keeps Signal keys under its own account. Administrative changes require root.
+Run `sudo -k` when you're done administering the service to clear cached sudo authorization.
+
+### 3. Apply the change
+
+```sh
+sudo sig-comm reload
+```
+
+Look for `Settings reloaded.` If the file is refused, the previous settings remain active.
+Correct the named setting and reload again. Check the [settings reference](../specs/006-setup-privileges/contracts/settings-file.md)
+if needed.
+
+## Exchange your first message
+
+**Run the following commands without `sudo`.** The Mac login identifies the terminal app.
+Only one `terminal` messaging command can run at a time, even across Terminal windows.
+
+1. Start listening for Alex and keep the command running.
+
+   ```sh
+   sig-comm chat alex
+   ```
+
+2. Ask Alex to send a new short text with disappearing messages off. You should see
+   something like the following.
+
+   ```text
+   [alex] 2026-12-21 09:14:02 alex: Is the build done?
+   ```
+
+3. Type `Yes, the build passed.` and press Return. This sends a real reply. Look for
+   `queued` and a send ID, then a result with that ID. Type `/quit` to exit.
+4. For a one-off send outside chat, run these commands separately.
+
+   ```sh
+   sig-comm send alex "Thanks for testing."
+   sig-comm inbox
+   ```
+
+   The result may take a moment. Check `inbox` again without resending.
+   It shows outstanding send results and messages that Terminal received but didn't
+   acknowledge. It cannot recover texts sent while Terminal was closed.
+   Use `sig-comm listen` to keep receiving all assigned chats.
+
+| Result | Meaning | What to do |
+| --- | --- | --- |
+| `sent` | Signal accepted all parts. This is not a read receipt. | No action needed. |
+| `failed` | The complete message could not be sent. | Check the reason and how many parts were accepted before trying again. |
+| `unknown` | Signal may have accepted a part. sig-comm stopped sending. | Check with Alex before deciding whether to send a new message. |
 
 ## Commands
 
-| Command | What it does | It ends |
-| --- | --- | --- |
-| `sig-comm send <chat> [text]` | Queues one text and prints `queued <send-id>`. Without `text` it reads standard input | After acceptance |
-| `sig-comm inbox` | Shows the waiting messages and results | When all are shown, also when none wait |
-| `sig-comm listen` | Shows what waits, then what arrives | On Ctrl-C |
-| `sig-comm chat <chat>` | Shows one chat and sends each line you type to it | On `/quit`, end of input or Ctrl-C |
+### Have a conversation
 
-```text
-[alex] 2026-12-21 09:14:02 alex: Is the build done?
-[alex] 2026-12-21 08:01:10 alex (delayed): Good morning
-sent s-91c2 (1 of 1 parts)
-unknown s-91c3 (0 of 2 parts, uncertain). It may have been sent. It was not repeated.
+```sh
+sig-comm chat alex
 ```
 
-- Times are in the computer's time zone and are what the sender's device states. Nothing proves them.
-- `queued` means sig-comm has saved the text. `sent` comes later, when Signal has taken it.
-- A message's later lines are indented. Control and direction-changing characters show as codes such as
-  `\u{1b}`. Nothing you receive is run or read as a command, also not a text that says `/quit`.
-- One text or line holds at most 10,240 bytes.
-- Only one of these commands can run at a time. A second one is refused.
+Type one line and press Return to send it. Each nonempty line is a separate message, so
+take care when pasting. Type `/quit` on its own line to leave. Ctrl-D or Ctrl-C also ends
+the session. A received message saying `/quit` is just text. New texts for other chats skip this session.
+
+### Watch all terminal chats
+
+```sh
+sig-comm listen
+```
+
+This prints waiting items and stays open for new ones. Press Ctrl-C before running
+`send`, `chat` or `inbox`. Use `chat` if you want to type replies while reading.
+
+### Send several lines as one text
+
+Omit the text argument to read standard input. This example sends one message.
+
+```sh
+printf '%s\n' 'Build passed.' 'Tests passed too.' | sig-comm send alex
+```
+
+A text or chat line can contain up to 10,240 UTF-8 bytes. Long texts may need several
+[Signal messages](app-protocol.md#text). To keep the message out of shell history, run `sig-comm send alex`,
+type the text, press Return and then Ctrl-D on an empty line. Ctrl-C cancels before submission.
 
 ## What is kept
 
-sig-comm writes no transcript. Other things may keep your messages:
+The terminal app keeps no transcript. Once it prints and flushes a message or result,
+it acknowledges that item. If interrupted before acknowledgement, it can show the item again.
+A pipe or file counts as output too. Don't redirect `inbox` to a discard destination.
 
-- Your shell keeps the commands you type, so a text given to `send` lands in its history. Pipe the text in, or
-  use `chat`.
-- The terminal keeps what was shown in its scrollback until you clear it.
-- What you redirect or pipe elsewhere is kept there.
+Your shell can save command arguments in history, including text in a `printf` command.
+Terminal scrollback, files and downstream programs may retain what they receive.
 
-A message or result is taken over only after it was written out. If the command stops in between, you see it
-again. What a pipe or file has accepted counts as written.
+Times are in the Mac's time zone and come from the sender's device. The `delayed` label
+warns about old or uncertain timestamps. Later lines are indented. Control and direction
+characters appear as codes such as `\u{1b}`. sig-comm never runs incoming text.
 
 ## Scripts that only send
 
-`send` leaves results waiting. Run `sig-comm inbox` regularly to clear them. After too many, `send` is refused.
+`send` leaves results waiting. Run `sig-comm inbox` regularly or the queue can fill.
+For a program that needs to process results reliably, [use the app protocol](app-guide.md)
+instead of parsing human-readable terminal output.
 
 ## When it fails
 
-| Exit status | Meaning |
+| Symptom | Next step |
 | --- | --- |
-| 0 | Completed |
-| 1 | Refused or failed. The reason is on standard error |
-| 2 | The command was written wrongly |
-| 3 | The daemon cannot be reached or verified |
+| Empty inbox | Check `sig-comm status`. Confirm the chat is assigned to `terminal`, run `sig-comm listen`, then ask for a fresh text. Already displayed items do not form a history. |
+| Wrong account or access refused | Run `id -u` without `sudo`. Compare it with `apps.terminal.user_id`, then reload any edits. |
+| Another command is running | Exit `chat` with `/quit` or stop `listen` with Ctrl-C in the other window. |
+| Chat refused | Check the alias in `sudo sig-comm list` and in `chats`. [Verify a suspended contact](contacts.md#when-an-identity-changes). |
+| Timer unknown or active | Turn off disappearing messages in Signal and ask Alex for a fresh text. The service needs to learn the timer before it can send. |
+| Too much waiting | Read `sig-comm inbox` and check storage and connection warnings in `sudo sig-comm status`. |
+| `unavailable` | Check status. If the clock is uncertain, correct the Mac's time and wait for Signal to confirm it. |
+| Connection closed | Check for a service restart or a changed assignment. Reopen the command. If a send's outcome is unknown, check with the contact first. |
 
-`chat` goes on after a line that was refused and ends with status 1. A command ends with a failure when the
-administrator takes its chat away or the daemon stops. When `send`
-says the outcome is unknown, the text may have been sent: check with the recipient before you send it again.
+Exit status `0` means the command completed, `1` means refusal or failure, `2` means invalid
+command syntax, and `3` means the service could not be reached or verified. Errors go to
+standard error. After a refused line, `chat` continues and eventually exits with status `1`.

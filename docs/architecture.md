@@ -4,11 +4,11 @@ Two programs let local apps exchange messages with trusted Signal contacts and
 groups on a Mac.
 
 * **`sig-commd`** is the background service, also called the daemon. It connects
-  to a dedicated Signal account, checks who can reach each app and saves messages
-  while apps are offline.
+  to a dedicated Signal account, checks who can reach each app and delivers new texts
+  to matching online listeners.
 * **`sig-comm`** is the command-line interface (CLI). Run it to read or send
   messages, check service status or administer the service. Its built-in terminal
-  can handle a chat on its own. Other apps can handle different chats.
+  can handle a chat on its own. Other apps can listen to the same chat.
 
 The daemon decides **who may communicate**. Each app decides **what a message
 may do**. A send always targets one trusted chat.
@@ -19,21 +19,22 @@ require evidence from official apps before production use.
 
 ## Follow one message
 
-Suppose you assign a trusted family group to a calendar app. A member writes
-“What's on tomorrow?”
+Suppose you assign Sam to Terminal and a calendar app. Sam asks about tomorrow's schedule.
 
-1. The daemon receives an encrypted packet, called an **envelope**, from Signal.
-   It checks the sender, current group membership and the group's assigned app.
-2. It saves the eligible message and the updated encryption session together in
-   SQLite, a database built into the daemon. Only then does it tell Signal that
-   it has handled the envelope.
-3. If the calendar app is offline, the message waits on disk. When the app
-   connects, the daemon checks access again. The app saves the event ID so it
-   can recognize a repeat, takes responsibility for the message and acknowledges
-   it. The daemon can now delete its copy of the text.
-4. The calendar app decides whether the sender may see the schedule **in that
-   group**. Everyone in the group can read the reply. If the app chooses to
-   reply, the daemon checks the approved audience again before sending.
+1. The daemon authenticates Sam and checks the chat. Each app becomes a listener when its
+   `hello` succeeds. Closing the socket ends that subscription. A session limited to Alex
+   cannot receive messages from Sam.
+2. If neither app is listening for Sam, the daemon counts one `no_listener` discard.
+   If only Terminal listens, only Terminal gets the message. If both listen, each gets
+   a separate event ID. An app connecting later cannot claim a missed message.
+3. The daemon saves the session change and all selected events in one database transaction
+   before it acknowledges Signal. The events share one copy of the text to stay within
+   the write limit even for 16 listeners. Each event counts toward its app's queue limit.
+4. Each app acknowledges its own event. A crash before acknowledgement leaves that
+   event available for replay to the same app. Removing a route retires only that
+   assignment's event. The daemon deletes the text once no events refer to it.
+5. Both apps can reply. Only the sending app sees its send result. Two apps can take
+   the same action, so choose deliberately which ones should act on Sam's texts.
 
 A reply marked `queued` is saved locally. A later `sent` means Signal accepted
 all required submissions. The daemon cannot tell whether anyone read it. If the
@@ -148,8 +149,8 @@ fail together. That makes `store` the owner.
 
 On Apple Silicon Macs with macOS 27 or later, the macOS service manager
 (`launchd`) starts the daemon as `_sigcomm` once the disk unlocks. The service
-account cannot log in interactively. Login and logout have no effect. Linux runs builds and offline
-tests only. Windows is deferred. The daemon acquires the exclusive lock before
+account cannot log in interactively. Login and logout have no effect. Linux compatibility
+is planned for later releases. Windows is deferred. The daemon acquires the exclusive lock before
 opening state for writes or clearing a known stale socket. A second instance exits.
 Refuse symlinks and unexpected files. Validate settings, permissions, schema, link
 and upgrade state. If blocked, keep diagnostics available, report the repair and
@@ -297,7 +298,7 @@ hold the earlier files.
 | Owner | What is kept and why | Lifetime and overflow |
 | --- | --- | --- |
 | store | Schema, active budget and all database pages, indexes, shared files, journals and temporary writes. Default 50 MB including 5 MB for commits, acks, results and maintenance | Keep until replaced. Shorten write-ahead log after 1 MB. Refuse budgets below usage plus reserve. On write failure withhold success and signal pressure. |
-| daemon | Root settings up to 256 KiB. Rebuild up to 16 app names and UIDs in memory. Save stable OS identity, scope and one assignment per enabled chat | Invalid reload keeps old state. Ordinary edits preserve unchanged bindings. Replace scope on app removal and recreation, account replacement or relink. |
+| daemon | Root settings up to 256 KiB. Rebuild up to 16 app names and UIDs in memory. Save stable OS identity, scope and one assignment per app and chat | Invalid reload keeps old state. Ordinary edits preserve unchanged bindings. Replace scope on app removal and recreation, account replacement or relink. |
 | store | One link with account and device IDs, credentials and identity keys | Unlink stops traffic. Resolve sends and confirm affected counts before retirement. Never reuse sessions, routes, approvals, keys or work on another link. |
 | core | Up to 500 contacts, 20 groups of 100 members, current approvals, timers, audience revision and denials | Refuse excess. Replace membership on authenticated refresh. Only outstanding identity suspensions follow the same account across relinks. |
 | core | 100 pending IDs with optional clean name, count and last seen | Evict least recently seen. No body, identity key, auto-join or replay. |

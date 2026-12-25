@@ -93,11 +93,8 @@ fn starts_the_service_at_every_start_and_at_most_once_in_ten_seconds() {
 fn gives_macos_start_settings_it_can_read() {
     let mac = FakeMac::new();
     completed(&mac.install());
-    let checked = std::process::Command::new("/usr/bin/plutil")
-        .arg("-lint")
-        .arg(mac.on_disk(START_SETTINGS))
-        .output()
-        .expect("plutil runs");
+    let mut plutil = std::process::Command::new("/usr/bin/plutil");
+    let checked = mac::output_alone(plutil.arg("-lint").arg(mac.on_disk(START_SETTINGS)));
     assert!(checked.status.success(), "{checked:?}");
 }
 

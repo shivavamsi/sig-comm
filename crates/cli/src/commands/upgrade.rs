@@ -13,7 +13,7 @@ use sig_comm_core::installation::{InstallState, System};
 use sig_comm_core::layout::InstallPaths;
 use sig_comm_core::safe_text::printable;
 use sig_comm_core::upgrade::{
-    DATA_LAYOUTS, Layouts, Recovery, Stage, check_upgrade, is_ready_after,
+    DATA_LAYOUTS, HELD, Layouts, Recovery, Stage, check_upgrade, is_ready_after,
 };
 
 use crate::commands::Outcome;
@@ -444,7 +444,10 @@ fn advance(plan: &mut Plan, paths: &InstallPaths, machine: &impl Machine) -> io:
 
     save(&mut plan.record, Stage::Held, paths, machine)?;
     machine.start_service(&start_settings)?;
-    await_readiness(&plan.record, plan.service_user, paths, machine)?;
+    let record = &plan.record;
+    await_answer(record, plan.service_user, paths, machine, |blocked| {
+        is_ready_after(record.blocked_before.as_deref(), blocked)
+    })?;
 
     save(&mut plan.record, Stage::TrafficAllowed, paths, machine)?;
     forward(&mut plan.record, plan.service_user, paths, machine)?;
@@ -554,11 +557,14 @@ fn install_programs(
     Ok(())
 }
 
-fn await_readiness(
+/// Waits up to a minute for the new version to answer, with reasons for being blocked that
+/// `is_wanted` accepts.
+fn await_answer(
     record: &UpgradeRecord,
     service_user: u32,
     paths: &InstallPaths,
     machine: &impl Machine,
+    is_wanted: impl Fn(&[String]) -> bool,
 ) -> io::Result<()> {
     let layout = paths.layout();
     let started = machine.now();
@@ -567,8 +573,7 @@ fn await_readiness(
         let is_ready = machine
             .readiness(&layout, service_user, left())
             .is_some_and(|report| {
-                report.version == record.new_version
-                    && is_ready_after(record.blocked_before.as_deref(), &report.blocked)
+                report.version == record.new_version && is_wanted(&report.blocked)
             });
         // An answer that came after the minute counts for nothing, whatever it says.
         if is_ready && machine.now().duration_since(started) <= READINESS_TIME_LIMIT {
@@ -597,8 +602,12 @@ fn forward(
         .enable_traffic(&paths.layout(), service_user)
         .is_err()
     {
-        // Started again without the marker, it takes traffic by itself.
+        // Started again without the marker, it takes traffic by itself. It opens what apps connect
+        // to before it answers, and ends if it cannot: an answer shows that it serves.
         machine.start_service(&paths.start_settings())?;
+        await_answer(record, service_user, paths, machine, |blocked| {
+            !blocked.iter().any(|reason| reason == HELD)
+        })?;
     }
     let mut installed =
         read_record(paths)?.ok_or_else(|| io::Error::other("the installation record is gone"))?;

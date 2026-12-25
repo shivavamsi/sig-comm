@@ -42,7 +42,7 @@
 - [X] T007 [US1] Bind `crates/daemon/src/app_socket.rs` and `crates/daemon/src/status_socket.rs` separately from control. Negotiate a single authenticated session per app in `crates/daemon/src/app_connection.rs`, with read-only one-shot status outside that session.
 - [X] T008 [US1] Run both focused checks and the independent test for US1 in `specs/014-connect-local-apps/spec.md`. Verify scenarios 1–3 in isolation.
 
-## Phase 4: User Story 2 - Assign each chat to one app (Priority: P1)
+## Phase 4: User Story 2 - Choose which apps receive each chat (Priority: P1)
 
 **Goal** — The administrator assigns trusted chats to apps, and each app sees only its own.
 
@@ -60,6 +60,7 @@
 - [X] T011 [US2] Define trusted chat and ordinary account bindings in `crates/core/src/assignment.rs`. Persist changes as a single validated set with stable unchanged IDs in `crates/store/src/assignments.rs`. Keep the 16-entry list in memory. Match the OS account ID through `crates/platform/src/local_accounts.rs` and save scope_id on the existing binding per FR-010.
 - [X] T012 [US2] Wire settings reload to `crates/daemon/src/app_connection.rs`. Close invalid sessions, disable unmapped chats and refuse unauthorized scopes without revealing owners. Return the current scope_id at hello and close old sessions on scope changes. Require administrator reload before admitting a replacement account.
 - [X] T013 [US2] Run both focused checks and the independent test for US2 in `specs/014-connect-local-apps/spec.md`. Verify scenarios 1–4 in isolation and rerun earlier stories for regressions.
+- [X] T023 [US2] Test shared chats and within-app duplicates before updating settings and assignment matching. Verify all five revised scenarios, including unchanged assignments after reload and restart.
 
 ## Phase 5: User Story 3 - Contain a slow app (Priority: P2)
 

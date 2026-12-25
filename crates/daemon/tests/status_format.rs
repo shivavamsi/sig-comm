@@ -65,9 +65,9 @@ fn take_up_room(receiving: &Receiving, records: u8) {
 /// Two texts wait for the agent and one for the terminal.
 fn with_waiting_texts() -> Receiving {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("one");
-    receiving.alex_writes("two");
-    receiving.sam_writes("three");
+    receiving.leave_for_agent("one");
+    receiving.leave_for_agent("two");
+    receiving.leave_for_terminal("three");
     receiving
 }
 
@@ -227,7 +227,7 @@ fn counts_what_was_discarded_for_each_app() {
 #[test]
 fn counts_the_parts_of_an_apps_unfinished_sends() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("hi");
+    receiving.leave_for_agent("hi");
     let (mut agent, hello) = introduced(
         &receiving.base.layout(),
         &receiving.host,
@@ -408,9 +408,15 @@ fn tells_an_app_when_one_of_its_chats_is_blocked_and_when_it_no_longer_is() {
 #[test]
 fn counts_a_result_as_waiting_until_its_app_takes_it_over() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("hi");
-    let mut agent = receiving.connect(AGENT);
-    let scope = agent.introduce("agent").scope_id;
+    receiving.leave_for_agent("hi");
+    let (mut agent, hello) = introduced(
+        &receiving.base.layout(),
+        &receiving.host,
+        AGENT,
+        "agent",
+        None,
+    );
+    let scope = hello.scope_id;
     let written = agent.message().event_id;
     agent.replayed();
     agent.ack(&written).expect("taken over");

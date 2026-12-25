@@ -127,6 +127,38 @@ fn returns_the_previous_version_when_the_new_one_is_not_ready_in_a_minute() {
     assert!(is_cleared(&mac));
 }
 
+/// The readiness asked while traffic is held says nothing about what is opened afterwards.
+#[test]
+fn reports_an_unfinished_upgrade_while_the_new_version_does_not_serve() {
+    let mac = installed();
+    let release = mac.release("9.0.0");
+    mac.state
+        .borrow_mut()
+        .cannot_serve
+        .insert("9.0.0".to_owned());
+
+    for outcome in [mac.upgrade(&release), mac.recover()] {
+        let told = refusal(&outcome);
+        assert!(told.contains("upgrade --recover"), "{told}");
+        assert!(told.contains("did not"), "{told}");
+        // Traffic was allowed, so there is no way back, and the way forward is kept.
+        assert_eq!(mac.installed_version(), "9.0.0");
+        assert_eq!(record(&mac).version, VERSION);
+        assert!(mac.paths().upgrade_folder().join("record.json").exists());
+        assert!(mac.paths().recovery_settings().exists());
+        assert!(!mac.state.borrow().is_running);
+    }
+
+    mac.state.borrow_mut().cannot_serve.clear();
+    let told = mac.recover();
+
+    assert!(completed(&told).starts_with("upgraded: "), "{told:?}");
+    assert_eq!(record(&mac).version, "9.0.0");
+    assert!(mac.state.borrow().is_running);
+    assert!(!mac.state.borrow().is_held);
+    assert!(is_cleared(&mac));
+}
+
 /// A question asked in time may be answered too late. Such an answer must not commit the upgrade.
 #[test]
 fn takes_no_answer_that_comes_after_the_minute() {
@@ -271,10 +303,7 @@ fn changes_nothing_while_another_command_is_at_work() {
 }
 
 fn program(arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_sig-comm"))
-        .args(arguments)
-        .output()
-        .expect("the program runs")
+    mac::output_alone(Command::new(env!("CARGO_BIN_EXE_sig-comm")).args(arguments))
 }
 
 #[test]
