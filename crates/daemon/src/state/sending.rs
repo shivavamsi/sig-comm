@@ -9,11 +9,13 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::DeviceId;
+use sig_comm_core::assignment::AppBinding;
 use sig_comm_core::assignment::Routes;
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::formatting::Part;
 use sig_comm_core::health::Warning;
+use sig_comm_core::host::{Account, HostSystem};
 use sig_comm_core::key_supply::DeviceBundle;
 use sig_comm_core::limits::DEFAULT_SEND_LIFETIME;
 use sig_comm_core::link::{AccountId, LinkNumber};
@@ -47,6 +49,11 @@ use super::{DaemonState, Operation};
 use crate::log_files::record;
 
 pub enum SendCommand {
+    /// App accounts with unfinished sends, for checking outside the state thread.
+    Accounts {
+        link: LinkNumber,
+        reply: oneshot::Sender<Vec<AppBinding>>,
+    },
     /// Accepts a text for the chat with a contact.
     Queue {
         chat: AccountId,
@@ -56,6 +63,7 @@ pub enum SendCommand {
     /// What to do now over the connection of `link`.
     Next {
         link: LinkNumber,
+        accounts: Vec<(AppBinding, Option<bool>)>,
         reply: oneshot::Sender<SendStep>,
     },
     /// What Signal said about the devices of an account.
@@ -86,6 +94,22 @@ pub enum SendCommand {
     },
     /// The connection of this link is gone, and with it any answer still to come over it.
     Interrupted(LinkNumber),
+}
+
+/// Checks account identities outside the state thread.
+pub fn check_send_accounts(
+    host: &dyn HostSystem,
+    apps: Vec<AppBinding>,
+) -> Vec<(AppBinding, Option<bool>)> {
+    apps.into_iter()
+        .map(|app| {
+            let found = match host.account_identity(app.user_id) {
+                Some(identity) => Some(identity == app.identity),
+                None => (host.account(app.user_id) == Account::Missing).then_some(false),
+            };
+            (app, found)
+        })
+        .collect()
 }
 
 /// A text is never shown.
@@ -585,12 +609,31 @@ fn save_refusal(
 impl DaemonState {
     pub(super) fn handle_send(&mut self, command: SendCommand) {
         let saved = match command {
+            SendCommand::Accounts { link, reply } => {
+                let apps = self
+                    .current_link(link)
+                    .and_then(|(store, _)| store.app_sends(link).ok())
+                    .map_or_default(|asked| {
+                        self.routes
+                            .apps
+                            .iter()
+                            .filter(|app| asked.iter().any(|(_, scope)| *scope == app.scope))
+                            .cloned()
+                            .collect()
+                    });
+                let _nobody_waits = reply.send(apps);
+                Ok(())
+            }
             SendCommand::Queue { chat, text, reply } => {
                 let _nobody_waits = reply.send(self.queue(chat, &text));
                 Ok(())
             }
-            SendCommand::Next { link, reply } => {
-                let step = self.next_step(link);
+            SendCommand::Next {
+                link,
+                accounts,
+                reply,
+            } => {
+                let step = self.next_step(link, &accounts);
                 match reply.send(step) {
                     // Nobody will submit it.
                     Err(SendStep::Submit { send, number, .. }) => self.put_back(link, send, number),
@@ -801,13 +844,13 @@ impl DaemonState {
         Ok(id)
     }
 
-    fn next_step(&mut self, link: LinkNumber) -> SendStep {
+    fn next_step(&mut self, link: LinkNumber, accounts: &[(AppBinding, Option<bool>)]) -> SendStep {
         // What was asked for would be asked for again at once when its answer could not be saved.
         let has_just_failed = std::mem::take(&mut self.has_unsaved_sending);
         if has_just_failed || self.link_to_send_over() != Some(link) {
             return UNTIL_SOMETHING_CHANGES;
         }
-        self.try_next_step(link).unwrap_or_else(|NotSaved| {
+        self.try_next_step(link, accounts).unwrap_or_else(|_| {
             record(LogEvent::SendNotSaved);
             UNTIL_SOMETHING_CHANGES
         })
@@ -818,6 +861,7 @@ impl DaemonState {
     fn sends_without_their_account(
         &mut self,
         link: LinkNumber,
+        accounts: &[(AppBinding, Option<bool>)],
     ) -> Result<(Vec<SendId>, Vec<SendId>), NotSaved> {
         let (mut gone, mut unchecked) = (Vec::new(), Vec::new());
         let Some((store, _)) = self.current_link(link) else {
@@ -833,7 +877,11 @@ impl DaemonState {
             if sends.is_empty() {
                 continue;
             }
-            match self.keeps_account(app) {
+            match accounts
+                .iter()
+                .find(|(checked, _)| checked == app)
+                .and_then(|(_, result)| *result)
+            {
                 Some(true) => {}
                 Some(false) => gone.extend(sends),
                 None => unchecked.extend(sends),
@@ -842,11 +890,15 @@ impl DaemonState {
         Ok((gone, unchecked))
     }
 
-    fn try_next_step(&mut self, link: LinkNumber) -> Result<SendStep, NotSaved> {
+    fn try_next_step(
+        &mut self,
+        link: LinkNumber,
+        accounts: &[(AppBinding, Option<bool>)],
+    ) -> Result<SendStep, NotSaved> {
         let now = self.clock.now();
         let routes = self.routes.clone();
         // Looked at before every part: an account can be removed or replaced at any time.
-        let (gone, unchecked) = self.sends_without_their_account(link)?;
+        let (gone, unchecked) = self.sends_without_their_account(link, accounts)?;
         let Some((store, from)) = self.current_link(link) else {
             return Ok(UNTIL_SOMETHING_CHANGES);
         };

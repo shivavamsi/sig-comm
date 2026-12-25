@@ -63,6 +63,7 @@ pub struct FakeHost {
     pub administrators: Mutex<Vec<u32>>,
     /// How long it takes to tell what kind of account a user ID is.
     pub account_delay: Mutex<Duration>,
+    pub account_checks: AtomicU32,
     /// Who was last let into the run folder.
     pub let_in: Mutex<Vec<String>>,
 }
@@ -87,6 +88,7 @@ impl Default for FakeHost {
             identities: Mutex::default(),
             administrators: Mutex::default(),
             account_delay: Mutex::default(),
+            account_checks: AtomicU32::new(0),
             let_in: Mutex::default(),
         }
     }
@@ -146,6 +148,7 @@ impl HostSystem for FakeHost {
     }
 
     fn account(&self, user_id: u32) -> Account {
+        self.account_checks.fetch_add(1, Ordering::SeqCst);
         thread::sleep(get(&self.account_delay));
         if self.is_removed(user_id) {
             return Account::Missing;

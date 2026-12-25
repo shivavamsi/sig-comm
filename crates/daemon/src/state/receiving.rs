@@ -305,7 +305,7 @@ fn save(
             let (recipients, reason) = recipients_for(shares.routes, sender, sent, listening);
             let Some((first, others)) = recipients.split_first() else {
                 return change
-                    .count_discard(reason, None, heard.arrived)
+                    .count_discard(reason, &[], heard.arrived)
                     .map_err(unsaved);
             };
             let mut waiting = change.waiting_sizes().map_err(unsaved)?;
@@ -355,9 +355,15 @@ fn save(
             change.save_for_listeners(&event, &copies).map_err(unsaved)
         }
         Admission::Discard(reason) => {
-            let app = shares.routes.assignment_of(sender).map(|found| &found.app);
+            let apps: Vec<_> = shares
+                .routes
+                .assignments
+                .iter()
+                .filter(|route| route.chat == sender)
+                .map(|route| &route.app)
+                .collect();
             change
-                .count_discard(reason, app, heard.arrived)
+                .count_discard(reason, &apps, heard.arrived)
                 .map_err(unsaved)
         }
         Admission::Nothing => Ok(()),
@@ -505,7 +511,7 @@ impl DaemonState {
             match us {
                 Some(us) => save(change, us, heard, limit, shares, &listening, &mut placed)?,
                 None => change
-                    .count_discard(DiscardReason::Unreadable, None, heard.arrived)
+                    .count_discard(DiscardReason::Unreadable, &[], heard.arrived)
                     .map_err(unsaved)?,
             }
             change
@@ -546,16 +552,19 @@ impl DaemonState {
         let Operation::Running { store, .. } = &mut self.operation else {
             return Ok(());
         };
-        let app = self
+        let apps: Vec<_> = self
             .routes
-            .assignment_of(heard.from.sender.account)
-            .map(|found| &found.app);
+            .assignments
+            .iter()
+            .filter(|route| route.chat == heard.from.sender.account)
+            .map(|route| &route.app)
+            .collect();
         let repaired = store.attempt(link, |change| {
-            change.count_discard(DiscardReason::Unreadable, app, heard.arrived)?;
+            change.count_discard(DiscardReason::Unreadable, &apps, heard.arrived)?;
             change.remember(heard.server_id, heard.arrived)?;
             let repaired = repair(change, identity, heard, failure)?;
             if matches!(repaired, Repair::UsedUp) {
-                change.count_repair_failure(app, heard.arrived)?;
+                change.count_repair_failure(&apps, heard.arrived)?;
             }
             Ok(repaired)
         })??;

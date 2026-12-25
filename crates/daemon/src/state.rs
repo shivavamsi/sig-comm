@@ -55,7 +55,7 @@ pub use apps::{Admitted, AppCommand, Directory, Reloaded, SessionKey, Welcome};
 pub use health_reporting::Condition;
 pub use linking::{AttemptId, Begun, LinkCommand, LinkDenial};
 pub use receiving::Verdict;
-pub use sending::{SendCommand, SendStep};
+pub use sending::{SendCommand, SendStep, check_send_accounts};
 pub use trust::{Subject, TrustCommand, TrustDenial, Verification};
 pub use upkeep::UpkeepCommand;
 

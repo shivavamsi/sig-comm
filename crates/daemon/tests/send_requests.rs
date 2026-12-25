@@ -6,6 +6,7 @@
 mod support;
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::notification::Outcome;
@@ -315,6 +316,26 @@ fn holds_a_queued_send_while_its_apps_account_cannot_be_checked() {
         .clear();
     wait_until("the held send", || receiving.signal.submissions() == 2);
     assert_eq!(texts(&receiving), ["queued"]);
+}
+
+#[test]
+fn a_slow_account_check_does_not_block_another_apps_health() {
+    let mut receiving = Receiving::start(TWO_APPS);
+    one_queued_by_each(&mut receiving);
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    terminal.replayed();
+    set_identity(&receiving, None);
+    *receiving.host.account_delay.lock().expect("unpoisoned") = Duration::from_secs(3);
+    receiving.host.account_checks.store(0, Ordering::SeqCst);
+    receiving.signal.set_reachable(true);
+    wait_until("the account check", || {
+        receiving.host.account_checks.load(Ordering::SeqCst) > 0
+    });
+
+    let started = std::time::Instant::now();
+    let _health = terminal.health();
+    assert!(started.elapsed() < Duration::from_secs(2));
+    *receiving.host.account_delay.lock().expect("unpoisoned") = Duration::ZERO;
 }
 
 fn set_identity(receiving: &Receiving, identity: Option<AccountIdentity>) {

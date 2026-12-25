@@ -140,8 +140,9 @@ The limit of 20 a minute is `sender_messages_per_minute` in the settings file.
 For every eligible text, sig-comm checks [who is listening](../README.md#who-gets-each-message).
 It counts `unassigned` when no app has the chat and `no_listener` when no assigned app
 is listening. Neither case saves the text. Each listener has a share of the queue for
-events it still needs to acknowledge. When a share fills up, affected messages wait at
-Signal. Check `sudo sig-comm status` for counters and storage warnings.
+events it still needs to acknowledge. When one connected app's share fills up, messages
+for that shared chat wait at Signal for all its listeners. Check `sudo sig-comm status`
+for counters and storage warnings.
 
 ## When an identity changes
 

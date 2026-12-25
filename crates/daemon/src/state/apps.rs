@@ -9,7 +9,7 @@ use sig_comm_contract::rejection::Rejection;
 use sig_comm_contract::reload::{Removal, RemovedApp};
 use sig_comm_contract::request::SendRequest;
 use sig_comm_core::assignment::{
-    AccountIdentity, AppBinding, AssignmentId, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
+    AccountIdentity, AssignmentId, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
 };
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::fair_share::{self, Usage};
@@ -546,15 +546,6 @@ impl DaemonState {
             } => {
                 let _nobody_waits = reply.send(self.accept_send(&session, request));
             }
-        }
-    }
-
-    /// Whether the account an app was bound to still holds its user ID. Nothing when that cannot be
-    /// told.
-    pub(super) fn keeps_account(&self, app: &AppBinding) -> Option<bool> {
-        match self.host.account_identity(app.user_id) {
-            Some(identity) => Some(identity == app.identity),
-            None => (self.host.account(app.user_id) == Account::Missing).then_some(false),
         }
     }
 

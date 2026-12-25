@@ -225,6 +225,33 @@ fn counts_what_was_discarded_for_each_app() {
 }
 
 #[test]
+fn counts_one_discard_in_each_app_of_a_shared_chat_and_once_in_total() {
+    let settings = r#"
+[apps.agent]
+user_id = 502
+chats = ["alex"]
+[apps.terminal]
+user_id = 503
+chats = ["alex"]
+"#;
+    let mut receiving = Receiving::start(settings);
+    let envelope = receiving.alex.writes(&Written::text("gone").timer(60, 2));
+    receiving.delivers(&envelope);
+    for user in [AGENT, TERMINAL] {
+        let queue = status_of(&receiving.base, &receiving.host, user)
+            .and_then(|report| report.facts.own.into_iter().next())
+            .and_then(|own| own.queue)
+            .expect("readable");
+        assert_eq!(queue.discarded.get("disappearing"), Some(&1));
+    }
+    let totals = status_of(&receiving.base, &receiving.host, ROOT_USER)
+        .and_then(|report| report.facts.totals)
+        .and_then(|totals| totals.queue)
+        .expect("totals");
+    assert_eq!(totals.discarded.get("disappearing"), Some(&1));
+}
+
+#[test]
 fn counts_the_parts_of_an_apps_unfinished_sends() {
     let mut receiving = Receiving::start(TWO_APPS);
     receiving.leave_for_agent("hi");

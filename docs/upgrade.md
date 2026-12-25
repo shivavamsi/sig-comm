@@ -61,7 +61,8 @@ The command reports the old and new versions and one outcome.
 After `upgraded`, run `sig-comm --version` and `sudo sig-comm status`. Confirm the new
 version, connection and expected apps. Reconnect clients that were running during the upgrade.
 
-Messages wait at Signal while the service is stopped. If the new service fails its initial
+Messages may wait at Signal while the service is stopped. When the service reconnects,
+it discards and counts texts for which no app is listening. If the new service fails its initial
 60-second readiness check before permission to handle traffic, sig-comm attempts to restore
 the previous version and its data.
 

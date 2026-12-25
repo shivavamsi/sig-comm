@@ -127,6 +127,29 @@ fn returns_the_previous_version_when_the_new_one_is_not_ready_in_a_minute() {
     assert!(is_cleared(&mac));
 }
 
+#[test]
+fn reports_unfinished_when_the_previous_version_does_not_answer_after_rollback() {
+    let mac = installed();
+    let release = mac.release("9.0.0");
+    mac.state
+        .borrow_mut()
+        .never_ready
+        .insert("9.0.0".to_owned());
+    mac.state
+        .borrow_mut()
+        .cannot_serve
+        .insert(VERSION.to_owned());
+
+    let outcome = mac.upgrade(&release);
+    let told = refusal(&outcome);
+    assert!(told.starts_with("unfinished: "), "{told}");
+    assert!(told.contains("upgrade --recover"), "{told}");
+    assert!(mac.paths().upgrade_folder().join("record.json").exists());
+
+    mac.state.borrow_mut().cannot_serve.clear();
+    assert!(completed(&mac.recover()).starts_with("returned: "));
+}
+
 /// The readiness asked while traffic is held says nothing about what is opened afterwards.
 #[test]
 fn reports_an_unfinished_upgrade_while_the_new_version_does_not_serve() {
@@ -185,10 +208,13 @@ fn gives_each_question_only_what_is_left_of_the_minute() {
     let told = mac.upgrade(&release);
 
     assert!(refusal(&told).contains("60 seconds"), "{told:?}");
-    // One question before the upgrade, then two within the minute.
+    // One question before the upgrade, two for the new service and one after rollback.
     let waits = mac.state.borrow().readiness_waits.clone();
     let minute = Duration::from_secs(60);
-    assert_eq!(waits, [minute, minute, Duration::from_millis(24_500)]);
+    assert_eq!(
+        waits,
+        [minute, minute, Duration::from_millis(24_500), minute]
+    );
 }
 
 #[test]

@@ -98,7 +98,7 @@ starting a new one.
 2. [Approve a contact](contacts.md#approve-a-contact) **before** adding their short name to settings.
 3. Choose [terminal messaging](terminal.md#set-it-up) or [connect your own app](app-guide.md).
    Each guide shows what to put in the settings file and how to reload it.
-4. Ask the contact to send a new short text. Read it in the app you chose, then send a reply.
+4. Start listening in the app you chose. Ask the contact to send a new short text, then reply.
    This also lets sig-comm check the chat's disappearing-message timer.
 
 ## Build from source
@@ -147,6 +147,8 @@ Continue with [the installation check](#4-check-the-installation).
 
 The service starts automatically and keeps running through logout and user switching. With
 FileVault on, unlock the disk first. Signal [limits how long messages wait](account.md#keep-the-account-usable).
+After the service reconnects, it discards and counts texts for which no app is listening.
+This includes texts sent while the Mac or service was stopped.
 
 ## If it stops or freezes
 
@@ -187,7 +189,7 @@ as GitHub Release assets.
    tags and releases in `shivavamsi/sig-comm`.
 2. Review the commit on GitHub and check its version in `Cargo.toml`. By default the
    script uses the latest commit on the repository's default branch when you start it.
-   To select a specific commit, append its full 40-character SHA after the version.
+   To select a specific commit, append its full 40- or 64-character SHA after the version.
    The build uses only that commit, excluding local edits.
 3. From the project folder, run the following command **only when ready to publish**.
 

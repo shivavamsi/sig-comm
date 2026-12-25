@@ -18,8 +18,8 @@ if [[ $# == 2 ]]; then
 else
     revision=$(gh api "repos/$repo/commits?per_page=1" --jq '.[0].sha')
 fi
-if [[ ! $revision =~ ^[0-9a-f]{40}$ ]]; then
-    echo 'Expected a full 40-character GitHub commit SHA.' >&2
+if [[ ! $revision =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+    echo 'Expected a full 40- or 64-character GitHub commit SHA.' >&2
     exit 2
 fi
 echo "Building $repo commit $revision for $tag"

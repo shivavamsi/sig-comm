@@ -57,7 +57,7 @@ done
 echo '{}' > "$1/release.json"
 FAKE
 echo '[[ $failure != evidence ]]' > "$fixture/source/scripts/check-evidence.sh"
-export failure=none default_sha=1111111111111111111111111111111111111111
+export failure=none default_sha=1111111111111111111111111111111111111111111111111111111111111111
 publish() {
     export expected_tag=$1 expected_sha=${2:-$default_sha}
     : > "$fixture/tags"

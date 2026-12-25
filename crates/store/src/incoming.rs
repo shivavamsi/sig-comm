@@ -260,17 +260,20 @@ fn counter_from(reason: DiscardReason, value: &[u8]) -> Result<DiscardCount, Sto
     })
 }
 
-/// Adds to the count in all, and to that of the app whose chat it was, if it is known.
+/// Adds to the total once and to each app whose chat it was.
 fn count(
     transaction: &mut Transaction<'_>,
     code: u8,
-    app: Option<&Name>,
+    apps: &[&Name],
     how_many: u64,
     at: SystemTime,
 ) -> Result<(), StoreError> {
     let in_all = vec![code];
-    let for_the_app = app.map(|app| [&[code], app.as_str().as_bytes()].concat());
-    for key in [Some(in_all), for_the_app].into_iter().flatten() {
+    let keys = std::iter::once(in_all).chain(
+        apps.iter()
+            .map(|app| [&[code], app.as_str().as_bytes()].concat()),
+    );
+    for key in keys {
         let before = match transaction.record(COUNTERS, &key)? {
             Some(value) => version_one(&value)?.take().map(u64::from_be_bytes)?,
             None => 0,
@@ -385,10 +388,10 @@ impl LinkChange<'_, '_> {
     pub fn count_discard(
         &mut self,
         reason: DiscardReason,
-        app: Option<&Name>,
+        apps: &[&Name],
         at: SystemTime,
     ) -> Result<(), StoreError> {
-        let outcome = count(self.transaction, reason.stored_code(), app, 1, at);
+        let outcome = count(self.transaction, reason.stored_code(), apps, 1, at);
         self.noted(outcome)
     }
 
@@ -398,10 +401,10 @@ impl LinkChange<'_, '_> {
     /// Fails when the data cannot be written.
     pub fn count_repair_failure(
         &mut self,
-        app: Option<&Name>,
+        apps: &[&Name],
         at: SystemTime,
     ) -> Result<(), StoreError> {
-        let outcome = count(self.transaction, REPAIR_FAILURES, app, 1, at);
+        let outcome = count(self.transaction, REPAIR_FAILURES, apps, 1, at);
         self.noted(outcome)
     }
 
@@ -574,7 +577,7 @@ impl Store {
         at: SystemTime,
     ) -> Result<(), StoreError> {
         self.write(Purpose::Completion, |transaction| {
-            count(transaction, reason.stored_code(), None, 1, at)
+            count(transaction, reason.stored_code(), &[], 1, at)
         })
     }
 
@@ -635,7 +638,7 @@ impl Store {
                     count(
                         transaction,
                         DiscardReason::Withdrawn.stored_code(),
-                        app,
+                        &app.into_iter().collect::<Vec<_>>(),
                         1,
                         now,
                     )?;
