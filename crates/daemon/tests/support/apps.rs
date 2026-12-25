@@ -125,6 +125,11 @@ impl Moving {
     pub fn sleep_through(&self, length: Duration) {
         *self.asleep.lock().expect("unpoisoned") += length;
     }
+
+    /// Takes back what `sleep_through` added, as putting right a clock that was set ahead does.
+    pub fn set_right(&self) {
+        *self.asleep.lock().expect("unpoisoned") = Duration::ZERO;
+    }
 }
 
 impl Clock for Moving {
@@ -472,10 +477,18 @@ impl Receiving {
 
     /// On a computer whose time of day is `clock`'s, which Signal agrees with.
     pub fn start_at(settings: &str, clock: Arc<dyn Clock>) -> Self {
+        Self::start_against(settings, Arc::clone(&clock), clock)
+    }
+
+    /// On a computer whose time of day is `clock`'s, while Signal's is `signals_clock`'s.
+    pub fn start_against(
+        settings: &str,
+        clock: Arc<dyn Clock>,
+        signals_clock: Arc<dyn Clock>,
+    ) -> Self {
         let base = Base::new();
         base.write_settings(settings);
         let host: Arc<FakeHost> = Arc::default();
-        let signals_clock = Arc::clone(&clock);
         let signal = SimulatedSignal::new(move || signals_clock.now());
         link_to(&base, &signal);
         let alex = signal.contact(ALEX);
@@ -547,6 +560,17 @@ impl Receiving {
         wait_until("the message to be taken", || {
             self.signal.acknowledged() > before
         });
+    }
+
+    /// Disconnect after receipt but before acknowledging, leaving work for a replay.
+    pub fn leave_for_agent(&mut self, text: &str) {
+        let _listener = self.introduced(AGENT, "agent", None);
+        self.alex_writes(text);
+    }
+
+    pub fn leave_for_terminal(&mut self, text: &str) {
+        let _listener = self.introduced(TERMINAL, "terminal", None);
+        self.sam_writes(text);
     }
 
     pub fn alex_writes(&mut self, text: &str) {

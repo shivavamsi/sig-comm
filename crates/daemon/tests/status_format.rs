@@ -65,9 +65,9 @@ fn take_up_room(receiving: &Receiving, records: u8) {
 /// Two texts wait for the agent and one for the terminal.
 fn with_waiting_texts() -> Receiving {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("one");
-    receiving.alex_writes("two");
-    receiving.sam_writes("three");
+    receiving.leave_for_agent("one");
+    receiving.leave_for_agent("two");
+    receiving.leave_for_terminal("three");
     receiving
 }
 
@@ -225,9 +225,36 @@ fn counts_what_was_discarded_for_each_app() {
 }
 
 #[test]
+fn counts_one_discard_in_each_app_of_a_shared_chat_and_once_in_total() {
+    let settings = r#"
+[apps.agent]
+user_id = 502
+chats = ["alex"]
+[apps.terminal]
+user_id = 503
+chats = ["alex"]
+"#;
+    let mut receiving = Receiving::start(settings);
+    let envelope = receiving.alex.writes(&Written::text("gone").timer(60, 2));
+    receiving.delivers(&envelope);
+    for user in [AGENT, TERMINAL] {
+        let queue = status_of(&receiving.base, &receiving.host, user)
+            .and_then(|report| report.facts.own.into_iter().next())
+            .and_then(|own| own.queue)
+            .expect("readable");
+        assert_eq!(queue.discarded.get("disappearing"), Some(&1));
+    }
+    let totals = status_of(&receiving.base, &receiving.host, ROOT_USER)
+        .and_then(|report| report.facts.totals)
+        .and_then(|totals| totals.queue)
+        .expect("totals");
+    assert_eq!(totals.discarded.get("disappearing"), Some(&1));
+}
+
+#[test]
 fn counts_the_parts_of_an_apps_unfinished_sends() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("hi");
+    receiving.leave_for_agent("hi");
     let (mut agent, hello) = introduced(
         &receiving.base.layout(),
         &receiving.host,
@@ -408,9 +435,15 @@ fn tells_an_app_when_one_of_its_chats_is_blocked_and_when_it_no_longer_is() {
 #[test]
 fn counts_a_result_as_waiting_until_its_app_takes_it_over() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("hi");
-    let mut agent = receiving.connect(AGENT);
-    let scope = agent.introduce("agent").scope_id;
+    receiving.leave_for_agent("hi");
+    let (mut agent, hello) = introduced(
+        &receiving.base.layout(),
+        &receiving.host,
+        AGENT,
+        "agent",
+        None,
+    );
+    let scope = hello.scope_id;
     let written = agent.message().event_id;
     agent.replayed();
     agent.ack(&written).expect("taken over");

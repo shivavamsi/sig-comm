@@ -23,10 +23,11 @@ pub enum DiscardReason {
     InternalFault,
     /// No app has the chat.
     Unassigned,
+    NoListener,
 }
 
 impl DiscardReason {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::RateLimited,
         Self::TextTooLarge,
         Self::LongText,
@@ -36,6 +37,7 @@ impl DiscardReason {
         Self::Withdrawn,
         Self::InternalFault,
         Self::Unassigned,
+        Self::NoListener,
     ];
 
     #[must_use]
@@ -50,6 +52,7 @@ impl DiscardReason {
             Self::Withdrawn => "withdrawn",
             Self::InternalFault => "internal_fault",
             Self::Unassigned => "unassigned",
+            Self::NoListener => "no_listener",
         }
     }
 
@@ -66,6 +69,7 @@ impl DiscardReason {
             Self::Withdrawn => 7,
             Self::InternalFault => 8,
             Self::Unassigned => 9,
+            Self::NoListener => 10,
         }
     }
 }

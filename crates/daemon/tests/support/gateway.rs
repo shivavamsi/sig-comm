@@ -13,7 +13,9 @@ use sig_comm_core::send_state::{SendId, SendResult};
 use sig_comm_core::signal_service::SignalService;
 use sig_comm_core::submission_answer::SubmissionAnswer;
 use sig_comm_core::trust::{ApprovalId, Contact, Identity};
-use sig_comm_daemon::state::{SendCommand, SendStep, StateCommand, TrustCommand, TrustDenial};
+use sig_comm_daemon::state::{
+    SendCommand, SendStep, StateCommand, TrustCommand, TrustDenial, check_send_accounts,
+};
 use sig_comm_signal::simulation::messages::Written;
 use sig_comm_signal::simulation::{SimulatedContact, SimulatedSignal};
 use sig_comm_store::Store;
@@ -108,7 +110,7 @@ impl Gateway {
     }
 
     pub async fn start(&mut self) {
-        self.daemon = Some(self.computer.start_daemon());
+        self.daemon = Some(self.computer.start_listening());
         self.computer.connects().await;
         let signal = &self.computer.signal;
         within(A_WHILE, || {
@@ -131,7 +133,7 @@ impl Gateway {
     /// Without waiting for a connection, which there is none to have.
     pub async fn restart_offline(&mut self) {
         drop(self.stop().await);
-        self.daemon = Some(self.computer.start_daemon());
+        self.daemon = Some(self.computer.start_listening());
     }
 
     pub fn signal(&self) -> &SimulatedSignal {
@@ -179,7 +181,12 @@ impl Gateway {
         let (reply, step) = oneshot::channel();
         drop(step);
         let link = LinkNumber::saved(1);
-        self.handle(StateCommand::Send(SendCommand::Next { link, reply }));
+        let accounts = self.checked_accounts(link);
+        self.handle(StateCommand::Send(SendCommand::Next {
+            link,
+            accounts,
+            reply,
+        }));
     }
 
     /// Another contact, whom nothing goes wrong with.
@@ -239,8 +246,22 @@ impl Gateway {
     pub fn step(&self) -> SendStep {
         let (reply, mut step) = oneshot::channel();
         let link = LinkNumber::saved(1);
-        self.handle(StateCommand::Send(SendCommand::Next { link, reply }));
+        let accounts = self.checked_accounts(link);
+        self.handle(StateCommand::Send(SendCommand::Next {
+            link,
+            accounts,
+            reply,
+        }));
         step.try_recv().expect("a step")
+    }
+
+    fn checked_accounts(
+        &self,
+        link: LinkNumber,
+    ) -> Vec<(sig_comm_core::assignment::AppBinding, Option<bool>)> {
+        let (reply, mut apps) = oneshot::channel();
+        self.handle(StateCommand::Send(SendCommand::Accounts { link, reply }));
+        check_send_accounts(&*self.computer.host, apps.try_recv().expect("accounts"))
     }
 
     /// Accepts the part that is due as Signal would, without a connection to copy it over.

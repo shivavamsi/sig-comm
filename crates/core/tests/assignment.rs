@@ -1,7 +1,9 @@
 #![allow(clippy::panic, reason = "a test fails by panicking")]
 
+use std::time::{Duration, SystemTime};
+
 use sig_comm_core::assignment::{
-    AccountIdentity, AppBinding, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
+    AccountIdentity, AppBinding, Assignment, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
 };
 use sig_comm_core::link::AccountId;
 use sig_comm_core::name::Name;
@@ -10,6 +12,7 @@ const ALEX: AccountId = AccountId::from_bytes([0xa1; 16]);
 const BLAKE: AccountId = AccountId::from_bytes([0xb1; 16]);
 const FIRST: AccountIdentity = AccountIdentity::from_bytes([1; 16]);
 const REPLACEMENT: AccountIdentity = AccountIdentity::from_bytes([2; 16]);
+const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
 fn name(text: &str) -> Name {
     Name::parse(text).expect("a name")
@@ -39,14 +42,20 @@ fn planned(saved: &Routes, declared: &[Declared], occasion: Occasion) -> Plan {
     for _ in 0..50 {
         random();
     }
-    plan(saved, declared, occasion, random).expect("planned")
+    plan(saved, declared, occasion, NOW, random).expect("planned")
 }
 
 fn first() -> Routes {
     let declared = [app("agent", Some(FIRST), &[Some(ALEX)])];
-    plan(&Routes::default(), &declared, Occasion::Reload, counter())
-        .expect("planned")
-        .routes
+    plan(
+        &Routes::default(),
+        &declared,
+        Occasion::Reload,
+        NOW,
+        counter(),
+    )
+    .expect("planned")
+    .routes
 }
 
 fn binding<'a>(routes: &'a Routes, app_name: &str) -> &'a AppBinding {
@@ -160,7 +169,7 @@ fn denies_an_account_that_cannot_be_checked() {
     assert_eq!(restarted.admitted, []);
 
     assert_eq!(
-        plan(&saved, &declared, Occasion::Reload, counter()),
+        plan(&saved, &declared, Occasion::Reload, NOW, counter()),
         Err(RouteRefusal::Unverifiable(name("agent")))
     );
 }
@@ -187,7 +196,13 @@ fn refuses_an_untrusted_chat_on_reload_and_leaves_it_out_at_start() {
     let declared = [app("agent", Some(FIRST), &[Some(ALEX), None])];
 
     assert_eq!(
-        plan(&Routes::default(), &declared, Occasion::Reload, counter()),
+        plan(
+            &Routes::default(),
+            &declared,
+            Occasion::Reload,
+            NOW,
+            counter()
+        ),
         Err(RouteRefusal::Untrusted(name("agent")))
     );
     let routes = planned(&Routes::default(), &declared, Occasion::Start).routes;
@@ -209,7 +224,9 @@ fn says_when_no_random_bytes_can_be_had() {
     let declared = [app("agent", Some(FIRST), &[Some(ALEX)])];
 
     assert_eq!(
-        plan(&Routes::default(), &declared, Occasion::Reload, || None),
+        plan(&Routes::default(), &declared, Occasion::Reload, NOW, || {
+            None
+        }),
         Err(RouteRefusal::NoRandomness)
     );
 }
@@ -228,4 +245,34 @@ fn keeps_a_removed_apps_binding_and_chats_also_from_an_app_that_now_names_one() 
     // The move waits until the removal is confirmed.
     assert_eq!(routes.assignment_of(BLAKE), saved.assignment_of(BLAKE));
     assert_eq!(routes.assignments.len(), 2);
+}
+
+#[test]
+fn begins_an_assignment_when_the_chat_becomes_the_apps_and_keeps_that_while_it_stays() {
+    let later = NOW + Duration::from_secs(10);
+    let declared = [app("agent", Some(FIRST), &[Some(ALEX), Some(BLAKE)])];
+    let mut random = counter();
+    random();
+    random();
+
+    let routes = plan(&first(), &declared, Occasion::Reload, later, random)
+        .expect("planned")
+        .routes;
+
+    assert_eq!(
+        routes.assignment_of(ALEX).expect("assigned").since,
+        Some(NOW)
+    );
+    let blake = routes.assignment_of(BLAKE).expect("assigned");
+    assert_eq!(blake.since, Some(later));
+    assert!(blake.began_after(Some(later - Duration::from_millis(1))));
+    assert!(!blake.began_after(Some(later)));
+    // A message that does not say when it was sent cannot be shown to be later.
+    assert!(blake.began_after(None));
+    let kept_before_this_was = Assignment {
+        since: None,
+        ..blake.clone()
+    };
+    assert!(!kept_before_this_was.began_after(Some(NOW)));
+    assert!(!kept_before_this_was.began_after(None));
 }

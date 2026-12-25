@@ -155,8 +155,8 @@ fn counts_discards_by_reason_with_the_last_time_and_keeps_them_over_a_relink() {
     let (folder, mut store, link) = linked("counts");
     store
         .take_in(link, |change| {
-            change.count_discard(DiscardReason::Unsupported, None, at(1))?;
-            change.count_discard(DiscardReason::Unsupported, None, at(2))
+            change.count_discard(DiscardReason::Unsupported, &[], at(1))?;
+            change.count_discard(DiscardReason::Unsupported, &[], at(2))
         })
         .expect("stored")
         .expect("counted");
@@ -335,6 +335,7 @@ fn routes(assigned: &[(AccountId, u8)]) -> Routes {
                 chat,
                 app: Name::parse("terminal").expect("a name"),
                 id: AssignmentId::from_bytes([id; 16]),
+                since: None,
             })
             .collect(),
     }
@@ -476,9 +477,9 @@ fn counts_a_discard_for_its_app_as_well_as_in_all_until_the_app_is_gone() {
     let terminal = Name::parse("terminal").expect("a name");
     store
         .take_in(link, |change| {
-            change.count_discard(DiscardReason::Unsupported, Some(&agent), at(1))?;
-            change.count_repair_failure(Some(&agent), at(1))?;
-            change.count_discard(DiscardReason::Unsupported, None, at(2))
+            change.count_discard(DiscardReason::Unsupported, &[&agent], at(1))?;
+            change.count_repair_failure(&[&agent], at(1))?;
+            change.count_discard(DiscardReason::Unsupported, &[], at(2))
         })
         .expect("stored")
         .expect("counted");
@@ -498,6 +499,29 @@ fn counts_a_discard_for_its_app_as_well_as_in_all_until_the_app_is_gone() {
     assert_eq!(counted_for(&store, "agent"), []);
     assert_eq!(store.repair_failures(Some(&agent)), Ok(0));
     assert_eq!(counted(&store), [(DiscardReason::Unsupported, 2)]);
+    assert_eq!(store.repair_failures(None), Ok(1));
+}
+
+#[test]
+fn counts_a_shared_discard_and_repair_once_for_each_app_and_once_in_total() {
+    let (_folder, mut store, link) = linked("shared-counts");
+    let agent = Name::parse("agent").expect("a name");
+    let terminal = Name::parse("terminal").expect("a name");
+    store
+        .take_in(link, |change| {
+            change.count_discard(DiscardReason::Unsupported, &[&agent, &terminal], at(1))?;
+            change.count_repair_failure(&[&agent, &terminal], at(1))
+        })
+        .expect("stored")
+        .expect("counted");
+    assert_eq!(counted(&store), [(DiscardReason::Unsupported, 1)]);
+    for app in [&agent, &terminal] {
+        assert_eq!(
+            counted_for(&store, app.as_str()),
+            [(DiscardReason::Unsupported, 1)]
+        );
+        assert_eq!(store.repair_failures(Some(app)), Ok(1));
+    }
     assert_eq!(store.repair_failures(None), Ok(1));
 }
 

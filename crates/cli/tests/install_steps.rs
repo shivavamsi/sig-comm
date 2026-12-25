@@ -160,16 +160,66 @@ fn takes_over_no_data_that_others_could_have_changed() {
 #[test]
 fn takes_the_first_free_account_id() {
     let mac = FakeMac::new();
-    mac.state.borrow_mut().taken_ids.extend([450, 451]);
+    // A user or a group alone is enough to take a number.
+    mac.state.borrow_mut().taken_user_ids.insert(450);
+    mac.state.borrow_mut().taken_group_ids.insert(451);
     completed(&mac.install());
     assert_eq!(mac.state.borrow().user_account, Some(452));
 
     let full = FakeMac::new();
-    full.state.borrow_mut().taken_ids.extend(450..=499);
+    full.state.borrow_mut().taken_user_ids.extend(450..=499);
     let before = full.tree();
     let outcome = full.install();
     assert!(refusal(&outcome).contains("450"), "{outcome:?}");
     assert_eq!(full.tree(), before);
+}
+
+/// A repair makes the missing half anew, so no one else may have its number by then.
+#[test]
+fn repairs_half_an_account_only_while_the_missing_number_is_free() {
+    for is_user_missing in [true, false] {
+        let half = |mac: &FakeMac| {
+            completed(&mac.install());
+            let mut state = mac.state.borrow_mut();
+            if is_user_missing {
+                state.user_account = None;
+            } else {
+                state.group_account = None;
+            }
+        };
+
+        let free = FakeMac::new();
+        half(&free);
+        completed(&free.install());
+        assert_eq!(free.state.borrow().user_account, Some(450));
+        assert_eq!(free.state.borrow().group_account, Some(450));
+
+        let taken = FakeMac::new();
+        half(&taken);
+        {
+            let mut state = taken.state.borrow_mut();
+            if is_user_missing {
+                state.taken_user_ids.insert(450);
+            } else {
+                state.taken_group_ids.insert(450);
+            }
+            state.steps = 0;
+        }
+        let before = taken.tree();
+
+        let outcome = taken.install();
+
+        assert!(refusal(&outcome).contains("450"), "{outcome:?}");
+        assert_eq!(taken.state.borrow().steps, 0, "something was changed");
+        assert_eq!(taken.tree(), before);
+
+        // The way out that the refusal names: the kept data moves to a number that is free.
+        assert!(refusal(&outcome).contains("uninstall"), "{outcome:?}");
+        completed(&taken.uninstall(&["keep"]).0);
+        completed(&taken.install());
+        assert_eq!(taken.state.borrow().user_account, Some(451));
+        assert_eq!(taken.state.borrow().group_account, Some(451));
+    }
 }
 
 #[test]

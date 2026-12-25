@@ -118,7 +118,8 @@ while one message is taken in is caught, counted and acknowledged; any other pan
 What cannot be saved stays with Signal. Up to 63 such messages wait in memory, after which nothing more is
 taken in for anyone and status says so ([011 T011](../specs/011-receive-direct-messages/tasks.md)). Each
 contact may add 20 texts a minute, or what root set. A text of a chat that no app has is counted and
-discarded. The others wait unencrypted in the data folder until their app takes them, so 500 texts, or a full
+discarded. So is a text without a listener. Saved texts wait unencrypted until all listeners
+acknowledge them or lose access. A queue of 500 events, or a full
 data budget, pause receiving until an app takes some, a chat loses its app or its contact is removed. A repeated delivery is recognised for 45 days and 50,000 deliveries; after that a repeat is refused
 only while the session still remembers it. A message that cannot be decrypted is counted and dropped. The
 owner has not yet accepted the exposures named in this paragraph.
@@ -179,7 +180,10 @@ Before each line that is written to an app, the account, the chat's assignment a
 checked again, also against a suspension that could not be saved yet
 ([015 T005](../specs/015-deliver-to-apps/tasks.md)). A result carries no text and goes to the app that sent,
 also after it has lost the chat. An app can acknowledge only its own events, and a connection for one chat
-only that chat's. Acknowledged text is deleted; the event ID, the app's scope, the chat and the time are kept
+only that chat's. For a shared chat each authorized online listener has its own event ID.
+An acknowledgement or removal affects only that app. The last one releases the text.
+If nobody listens, only a discard is counted. Each app can act independently, so two apps
+can repeat an action. The event ID, the app's scope, the chat and the time are kept
 for 24 hours, at most 10,000 of them. A reload that would discard what waits for a removed app asks first,
 showing the app's name and a count, and a start discards nothing: until then the app keeps its chats. What
 would end for a removed app afterwards is not kept. Text that was written to an app is beyond recall: trust

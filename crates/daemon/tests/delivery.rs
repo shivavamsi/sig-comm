@@ -103,12 +103,13 @@ fn ends_the_replay_once_when_nothing_waits() {
 #[test]
 fn replays_what_waited_in_saved_order_and_then_sends_what_arrives() {
     let mut receiving = Receiving::start(BOTH_CHATS);
+    let listener = receiving.introduced(AGENT, "agent", None);
     receiving.alex_writes("one");
     receiving.sam_writes("two");
     receiving.alex_writes("three");
+    drop(listener);
 
-    let mut agent = receiving.connect(AGENT);
-    let _welcome = agent.introduce("agent");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
 
     let first = agent.message();
     assert_eq!(first.text, "one");
@@ -133,11 +134,12 @@ fn puts_what_arrives_during_a_replay_after_its_end() {
         .iter()
         .map(|letter| letter.repeat(60_000))
         .collect();
+    let listener = receiving.introduced(AGENT, "agent", None);
     for text in &long {
         receiving.alex_writes(text);
     }
-    let mut agent = receiving.connect(AGENT);
-    let _welcome = agent.introduce("agent");
+    drop(listener);
+    let mut agent = receiving.introduced(AGENT, "agent", None);
     assert_eq!(agent.message().text, long[0]);
 
     receiving.alex_writes("meanwhile");
@@ -149,11 +151,12 @@ fn puts_what_arrives_during_a_replay_after_its_end() {
 #[test]
 fn gives_a_connection_for_one_chat_that_chat_alone() {
     let mut receiving = Receiving::start(BOTH_CHATS);
+    let listener = receiving.introduced(AGENT, "agent", None);
     receiving.alex_writes("from alex");
     receiving.sam_writes("from sam");
+    drop(listener);
 
-    let mut agent = receiving.connect(AGENT);
-    let _welcome = support::apps::welcome(agent.hello_for("agent", "sam"));
+    let mut agent = receiving.introduced(AGENT, "agent", Some("sam"));
     assert_eq!(agent.replayed(), ["from sam"]);
     receiving.alex_writes("more from alex");
     receiving.sam_writes("more from sam");
@@ -163,7 +166,7 @@ fn gives_a_connection_for_one_chat_that_chat_alone() {
     let mut agent = receiving.introduced(AGENT, "agent", None);
     assert_eq!(
         agent.replayed(),
-        ["from alex", "from sam", "more from alex", "more from sam"],
+        ["from alex", "from sam", "more from sam"],
         "what was not acknowledged comes again"
     );
 }
@@ -206,9 +209,8 @@ fn gives_a_result_to_the_app_that_sent_also_once_it_has_lost_the_chat() {
 #[test]
 fn takes_an_acknowledgement_once_and_again_and_only_from_the_owner() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.alex_writes("for the agent");
-    let mut agent = receiving.connect(AGENT);
-    let _welcome = agent.introduce("agent");
+    receiving.leave_for_agent("for the agent");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
     let message = agent.message();
     assert_eq!(agent.notification(), Notification::ReplayEnd {});
 
@@ -232,9 +234,8 @@ fn takes_an_acknowledgement_once_and_again_and_only_from_the_owner() {
 #[test]
 fn takes_no_acknowledgement_for_another_chat_than_the_connection_is_for() {
     let mut receiving = Receiving::start(BOTH_CHATS);
-    receiving.alex_writes("from alex");
-    let mut agent = receiving.connect(AGENT);
-    let _welcome = agent.introduce("agent");
+    receiving.leave_for_agent("from alex");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
     let message = agent.message();
     drop(agent);
 
@@ -270,8 +271,7 @@ fn marks_a_message_delayed_while_the_time_cannot_be_checked() {
 fn measures_the_time_from_arrival_to_a_reading_app() {
     let settings = format!("sender_messages_per_minute = 1000\n{TWO_APPS}");
     let mut receiving = Receiving::start(&settings);
-    let mut agent = receiving.connect(AGENT);
-    let _welcome = agent.introduce("agent");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
     assert_eq!(agent.notification(), Notification::ReplayEnd {});
     let mut taken: Vec<Duration> = (0..200)
         .map(|number| {

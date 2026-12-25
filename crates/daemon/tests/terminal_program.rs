@@ -109,7 +109,7 @@ fn sam_read(receiving: &Receiving) -> Vec<String> {
 #[test]
 fn reads_what_waits_sends_and_later_shows_the_result() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.sam_writes("Is the build done?");
+    receiving.leave_for_terminal("Is the build done?");
 
     let first = printed(&run(&receiving, &["inbox"]));
     let began = Instant::now();
@@ -137,7 +137,7 @@ fn reads_what_waits_sends_and_later_shows_the_result() {
 #[test]
 fn holds_a_conversation_in_both_directions() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.sam_writes("hi");
+    receiving.leave_for_terminal("hi");
     let mut chat = Running::start(&receiving, &["chat", "sam"]);
     assert!(chat.line().ends_with(" sam: hi"));
 
@@ -156,8 +156,8 @@ fn holds_a_conversation_in_both_directions() {
 #[test]
 fn refuses_a_second_command_while_one_listens_and_the_listener_goes_on() {
     let mut receiving = Receiving::start(TWO_APPS);
+    receiving.leave_for_terminal("one");
     let mut listening = Running::start(&receiving, &["listen"]);
-    receiving.sam_writes("one");
     assert!(listening.line().ends_with(" sam: one"));
 
     let second = run(&receiving, &["inbox"]);
@@ -172,7 +172,7 @@ fn refuses_a_second_command_while_one_listens_and_the_listener_goes_on() {
 #[test]
 fn keeps_what_could_not_be_written() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.sam_writes("kept");
+    receiving.leave_for_terminal("kept");
     let (reader, writer) = std::io::pipe().expect("a pipe");
     drop(reader);
 
@@ -196,7 +196,7 @@ fn keeps_what_could_not_be_written() {
 #[test]
 fn ends_a_chat_that_the_administrator_takes_away() {
     let mut receiving = Receiving::start(TWO_APPS);
-    receiving.sam_writes("hi");
+    receiving.leave_for_terminal("hi");
     let chat = Running::start(&receiving, &["chat", "sam"]);
     assert!(chat.line().ends_with(" sam: hi"));
 
@@ -232,9 +232,8 @@ fn is_refused_under_the_account_of_another_app() {
 #[test]
 fn neither_shows_nor_sends_to_another_apps_chat() {
     let mut receiving = Receiving::start(TWO_APPS);
-    // This chat is the agent's, which is not connected.
-    receiving.alex_writes("for the agent");
-    receiving.sam_writes("for the terminal");
+    receiving.leave_for_agent("for the agent");
+    receiving.leave_for_terminal("for the terminal");
 
     let shown = printed(&run(&receiving, &["inbox"]));
     let sent = run(&receiving, &["send", "alex", "hello"]);

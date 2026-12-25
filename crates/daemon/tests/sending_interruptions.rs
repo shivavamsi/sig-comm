@@ -832,7 +832,10 @@ async fn takes_no_send_without_room_for_it() {
     let mut store = gateway.stop().await;
     fill_new_work(&mut store);
     drop(store);
-    gateway.computer.base.write_settings("data_budget_mb = 7");
+    gateway
+        .computer
+        .base
+        .write_settings(&format!("data_budget_mb = 7\n{}", support::APP_WITH_ALEX));
     gateway.start().await;
 
     assert_eq!(
@@ -1200,7 +1203,20 @@ fn child_sends_until_stopped() {
     let answer = SubmissionAnswer::Accepted;
     loop {
         let (reply, mut step) = oneshot::channel();
-        state.handle(StateCommand::Send(SendCommand::Next { link, reply }));
+        let (accounts_reply, mut accounts) = oneshot::channel();
+        state.handle(StateCommand::Send(SendCommand::Accounts {
+            link,
+            reply: accounts_reply,
+        }));
+        let accounts = sig_comm_daemon::state::check_send_accounts(
+            &FakeHost::default(),
+            accounts.try_recv().expect("accounts"),
+        );
+        state.handle(StateCommand::Send(SendCommand::Next {
+            link,
+            accounts,
+            reply,
+        }));
         match step.try_recv().expect("a step") {
             SendStep::Submit { send, number, .. } => {
                 *clock.moved_on.lock().expect("unpoisoned") += BETWEEN_ATTEMPTS;

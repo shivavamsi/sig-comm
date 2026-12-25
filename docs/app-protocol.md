@@ -1,7 +1,30 @@
 # App protocol, version 1
 
-What a local app sends to sig-comm and what it gets back. Every example below is one of the files in
-[`crates/contract/examples`](../crates/contract/examples/), and the tests read all of them.
+Use this reference when implementing a local client. The [integration walkthrough](app-guide.md)
+shows how to register an app, run a working example and verify the service account.
+
+Connect to `/Library/Application Support/sig-comm/run/sig-comm.sock` on the Mac. Verify the
+[socket and peer](app-guide.md#4-connect-your-own-code) before sending anything. Send
+`hello` first. Read replies and notifications on the same connection.
+Stay connected to receive new texts. Each authorized listener gets its own event ID.
+Only events already saved for your app and outstanding results replay on reconnect.
+
+The JSON lines below come from the [tested contract examples](../crates/contract/examples/).
+They show both directions. Send only request lines with an `id` and a `method`. The daemon
+supplies replies with `result` or `error` and notifications with a `method` but no `id`.
+The examples use `alex` for the app's contact. Substitute your assigned alias, such as
+`sam` in the walkthrough, and use the actual IDs from your session.
+
+## Which ID do I use?
+
+| Field | Who creates it | Purpose |
+| --- | --- | --- |
+| `id` | App | Match one request to its response, even when notifications arrive in between |
+| `scope_id` | Daemon at `hello` | Bind a send to this app and account link |
+| `client_id` | App | Identify one logical send across attempts |
+| `send_id` | Daemon on acceptance | Match the accepted send to its final delivery result |
+| `event_id` | Daemon for each message or delivery | Recognize a replay and acknowledge that event with `ack` |
+| `chat_id`, `sender_id` | Signal identities reported by the daemon | Identify the conversation and sender for authorization |
 
 ## Lines
 
@@ -27,8 +50,8 @@ and lists stand at most 4 deep, counting the line's own object.
 `chat` in `hello` is optional. It restricts the connection to that chat for as long as it lasts, even if
 the alias is given to someone else.
 
-Keep `scope_id`. Every `send` carries it. It changes when the account is linked again or the app is removed
-and added again.
+Keep `scope_id`. Every `send` carries it. It changes on relink, replacement of the Mac
+account or removal and re-addition of the app.
 
 ## Requests
 
@@ -68,6 +91,11 @@ The same request under the same `client_id` returns the same `send_id` and sends
 `format` or `ttl_ms` is the same as naming its default. While the send has no result, a different request
 under that `client_id` is `conflict`. For 24 hours after the result only the ID is kept, and any request
 under it returns the old `send_id`. While this computer's clock is in doubt, no ID is forgotten.
+
+While the clock is in doubt, a new `send` is also refused with `unavailable`: its lifetime could not be
+counted. `health` then warns `clock_uncertain`, and Signal ends the doubt when it confirms the time. The clock
+is in doubt after the computer slept or its time was changed. A repeat of an accepted request is answered as
+usual.
 
 All apps together get 30 attempts in any minute and take turns. What is accepted past that waits.
 
@@ -115,11 +143,12 @@ Every field is always there. `sender_alias`, `sent_at_ms`, `reason`, `accepted_m
 {"jsonrpc":"2.0","method":"replay_end","params":{}}
 ```
 
-- `chat_kind` is `direct` or `group`. `chat_id` is permanent. For a direct chat it is the contact's
-  account ID.
+- This release handles `direct` chats. The contract reserves `group` and member counts
+  for group support. A direct chat's permanent `chat_id` is the contact's account ID.
 - `sender_id` is the account that Signal authenticated. A name quoted in the text is not the sender.
-- `sent_at_ms` is what the sender's device says and nothing proves it. `delayed: false` does not prove that
-  a message is fresh.
+- The daemon recalculates `delayed` on each delivery. It is true if the sender time is missing,
+  either timestamp is in the future or more than five minutes old, or the Mac's clock is
+  uncertain. The sender controls `sent_at_ms`. A false flag cannot prove freshness.
 - `outcome` is `sent`, `failed` or `unknown`. `unknown` means that it may have been sent and was not
   repeated.
 - `reason` is `null` or one of `expired`, `access_removed`, `identity_changed`, `timer_active`,
@@ -154,8 +183,8 @@ nothing; ask with `health` when you need them.
 
 Reasons in `blocked_chats` are `suspended`, `timer_active`, `timer_unknown`, `membership_unconfirmed`,
 `audience_changed` and `left_group`. Reasons in `discarded` are `rate_limited`, `text_too_large`,
-`long_text`, `disappearing`, `unsupported`, `unreadable`, `withdrawn`, `internal_fault` and
-`unassigned`.
+`long_text`, `disappearing`, `unsupported`, `unreadable`, `withdrawn`, `internal_fault`,
+`unassigned` and `no_listener`. The latter counts a mapped chat with no matching session in administrator status.
 
 ```jsonl
 {"jsonrpc":"2.0","id":"check-1","method":"health","params":{}}
@@ -197,7 +226,8 @@ refuses `send` at once.
 - Save an event before acknowledging it. Events can come again, so know an `event_id` you have seen before
   acting on it.
 - Send a quoting reply before acknowledging the message it quotes.
-- Never use a `client_id` twice. After a lost answer, repeat the same request within 24 hours.
+- Give each new send a unique `client_id`. After a lost reply, retry only the identical request
+  with the original ID and scope, less than 24 hours from the first attempt.
 - Keep the `scope_id` with the request. If a new `hello` returns another one, stop. Do not put it in place
   of the old one on a retry.
 - `capacity` means that nothing was accepted. Try again later.

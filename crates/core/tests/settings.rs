@@ -122,12 +122,17 @@ fn refuses_names_outside_one_to_thirty_two_lowercase_letters_digits_and_hyphens(
 }
 
 #[test]
-fn refuses_a_name_or_a_chat_that_is_used_twice() {
+fn allows_the_same_chat_in_different_apps() {
+    let declared = with_apps(vec![
+        app("agent", 600, &["alex", "sam"]),
+        app("terminal", 601, &["alex", "sam"]),
+    ]);
+    assert!(Settings::check(&declared, ordinary).is_ok());
+}
+
+#[test]
+fn refuses_a_repeated_app_or_a_chat_repeated_within_an_app() {
     for declared in [
-        with_apps(vec![
-            app("agent", 600, &["alex"]),
-            app("terminal", 601, &["alex"]),
-        ]),
         with_apps(vec![app("agent", 600, &["alex", "alex"])]),
         with_apps(vec![app("agent", 600, &[]), app("agent", 601, &[])]),
     ] {

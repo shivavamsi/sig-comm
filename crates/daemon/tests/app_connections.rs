@@ -236,6 +236,9 @@ fn holds_one_apps_messages_at_signal_while_its_share_is_full_and_goes_on_with_th
     let settings = format!("data_budget_mb = 8\nsender_messages_per_minute = 1000\n{TWO_APPS}");
     let mut receiving = Receiving::start(&settings);
     let signal = receiving.signal.clone();
+    let _listener = receiving.introduced(AGENT, "agent", None);
+    let terminal_listener = receiving.introduced(TERMINAL, "terminal", None);
+    set(&receiving.host.caller, Caller::User(ROOT_USER));
     let long = "a".repeat(60_000);
     let delivers = |envelope: Vec<u8>| {
         let before = signal.acknowledged();
@@ -268,8 +271,10 @@ fn holds_one_apps_messages_at_signal_while_its_share_is_full_and_goes_on_with_th
         status.warnings
     );
     let layout = receiving.base.layout();
-    let mut terminal = App::connect(&layout, &receiving.host, TERMINAL);
-    let health = terminal.introduce("terminal").health;
+    drop(terminal_listener);
+    let (terminal, hello) =
+        support::apps::introduced(&layout, &receiving.host, TERMINAL, "terminal", None);
+    let health = hello.health;
     assert_eq!((health.waiting_events, health.waiting_bytes), (1, 10));
     assert!(health.warnings.contains(&"incoming_paused".to_owned()));
     drop(terminal);
@@ -303,15 +308,17 @@ fn serves_each_app_of_ones_own_login_its_own_chats() {
     receiving.base.write_settings(BOTH_UNDER_OWN_LOGIN);
     let (_client, reloaded) = asks(&receiving.base, &receiving.host, &Request::Reload {});
     assert!(matches!(reloaded, Answer::Ok { .. }), "{reloaded:?}");
-    receiving.alex_writes("for the agent");
-    receiving.sam_writes("for the terminal");
 
     let mut agent = receiving.connect(OWN_LOGIN);
     let _welcome = agent.introduce("agent");
-    assert_eq!(agent.replayed(), ["for the agent"]);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
     let mut terminal = receiving.connect(OWN_LOGIN);
     let _welcome = terminal.introduce("terminal");
-    assert_eq!(terminal.replayed(), ["for the terminal"]);
+    assert_eq!(terminal.replayed(), Vec::<String>::new());
+    receiving.alex_writes("for the agent");
+    receiving.sam_writes("for the terminal");
+    assert_eq!(agent.message().text, "for the agent");
+    assert_eq!(terminal.message().text, "for the terminal");
     assert_eq!(agent.health().health.waiting_events, 1);
     assert_eq!(terminal.health().health.waiting_events, 1);
     let mut stranger = receiving.connect(OWN_LOGIN);

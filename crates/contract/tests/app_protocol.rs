@@ -382,6 +382,7 @@ fn a_health_answer_has_every_field_within_four_levels() {
             "withdrawn",
             "internal_fault",
             "unassigned",
+            "no_listener",
         ]
     );
     for connection in [

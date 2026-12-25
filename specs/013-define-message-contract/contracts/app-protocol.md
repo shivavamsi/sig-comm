@@ -63,7 +63,7 @@ Before any dispatch, use the intended audience at acceptance and zero accepted m
   `audience_changed`, `left_group`.
 - Reasons in `discarded`: `rate_limited`, `text_too_large`, `long_text`, `disappearing`, `unsupported`,
   `unreadable`, `withdrawn`, `internal_fault`,
-  `unassigned`.
+  `unassigned` and `no_listener` (no connected recipient, counted globally).
 
 ```json
 {"jsonrpc":"2.0","id":4,"result":{"health":{"ready":true,"connection":"connected","daemon_version":"0.1.0","libsignal_version":"0.108.8","waiting_events":2,"waiting_bytes":310,"unfinished_parts":0,"oldest_age_ms":4200,"blocked_chats":{"sam":"timer_unknown"},"discarded":{"long_text":1},"recovery_failures":0,"warnings":["disk_encryption_unknown"]}}}

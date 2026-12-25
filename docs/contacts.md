@@ -1,36 +1,80 @@
-# Contacts
+# Approve and manage contacts
 
-Nobody can talk with your apps until you approve them. sig-comm knows a contact only by their Signal
-account ID. A profile name or a phone number gives nobody access.
-
-Every command here needs `sudo`, and a [linked](account.md) daemon.
+[Link the dedicated phone](account.md#link) first. Approval lets you assign a Signal conversation
+to an app. Assignment chooses which apps may listen. Both steps are required.
 
 ## Approve a contact
 
-1. Ask the contact to send a message to the sig-comm account. Tell them it will not reach anything: sig-comm
-   keeps no text from people you have not approved.
-2. Run `sudo sig-comm pending`. It lists who wrote: account ID, how many messages and how long ago.
-3. Run `sudo sig-comm trust contact <account ID> --as <name>`. A name is 1 to 32 lowercase letters, digits or
-   hyphens.
-4. The command shows the account's safety number. Compare it with the one on your contact's phone if you can.
-5. Type `yes`.
+1. Ask the contact to send a short direct text such as `hello` to the dedicated account.
+   Leave disappearing messages off. sig-comm records the sender's account ID and discards the text.
+2. On the Mac, list senders waiting for approval.
 
-Trust starts at once. What the contact wrote earlier is not delivered later.
+   ```sh
+   sudo sig-comm pending
+   ```
 
-Comparing the number is optional here. It is also the only check that the account ID belongs to the person you
-mean: if you approve the wrong account, sig-comm cannot tell.
+   The first value is the sender's Signal account ID. If several people are listed,
+   [check which ID belongs to your contact](#how-do-i-know-which-id-is-sams) before approving anyone.
 
-### A phone number
+   ```text
+   5b0c9a52-0000-4000-8000-000000000001  1 message, last 12 s ago
+   ```
 
-`sudo sig-comm trust contact +14155550123 --as alex` trusts nobody. Signal's software cannot find an account
-by its number, so the command tells you to follow the steps above. It accepts a number only as `+`, the
-country code and the remaining digits. The number stays in your shell history.
+   If nobody appears, check `sudo sig-comm status` for a connected account, confirm the
+   recipient on the phone and ask for a fresh text. Already approved contacts appear in
+   `sudo sig-comm list` instead.
+
+3. Replace the example ID below with the one from **your** pending list. Choose a short
+   local name, also called an alias. Use `alex` for the terminal walkthrough or `sam` for
+   the app walkthrough. A name uses 1–32 lowercase letters, digits or hyphens.
+
+   ```sh
+   sudo sig-comm trust contact 5b0c9a52-0000-4000-8000-000000000001 --as alex
+   ```
+
+4. The command shows the account ID, the alias **you chose** and a safety number before it
+   asks for confirmation. Compare the safety number with your contact over a separate
+   trusted channel. The software allows first approval without this check. If you are unsure,
+   cancel with Ctrl-C. Type `yes` only for the intended account.
+5. Look for `alex is trusted.` and confirm the alias with `sudo sig-comm list`. If it says
+   `suspended`, [verify the new identity](#when-an-identity-changes) before continuing.
+
+Approval is immediate. [Assign the chat to an app](#give-a-chat-to-an-app) and open a listener before asking for
+the next message. Earlier texts will never appear in the app.
+
+### How do I know which ID is Sam's?
+
+`pending` shows the account ID, message count and time since the last message. It cannot
+preview the discarded text or show a profile name, Signal username or phone number.
+You can look for the original message request in Signal on the linked account's **phone**.
+The name shown there is a clue. Here's how to check the match before granting access.
+
+1. Contact Sam in person or call a number you already know. Run `sudo sig-comm pending`,
+   ask Sam to send one short text now, then run it again. Look for a new ID or an increased
+   count. Timing alone cannot establish who sent it.
+2. Run the `trust contact` command in step 3 above with that ID and `--as sam`. **Pause
+   at the confirmation prompt.** The proposed alias does not come from Signal.
+3. Ask Sam to open the chat with your dedicated account, tap the chat header and select
+   [View Safety Number](https://support.signal.org/hc/en-us/articles/360007060632-What-is-a-safety-number-and-why-do-I-see-that-it-changed).
+   Signal may require an accepted message request first. Compare all the digits over
+   the separate call or in person. If the number differs or you cannot check it, cancel.
+4. Once you have a match, type `yes` and check `sudo sig-comm list`. Approving the request
+   on the phone and granting access to a sig-comm app are separate decisions.
+
+### Can I use a phone number?
+
+Use the account ID from `pending`. sig-comm cannot approve someone by phone number.
+If you supply a number in international format (`+`, country code and digits), the command
+explains how to use `pending`. Your shell may keep the number in its history.
+Signal lets people [hide their phone number](https://support.signal.org/hc/en-us/articles/6712070553754-Phone-Number-Privacy-and-Usernames).
 
 ## Review and remove
 
 - `sudo sig-comm list` shows each contact, their account ID and whether they are suspended.
-- `sudo sig-comm untrust <name>` removes a contact at once. If they write again, they appear in `pending`.
-  Removing a contact does not end a suspension.
+- To revoke Alex's access, run `sudo sig-comm untrust alex`. This immediately discards waiting
+  messages and stops pending sends for Alex. Remove `alex` from every `chats` list before
+  the next reload. A new message from Alex will appear in `pending`. Revoking access does
+  not clear a suspension.
 
 ## Rename a contact
 
@@ -39,9 +83,9 @@ waiting messages and queued sends. Apps and scripts that send by name must use t
 
 If the [settings file](../specs/006-setup-privileges/contracts/settings-file.md) gives an app the contact:
 
-1. Write both names in that app's list, such as `chats = ["alex", "alexa"]`. Do not reload yet.
+1. Write both names in every assigned app's list, such as `chats = ["alex", "alexa"]`. Do not reload yet.
 2. Run `sudo sig-comm rename alex alexa`.
-3. Remove the old name from the list and run `sudo sig-comm reload`.
+3. Remove the old name from every list and run `sudo sig-comm reload`.
 
 Both names have to be there because a restart reads the file again. A restart that finds no contact with a
 listed name takes the chat from its app and discards what waits for it. The command refuses a rename that
@@ -49,23 +93,30 @@ could run into this.
 
 ## Give a chat to an app
 
-A contact's texts are kept only while one app has their chat. An app runs under the account you name. Your
+Several apps can share a chat. An app runs under the account you name. Your
 own login works, and several apps may share it. [Terminal messaging](terminal.md#set-it-up) says what that
 means for safety.
 
-1. Approve the contact, as above.
-2. In the [settings file](../specs/006-setup-privileges/contracts/settings-file.md), add the app with its
-   account's user ID (`id -u <account>` prints it) and the contact's name:
+To share a chat, list the same alias in each app’s settings and reload. Start the
+listeners before asking for a fresh text. [See an example](../README.md#who-gets-each-message).
 
-   ```toml
-   [apps.agent]
-   user_id = 501
-   chats = ["alex"]
-   ```
+- [Set up Terminal](terminal.md#set-it-up) to read and reply yourself.
+- [Connect an application](app-guide.md) to receive messages in your own software.
 
-3. Run `sudo sig-comm reload`.
+### Move a chat between apps
 
-A chat belongs to one app. Removing a contact takes the chat from its app, and approving the contact again
+1. Stop new activity and let the old app finish its work. For the terminal, close any
+   open chat or listener, then run `sig-comm inbox`.
+2. Run `sudo nano "/Library/Application Support/sig-comm/settings.toml"`. Remove the alias
+   from the old app's `chats` list and add it to the new app's list in the same edit.
+   Use `chats = []` if the old app has no other chats. Save with Ctrl-O, Return, then Ctrl-X.
+3. Run `sudo sig-comm reload`. Read any discard warning before confirming. Check
+   `sudo sig-comm status` and connect the new app before testing with a fresh message.
+
+**Moving a chat can discard waiting texts and stop queued sends.** The new app receives only
+messages sent after assignment. sig-comm discards older messages still waiting at Signal.
+
+Removing a contact takes the chat from every assigned app, and approving the contact again
 does not give it back until you reload. At a start, sig-comm leaves out a chat whose contact is not trusted
 and an app whose account has changed. A reload refuses the file instead, and nothing changes.
 
@@ -86,10 +137,12 @@ disappearing messages and long texts. Signal's apps send a text over 2 KiB as a 
 
 The limit of 20 a minute is `sender_messages_per_minute` in the settings file.
 
-A text for a chat that no app has is counted and discarded. A text for an app waits in the data folder until
-the app takes it over. Each app has a share of the room. When its share is full, its messages wait at Signal;
-when too many wait there, or storage is full, sig-comm stops receiving for everyone. `sudo sig-comm status`
-says so. Removing a contact drops what waits from them.
+For every eligible text, sig-comm checks [who is listening](../README.md#who-gets-each-message).
+It counts `unassigned` when no app has the chat and `no_listener` when no assigned app
+is listening. Neither case saves the text. Each listener has a share of the queue for
+events it still needs to acknowledge. When one connected app's share fills up, messages
+for that shared chat wait at Signal for all its listeners. Check `sudo sig-comm status`
+for counters and storage warnings.
 
 ## When an identity changes
 
@@ -98,7 +151,7 @@ person reinstalls Signal or moves to a new phone. It also changes when someone e
 
 sig-comm then suspends the contact and drops what they write. `list` shows the suspension. To resume:
 
-1. Run `sudo sig-comm verify <name>`.
+1. Run `sudo sig-comm verify alex`, replacing `alex` with the suspended contact's alias.
 2. Compare the safety number with the one on your contact's phone, in person or in a call. Do not compare it
    over Signal: whoever holds the new key controls that chat.
 3. Type `yes` only if the numbers are the same.

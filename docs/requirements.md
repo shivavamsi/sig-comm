@@ -1,6 +1,6 @@
-# sig-comm requirements (v2, revision 9)
+# sig-comm requirements (v2, revision 10)
 
-Draft for review, 2026-12-22. Proposed replacement for the exploratory draft.
+Draft for review, 2026-12-24. Proposed replacement for the exploratory draft.
 **v2** identifies this document. **v1** is the first software release. Security takes priority over
 resource use. Section 8 defines acceptance tests. Section 9 records the policy decisions and
 section 10 lists the engineering evidence still required.
@@ -77,7 +77,7 @@ Signal account  <-->  sig-commd (_sigcomm)  <-->  local apps via Unix socket
 ### Platforms
 
 - **PF-1** Ship macOS first. Keep service management, paths, local IPC and caller checks in a
-  `platform` module. Linux deployment is outside v1. Defer Windows until needed.
+  `platform` module. Add Linux compatibility in later releases. Defer Windows until needed.
 - **PF-2** Run build and network-free tests on macOS and Linux from M1. Test installation and
   service behavior on macOS. Record supported OS versions and architectures with release evidence.
 
@@ -174,8 +174,8 @@ No view includes message content, identities or pending names.
   same socket, `hello`, trust checks, queues and limits as other apps. No extra background process,
   administrative privileges or direct database access. Document how to run as the configured UID.
 - **CLI-2** The administrator explicitly maps each desired chat to `terminal` under IN-5. A standalone
-  installation can map all trusted chats to it. Mixed installations can route other chats to external
-  apps. Never take over an unmapped chat or an offline app's route. Apply TR-6 on reassignment.
+  installation can map all trusted chats to it. The administrator may also assign the same chats to
+  other apps. Terminal receives its own events and cannot take another app's events. Apply TR-6 on reassignment.
 
 | Command | Behavior |
 | --- | --- |
@@ -192,7 +192,7 @@ No view includes message content, identities or pending names.
   history and that displayed messages may remain in terminal scrollback.
 - **CLI-4** Acknowledge each message or result only after successfully writing and flushing it
   to the selected output. On interruption or output failure leave undisplayed events pending.
-  Replays are possible if acknowledgement fails. While the CLI is closed, IPC-5 and NF-8 apply.
+  Replays are possible if acknowledgement fails. Closing the CLI ends its subscription to new texts.
   Report rejected commands, output errors and a busy terminal connection with a nonzero exit
   status. Under IPC-2 only one messaging command can run at a time. Use `chat` for two-way use.
 
@@ -239,9 +239,13 @@ Three acknowledgements have different meanings.
   across chats in a rolling 60 seconds, configurable by administrator. Count distinct messages using
   local arrival time. Discard excess or oversized messages with aggregate counters and no reply.
   Bound parsing and pending-sender work even before authorization.
-- **IN-5** Map each enabled chat to exactly one app. A group participant need not have
-  a direct route. Disable unmapped chats and reject conflicting mappings. Offer events in durable
-  arrival order per chat, without promising sender order over the network.
+- **IN-5** Assign each enabled chat to one or more apps. A chat may appear once in each
+  app's list. Reject a repeated chat within one list. Disable unmapped chats. A group participant
+  need not have a direct route. When processing an eligible message, deliver it to every
+  authorized app currently connected for that chat. Exclude assignments newer than the message.
+  If the chat has a valid assignment but no matching listener, count one `no_listener` discard,
+  delete the text and never replay it. Preserve arrival order per app and chat. Count a message
+  once against the sender limit regardless of the number of listeners.
 - **IN-6** Only standalone text creates an app event. Ignore own-device echoes, history, receipts,
   edits, deletions and unsupported content, including captions on attachments. Process necessary
   protocol control traffic separately without downloading media. Suppress disappearing content and
@@ -324,12 +328,14 @@ were pending, before streaming new events. Only `message` and `delivery` require
 Each has its own stable event ID. The JSON-RPC request ID correlates a response on one connection
 and cannot deduplicate a retry.
 
-- **IPC-5** Keep up to 500 inbound messages globally on disk subject to NF-8. Replay unacknowledged
+- **IPC-5** Keep up to 500 inbound events globally on disk subject to NF-8. Replay unacknowledged
   messages and results in the requested scope on reconnect after rechecking access. Leave other
-  chats pending. Keep events until acknowledged or
-  explicitly retired under AC-2 or TR-6. Content-free send results belong to the original app even
-  after a chat is unmapped. Removing an app requires an explicit decision to discard its outstanding
-  events. Remove acknowledged payloads. A lost app acknowledgement permits redelivery. Apps must
+  chats pending. Each listener has its own event and acknowledgement. Acknowledging,
+  disconnecting or removing one app never clears another app's copy. Keep each event until
+  its app acknowledges it or it is explicitly retired under AC-2 or TR-6. Content-free send
+  results belong to the original app even after a chat is unmapped. Removing an app requires
+  an explicit decision to discard its outstanding
+  events. Delete the shared text after the final acknowledgement or retirement. A lost app acknowledgement permits redelivery. Apps must
   durably deduplicate by event ID before side effects.
 - **IPC-6** Isolate slow consumers with bounded per-app buffers and fair shares of queue capacity.
   Disconnect stalled clients without losing committed events. On inbound exhaustion withhold Signal
@@ -452,10 +458,10 @@ Record failures and any unsupported behavior. Simulated tests alone cannot estab
 
 | Test | Pass condition |
 | --- | --- |
-| Close the CLI, queue messages, run `send`, then run `inbox` twice | The send reports queue acceptance without consuming input. The first inbox prints pending events. The second exits without repeating acknowledged events. |
+| Close all listeners for a mapped chat. Receive a message, then run `inbox`. | Count one `no_listener` discard and show no text. Test both single and shared assignments. |
 | Interrupt `listen` during output, then reconnect | Unflushed events replay. A competing terminal command reports busy without evicting the listener. |
-| Open `chat` for one alias, receive a remote `/quit` and terminal escape sequences, then exit locally | Remote text is inert. Other chats remain pending. No local transcript is saved. |
-| Map a chat to an external app and stop that app | The terminal cannot read, acknowledge or send on that chat. |
+| Open `chat` for one alias, receive a remote `/quit` and terminal escape sequences, then exit locally | Remote text is inert. Previously queued events for other chats remain pending. No local transcript is saved. |
+| Map a chat only to an external app and stop that app | The terminal cannot read, acknowledge or send on that chat. |
 | Kill before and after inbound commit, Signal acknowledgement and app acknowledgement | No acknowledged eligible input disappears without a recorded disposition. Replays retain their event ID. After app acknowledgement no replay occurs within the tested duplicate window. |
 | Lose the IPC acceptance response and repeat the same client ID | Return the same send ID. Only one local send exists. |
 | Lose Signal's response midway through a multipart send and restart | Report one durable `unknown` result. No retry or later part is sent, even after app reconnect or repeat submission with the original ID. |
@@ -474,6 +480,13 @@ Record failures and any unsupported behavior. Simulated tests alone cannot estab
 | Repeatedly kill the daemon during traffic, freeze its loop, launch a second instance | One writer, intact queues, watchdog restart and no false watchdog trip during sleep or network failure. |
 | Inspect files, logs, status and CLI output after normal and error paths | No prohibited data or terminal injection. Unauthorized users cannot access keys, configuration writes or admin methods. |
 
+With Sam and Alex assigned to both `terminal` and `agent`, test all of the following.
+
+- Both listen for both chats. Each receives both texts. An unassigned app receives neither.
+- Only Terminal acknowledges Sam’s text. On reconnect, only the agent gets it again.
+- The agent listens only for Alex. Sam’s next text goes only to Terminal, even after reconnect.
+- Remove Sam from Terminal. The agent keeps its access and outstanding events.
+
 ## 9. Confirmed decisions
 
 - Rust, official Signal components, a dedicated linked account and a separate macOS service user.
@@ -483,9 +496,9 @@ Record failures and any unsupported behavior. Simulated tests alone cannot estab
 
 | Decision | Agreed behavior | Requirement |
 | --- | --- | --- |
-| Platforms | Ship macOS first, keep Linux CI and defer Windows until needed. | PF-1, PF-2 |
+| Platforms | Ship macOS first, add Linux compatibility in later releases, keep Linux CI and defer Windows until needed. | PF-1, PF-2 |
 | Group senders | All current members of an approved group may participate in that group. | TR-3, TR-4 |
-| Terminal messaging | Use the built-in terminal client alone or alongside other apps on distinct routes. | CLI-1–CLI-4 |
+| Terminal messaging | Use the built-in terminal client alone or alongside other apps on shared or separate chats. | CLI-1–CLI-4 |
 | Local isolation | Apps may run under a person's login and share it. A separate OS user keeps an app apart. | IPC-2 |
 | Storage | Configurable data budget with a 50 MB default. | NF-8 |
 | Uncertain sends | Stop and report `unknown`. The app decides whether to send again. | OUT-5 |

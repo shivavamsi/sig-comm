@@ -130,6 +130,10 @@ impl DaemonState {
         now: SystemTime,
         is_time_confirmed: bool,
     ) -> Result<SendId, Rejection> {
+        // A send taken by a wrong time of day would outlive its lifetime.
+        if !self.is_clock_certain() {
+            return Err(Rejection::Unavailable);
+        }
         // Whether or not Signal can be reached.
         let link = self.link_to_accept_for().ok_or(Rejection::Unavailable)?;
         let directory = Arc::clone(&self.directory.borrow());

@@ -196,13 +196,14 @@ async fn exchange<Signal: SignalService>(
         scratch: layout.run_folder().join("live-exchange-settings.toml"),
         chat: alias.to_owned(),
     });
-    let state = DaemonState::start(
+    let mut state = DaemonState::start(
         layout.clone(),
         Arc::clone(&host),
         Arc::clone(&clock),
         Warnings::default(),
         signal.trust_roots(),
     );
+    let _listener = support::connection::listen(&mut state, APP_USER, "live-exchange");
     let link_changes = state.link_changes();
     let send_changes = state.send_changes();
     let (queue, state_thread) = StateQueue::start(state).expect("a state thread");

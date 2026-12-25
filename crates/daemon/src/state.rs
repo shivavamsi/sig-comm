@@ -55,7 +55,7 @@ pub use apps::{Admitted, AppCommand, Directory, Reloaded, SessionKey, Welcome};
 pub use health_reporting::Condition;
 pub use linking::{AttemptId, Begun, LinkCommand, LinkDenial};
 pub use receiving::Verdict;
-pub use sending::{SendCommand, SendStep};
+pub use sending::{SendCommand, SendStep, check_send_accounts};
 pub use trust::{Subject, TrustCommand, TrustDenial, Verification};
 pub use upkeep::UpkeepCommand;
 
@@ -149,8 +149,11 @@ pub struct DaemonState {
     requested_delay: Option<RequestedDelay>,
     /// The wait Signal asked for before another request about keys.
     requested_key_delay: Option<RequestedDelay>,
-    /// Laps from the last comparison with Signal. None until there has been one.
-    since_compared: Option<Stopwatch>,
+    /// Laps from the last look at both clocks.
+    since_looked: Stopwatch,
+    /// What Signal last said the time was, and what this computer's clocks read then. Nothing
+    /// until it has said since this daemon started.
+    told_time: Option<(SystemTime, Stopwatch)>,
     is_version_expired: bool,
     attempts: linking::Attempts,
     /// The keys under which Signal signs the certificates of sealed senders.
@@ -166,6 +169,8 @@ pub struct DaemonState {
     send_changes: watch::Sender<()>,
     /// Tells app connections that something new may be owed to them.
     delivery_changes: watch::Sender<()>,
+    /// The socket owns the strong reference, so closing it also stops new deliveries.
+    listeners: Vec<std::sync::Weak<SessionKey>>,
     /// Accounts whose devices Signal has to list before the next attempt.
     devices_to_look_up: Vec<AccountId>,
     /// The link for which our own other devices have been looked up, and nothing has shown the
@@ -223,7 +228,8 @@ impl DaemonState {
             clock_watch,
             requested_delay: None,
             requested_key_delay: None,
-            since_compared: None,
+            since_looked: Stopwatch::started(started_at, awake),
+            told_time: None,
             is_version_expired: false,
             attempts: linking::Attempts::default(),
             trust_roots,
@@ -236,6 +242,7 @@ impl DaemonState {
             link_changes: watch::Sender::new(()),
             send_changes: watch::Sender::new(()),
             delivery_changes: watch::Sender::new(()),
+            listeners: Vec::new(),
             devices_to_look_up: Vec::new(),
             own_devices_known: None,
             has_unsaved_sending: false,
@@ -374,6 +381,7 @@ impl DaemonState {
     ) -> Result<Reloaded, BlockReason> {
         let is_accepted = |removed: &[RemovedApp]| removed.is_empty() || removed == accepted;
         let unconfirmed = |apps| Ok(Reloaded::Unconfirmed(Removal { apps }));
+        let now = self.signal_now();
         let planned = match &mut self.operation {
             Operation::Running {
                 settings: in_force,
@@ -381,7 +389,8 @@ impl DaemonState {
                 link,
             } => {
                 let host = self.host.as_ref();
-                let planned = apps::plan_routes(host, &settings, store, link.as_ref(), occasion)?;
+                let planned =
+                    apps::plan_routes(host, &settings, store, link.as_ref(), occasion, now)?;
                 if !is_accepted(&planned.removed) {
                     return unconfirmed(planned.removed);
                 }
@@ -422,7 +431,8 @@ impl DaemonState {
                         .map_err(|_cause| BlockReason::DataUnavailable)?;
                 }
                 let host = self.host.as_ref();
-                let planned = apps::plan_routes(host, &settings, &store, link.as_ref(), occasion)?;
+                let planned =
+                    apps::plan_routes(host, &settings, &store, link.as_ref(), occasion, now)?;
                 if !is_accepted(&planned.removed) {
                     return unconfirmed(planned.removed);
                 }
@@ -443,7 +453,13 @@ impl DaemonState {
         self.requested_delay = store.requested_delay().map_err(damaged)?;
         self.requested_key_delay = store.requested_key_delay().map_err(damaged)?;
         let latest_trusted = store.latest_trusted_time().map_err(damaged)?;
+        // Doubt outlives a restart and a reload: only Signal ends it.
+        let is_doubted =
+            !self.clock_watch.is_certain() || store.is_clock_doubted().map_err(damaged)?;
         self.clock_watch = ClockWatch::new(latest_trusted, self.clock.now());
+        if is_doubted {
+            self.clock_watch.doubt();
+        }
         self.note_clock(true);
         Ok(())
     }
@@ -504,7 +520,8 @@ impl DaemonState {
         let was_certain = self.clock_watch.is_certain();
         let now = self.clock.now();
         self.clock_watch.compare_with_signal(signal_time, now);
-        self.since_compared = Some(Stopwatch::started(now, self.clock.awake()));
+        self.since_looked = Stopwatch::started(now, self.clock.awake());
+        self.told_time = Some((signal_time, self.since_looked));
         self.note_clock(was_certain);
         if let Operation::Running { store, .. } = &mut self.operation
             && self.clock_watch.is_certain()
@@ -520,20 +537,32 @@ impl DaemonState {
         self.note_clock(was_certain);
     }
 
-    /// Whether work that goes by the time of day and cannot be undone may run. The time has to
-    /// have agreed with Signal, and the clock is looked at again here, since a jump may not have
-    /// been reported yet.
-    fn is_time_confirmed(&mut self) -> bool {
-        let (now, awake) = (self.clock.now(), self.clock.awake());
-        let Some(since_compared) = &mut self.since_compared else {
-            return false;
-        };
+    /// The time it is by Signal's clock, which its timestamps go by.
+    ///
+    /// shortcut: until Signal has told the time since the start, this computer's clock is taken,
+    /// so a clock that is off then moves what counts as sent before a change by as much.
+    fn signal_now(&self) -> SystemTime {
+        let now = self.clock.now();
+        self.told_time
+            .and_then(|(signal, since)| signal.checked_add(since.elapsed(now, self.clock.awake())))
+            .unwrap_or(now)
+    }
+
+    /// Whether the time of day can be gone by. The clock is looked at again here, since a jump may
+    /// not have been reported yet.
+    fn is_clock_certain(&mut self) -> bool {
+        let passage = self.since_looked.lap(self.clock.now(), self.clock.awake());
         // Only forward: over hours, ordinary corrections add up backward too.
-        let passage = since_compared.lap(now, awake);
         if matches!(passage, Passage::Slept(_)) {
             self.note_passage(passage);
         }
         self.clock_watch.is_certain()
+    }
+
+    /// Whether work that goes by the time of day and cannot be undone may run. The time also has
+    /// to have agreed with Signal.
+    fn is_time_confirmed(&mut self) -> bool {
+        self.is_clock_certain() && self.told_time.is_some()
     }
 
     /// A store that has failed takes nothing more, so it is closed until a reload opens it anew.
@@ -556,6 +585,10 @@ impl DaemonState {
             } else {
                 LogEvent::ClockDoubted
             });
+            if let Operation::Running { store, .. } = &mut self.operation {
+                // Should saving fail, the doubt still holds until the daemon stops.
+                let _kept_in_memory = store.save_clock_doubt(!is_certain);
+            }
         }
     }
 }
@@ -618,8 +651,12 @@ impl Worker for DaemonState {
                 let _nobody_waits = reply.send(self.receive(link, envelope, arrived));
             }
             StateCommand::ReceivingPaused(is_paused) => self.note_receiving(is_paused),
-            // Handled only to be counted as a move, which the queue does.
-            StateCommand::Heartbeat => return,
+            // Counted as a move by the queue. The clocks are looked at too, so that what they
+            // drift by over days is never added up into a jump.
+            StateCommand::Heartbeat => {
+                let _certain = self.is_clock_certain();
+                return;
+            }
             StateCommand::Readiness(reply) => {
                 let _nobody_waits = reply.send(self.readiness_report());
             }

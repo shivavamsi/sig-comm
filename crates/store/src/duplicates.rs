@@ -88,7 +88,7 @@ fn is_known(
     now: SystemTime,
 ) -> Result<bool, StoreError> {
     let key = key_of(link, id);
-    if transaction.record(WAITING, &key)?.is_some() {
+    if !transaction.records_with_prefix(WAITING, &key)?.is_empty() {
         return Ok(true);
     }
     for markers in [HANDLED, DISCARDED] {

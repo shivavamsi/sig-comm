@@ -102,7 +102,8 @@ Sends from all apps are paced fairly and stay within a global limit.
   apps as in 014. Reserve space for every part and the final result before accepting any part. At any limit
   refuse new sends and evict nothing.
 - **FR-011**: Sends MUST expire after 24 hours by default. Apps MAY choose a shorter positive time.
-  Check expiry before each attempt.
+  Check expiry before each attempt. Refuse a new send while the clock is in doubt, since its lifetime
+  could not be counted. The doubt MUST outlast a restart.
 - **FR-012**: The default global limit MUST be 30 part attempts in a rolling 60 seconds, including
   retries, with fair turns for waiting sends.
 - **FR-013**: Waiting times requested by Signal MUST be respected across restarts and never bypassed.

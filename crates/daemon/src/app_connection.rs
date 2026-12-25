@@ -21,7 +21,7 @@ use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep_until, timeout};
 
-use crate::app_socket::{Claim, Connected, Shared};
+use crate::app_socket::Shared;
 use crate::connection_task::stop_requested;
 use crate::state::{AppCommand, Condition, SessionKey, StateCommand};
 
@@ -42,13 +42,12 @@ pub(crate) struct AppConnection {
     stream: UnixStream,
     user_id: u32,
     shared: Shared,
-    connected: Connected,
     received: LineBuffer,
     /// By when the line that has begun must have ended.
     line_due: Option<Instant>,
     session: Session,
     /// What the introduction opened, and the app's place among the connected.
-    opened: Option<(SessionKey, Claim)>,
+    opened: Option<Arc<SessionKey>>,
     /// The chats this connection may be told about, as they were last looked at.
     assignments: Vec<AssignmentId>,
     replay: Replay,
@@ -64,17 +63,11 @@ pub(crate) struct AppConnection {
 }
 
 impl AppConnection {
-    pub(crate) fn new(
-        stream: UnixStream,
-        user_id: u32,
-        shared: Shared,
-        connected: Connected,
-    ) -> Self {
+    pub(crate) fn new(stream: UnixStream, user_id: u32, shared: Shared) -> Self {
         Self {
             stream,
             user_id,
             shared,
-            connected,
             received: LineBuffer::with_limit(APP_LINE_BYTES),
             line_due: None,
             session: Session::default(),
@@ -129,14 +122,14 @@ impl AppConnection {
     fn still_serves(&mut self) -> bool {
         let directory = self.shared.directory.borrow();
         let app = match &self.opened {
-            Some((session, _)) => directory.app_of(self.user_id, &session.app),
+            Some(session) => directory.app_of(self.user_id, &session.app),
             // It has not said which app it is, so any of its account's will do.
             None => directory.apps_of(self.user_id).next(),
         };
         let Some(app) = app else {
             return false;
         };
-        if let Some((session, _)) = &self.opened {
+        if let Some(session) = &self.opened {
             if !session.is_in(&directory) {
                 return false;
             }
@@ -158,7 +151,7 @@ impl AppConnection {
     /// identity shows an account made anew, and telling it takes a program of its own, so it is
     /// asked beside the other work, before anything is taken from the app or given to it.
     async fn has_same_account(&self) -> bool {
-        let Some((session, _)) = &self.opened else {
+        let Some(session) = &self.opened else {
             // `hello` checks it itself, and says why it refuses.
             return true;
         };
@@ -255,10 +248,10 @@ impl AppConnection {
 
     /// Writes one line of what is owed, if there is one. False once the connection is to close.
     async fn deliver(&mut self) -> bool {
-        let Some((session, _)) = &self.opened else {
+        let Some(session) = &self.opened else {
             return false;
         };
-        let session = session.clone();
+        let session = SessionKey::clone(session);
         if !self.still_serves() || !self.has_same_account().await {
             return false;
         }
@@ -285,10 +278,10 @@ impl AppConnection {
     /// close. It is asked no more often than the app may be told.
     async fn tell_health(&mut self) -> bool {
         self.health_due = Instant::now() + self.shared.limits.health_interval;
-        let Some((session, _)) = &self.opened else {
+        let Some(session) = &self.opened else {
             return false;
         };
-        let session = session.clone();
+        let session = SessionKey::clone(session);
         if !self.still_serves() || !self.has_same_account().await {
             return false;
         }
@@ -368,10 +361,6 @@ impl AppConnection {
                 reply,
             })
             .await??;
-        let claim = self
-            .connected
-            .claim(welcome.session.app.clone())
-            .ok_or(Rejection::AlreadyConnected)?;
         self.session
             .opened(welcome.session.chat.map(|(chat, _)| chat));
         // The answer to `hello` carries the health.
@@ -381,7 +370,7 @@ impl AppConnection {
             health: welcome.health,
             scope_id: welcome.session.scope.as_str().to_owned(),
         };
-        self.opened = Some((welcome.session, claim));
+        self.opened = Some(welcome.session);
 
         // Taken now, so that any chat lost from here on is noticed.
         let _serves = self.still_serves();
@@ -395,10 +384,10 @@ impl AppConnection {
     }
 
     async fn send(&self, id: &RequestId, request: SendRequest) -> Result<Vec<u8>, Rejection> {
-        let Some((session, _)) = &self.opened else {
+        let Some(session) = &self.opened else {
             return Err(Rejection::InvalidRequest);
         };
-        let session = session.clone();
+        let session = SessionKey::clone(session);
         let send = self
             .ask(|reply| AppCommand::Send {
                 session,
@@ -411,10 +400,10 @@ impl AppConnection {
     }
 
     async fn acknowledge(&self, id: &RequestId, event: String) -> Result<Vec<u8>, Rejection> {
-        let Some((session, _)) = &self.opened else {
+        let Some(session) = &self.opened else {
             return Err(Rejection::InvalidRequest);
         };
-        let session = session.clone();
+        let session = SessionKey::clone(session);
         self.ask(|reply| AppCommand::Acknowledge {
             session,
             event,
@@ -425,10 +414,10 @@ impl AppConnection {
     }
 
     async fn health(&self, id: &RequestId) -> Result<Vec<u8>, Rejection> {
-        let Some((session, _)) = &self.opened else {
+        let Some(session) = &self.opened else {
             return Err(Rejection::InvalidRequest);
         };
-        let session = session.clone();
+        let session = SessionKey::clone(session);
         let health = self
             .ask(|reply| AppCommand::Health(session, reply))
             .await??;

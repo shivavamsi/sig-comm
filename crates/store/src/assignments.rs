@@ -1,5 +1,7 @@
 //! The saved routes, kept as one record so that they change all at once or not at all.
 
+use std::time::{Duration, SystemTime};
+
 use sig_comm_core::assignment::{AccountIdentity, AppBinding, Assignment, AssignmentId, Routes};
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::limits::Collection;
@@ -9,7 +11,9 @@ use sig_comm_core::name::Name;
 use crate::protocol::Reader;
 use crate::{Purpose, Store, StoreError};
 
-const RECORD_VERSION: u8 = 1;
+/// Version 2 keeps when each assignment began.
+const RECORD_VERSION: u8 = 2;
+const WITHOUT_STARTS: u8 = 1;
 const ROUTES: Collection = Collection::Routes;
 
 fn push_text(record: &mut Vec<u8>, text: &str) -> Result<(), StoreError> {
@@ -34,6 +38,13 @@ fn record(routes: &Routes) -> Result<Vec<u8>, StoreError> {
         record.extend(assignment.chat.bytes());
         push_text(&mut record, assignment.app.as_str())?;
         record.extend(assignment.id.bytes());
+        // In milliseconds, as Signal's times are. Nothing is kept as zero.
+        let since = assignment
+            .since
+            .and_then(|since| since.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(Ok(0), |since| u64::try_from(since.as_millis()))
+            .map_err(too_large)?;
+        record.extend(since.to_be_bytes());
     }
     Ok(record)
 }
@@ -52,9 +63,20 @@ fn name(reader: &mut Reader<'_>) -> Result<Name, StoreError> {
     Name::parse(text(reader)?).ok_or(StoreError::Unavailable)
 }
 
+fn since(reader: &mut Reader<'_>) -> Result<Option<SystemTime>, StoreError> {
+    match u64::from_be_bytes(reader.take()?) {
+        0 => Ok(None),
+        milliseconds => SystemTime::UNIX_EPOCH
+            .checked_add(Duration::from_millis(milliseconds))
+            .map(Some)
+            .ok_or(StoreError::Unavailable),
+    }
+}
+
 fn routes_from(value: &[u8]) -> Result<Routes, StoreError> {
     let mut reader = Reader(value);
-    if reader.take::<1>()? != [RECORD_VERSION] {
+    let [version] = reader.take()?;
+    if version != RECORD_VERSION && version != WITHOUT_STARTS {
         return Err(StoreError::Unavailable);
     }
     let mut routes = Routes::default();
@@ -72,6 +94,11 @@ fn routes_from(value: &[u8]) -> Result<Routes, StoreError> {
             chat: AccountId::from_bytes(reader.take()?),
             app: name(&mut reader)?,
             id: AssignmentId::from_bytes(reader.take()?),
+            since: if version == WITHOUT_STARTS {
+                None
+            } else {
+                since(&mut reader)?
+            },
         });
     }
     if reader.0.is_empty() {

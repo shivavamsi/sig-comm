@@ -50,6 +50,15 @@ impl Stopwatch {
         Self { now, awake }
     }
 
+    /// How long ago it was started, by whichever clock makes that longer, so that a clock set
+    /// back takes nothing away.
+    #[must_use]
+    pub fn elapsed(&self, now: SystemTime, awake: Duration) -> Duration {
+        let awake_passed = awake.saturating_sub(self.awake);
+        now.duration_since(self.now)
+            .map_or(awake_passed, |by_day| by_day.max(awake_passed))
+    }
+
     /// Compares both clocks with the previous lap.
     pub fn lap(&mut self, now: SystemTime, awake: Duration) -> Passage {
         let awake_passed = awake.saturating_sub(self.awake);
@@ -78,6 +87,11 @@ impl ClockWatch {
             latest_trusted,
             is_certain: latest_trusted.is_none_or(|trusted| now >= trusted),
         }
+    }
+
+    /// Takes up doubt from an earlier run.
+    pub const fn doubt(&mut self) {
+        self.is_certain = false;
     }
 
     pub fn observe(&mut self, passage: Passage) {

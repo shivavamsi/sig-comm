@@ -13,7 +13,7 @@ use sig_comm_core::installation::{InstallState, System};
 use sig_comm_core::layout::InstallPaths;
 use sig_comm_core::safe_text::printable;
 use sig_comm_core::upgrade::{
-    DATA_LAYOUTS, Layouts, Recovery, Stage, check_upgrade, is_ready_after,
+    DATA_LAYOUTS, HELD, Layouts, Recovery, Stage, check_upgrade, is_ready_after,
 };
 
 use crate::commands::Outcome;
@@ -166,7 +166,10 @@ pub fn recover(paths: &InstallPaths, machine: &impl Machine) -> Outcome {
     let unfinished = |error: io::Error| Outcome::refused(&format!("{error}."), RECOVER);
     let record = match read_upgrade(paths) {
         Ok(Some(record)) => record,
-        Ok(None) => return clear_stray_hold(paths, machine).unwrap_or_else(unfinished),
+        Ok(None) => {
+            return clear_stray_hold(paths, machine, installed.service_user_id)
+                .unwrap_or_else(unfinished);
+        }
         Err(error) => return unfinished(error),
     };
     match settle(paths, machine, installed.service_user_id) {
@@ -444,7 +447,14 @@ fn advance(plan: &mut Plan, paths: &InstallPaths, machine: &impl Machine) -> io:
 
     save(&mut plan.record, Stage::Held, paths, machine)?;
     machine.start_service(&start_settings)?;
-    await_readiness(&plan.record, plan.service_user, paths, machine)?;
+    let record = &plan.record;
+    await_answer(
+        &record.new_version,
+        plan.service_user,
+        paths,
+        machine,
+        |blocked| is_ready_after(record.blocked_before.as_deref(), blocked),
+    )?;
 
     save(&mut plan.record, Stage::TrafficAllowed, paths, machine)?;
     forward(&mut plan.record, plan.service_user, paths, machine)?;
@@ -554,11 +564,14 @@ fn install_programs(
     Ok(())
 }
 
-fn await_readiness(
-    record: &UpgradeRecord,
+/// Waits up to a minute for the version to answer, with reasons for being blocked that
+/// `is_wanted` accepts.
+fn await_answer(
+    version: &str,
     service_user: u32,
     paths: &InstallPaths,
     machine: &impl Machine,
+    is_wanted: impl Fn(&[String]) -> bool,
 ) -> io::Result<()> {
     let layout = paths.layout();
     let started = machine.now();
@@ -566,10 +579,7 @@ fn await_readiness(
     while !left().is_zero() {
         let is_ready = machine
             .readiness(&layout, service_user, left())
-            .is_some_and(|report| {
-                report.version == record.new_version
-                    && is_ready_after(record.blocked_before.as_deref(), &report.blocked)
-            });
+            .is_some_and(|report| report.version == version && is_wanted(&report.blocked));
         // An answer that came after the minute counts for nothing, whatever it says.
         if is_ready && machine.now().duration_since(started) <= READINESS_TIME_LIMIT {
             return Ok(());
@@ -577,7 +587,7 @@ fn await_readiness(
         machine.pause(READINESS_INTERVAL);
     }
     Err(io::Error::other(
-        "the new version did not become ready within 60 seconds",
+        "the service did not become ready within 60 seconds",
     ))
 }
 
@@ -597,8 +607,16 @@ fn forward(
         .enable_traffic(&paths.layout(), service_user)
         .is_err()
     {
-        // Started again without the marker, it takes traffic by itself.
+        // Started again without the marker, it takes traffic by itself. It opens what apps connect
+        // to before it answers, and ends if it cannot: an answer shows that it serves.
         machine.start_service(&paths.start_settings())?;
+        await_answer(
+            &record.new_version,
+            service_user,
+            paths,
+            machine,
+            |blocked| !blocked.iter().any(|reason| reason == HELD),
+        )?;
     }
     let mut installed =
         read_record(paths)?.ok_or_else(|| io::Error::other("the installation record is gone"))?;
@@ -652,9 +670,18 @@ fn restore(
     }
 }
 
-fn start_old(paths: &InstallPaths, machine: &impl Machine) -> io::Result<()> {
+fn start_old(paths: &InstallPaths, machine: &impl Machine, service_user: u32) -> io::Result<()> {
     remove_file(&paths.layout().hold_marker())?;
-    machine.start_service(&paths.start_settings())
+    machine.start_service(&paths.start_settings())?;
+    let installed =
+        read_record(paths)?.ok_or_else(|| io::Error::other("the installation record is gone"))?;
+    await_answer(
+        &installed.version,
+        service_user,
+        paths,
+        machine,
+        |blocked| !blocked.iter().any(|reason| reason == HELD),
+    )
 }
 
 /// Brings what is written down to rest.
@@ -666,14 +693,14 @@ fn settle(paths: &InstallPaths, machine: &impl Machine, service_user: u32) -> io
     let ending = match record.stage.recovery() {
         Recovery::Discard => Ending::Refused,
         Recovery::StartOld | Recovery::Resume => {
-            start_old(paths, machine)?;
+            start_old(paths, machine, service_user)?;
             Ending::Returned
         }
         Recovery::Restore => {
             restore(&record, service_user, paths, machine)?;
             // Saved before the old version may take traffic, after which nothing is restored.
             save(&mut record, Stage::Returned, paths, machine)?;
-            start_old(paths, machine)?;
+            start_old(paths, machine, service_user)?;
             Ending::Returned
         }
         Recovery::Forward => {
@@ -694,11 +721,15 @@ fn discard(paths: &InstallPaths) -> io::Result<()> {
 }
 
 /// A marker without a written upgrade would keep the daemon waiting for ever.
-fn clear_stray_hold(paths: &InstallPaths, machine: &impl Machine) -> io::Result<Outcome> {
+fn clear_stray_hold(
+    paths: &InstallPaths,
+    machine: &impl Machine,
+    service_user: u32,
+) -> io::Result<Outcome> {
     discard(paths)?;
     let marker: PathBuf = paths.layout().hold_marker();
     if marker.exists() {
-        start_old(paths, machine)?;
+        start_old(paths, machine, service_user)?;
     }
     Ok(Outcome::Completed(
         "Nothing to recover: no upgrade is unfinished.\n".to_owned(),

@@ -1,10 +1,9 @@
 //! The socket apps connect to. Only the account of a configured app is heard, one connection for
 //! each app, and few before they have introduced themselves.
 
-use std::collections::HashSet;
 use std::os::fd::AsFd;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use sig_comm_core::host::{Caller, HostSystem};
@@ -13,7 +12,6 @@ use sig_comm_core::limits::{
     STATUS_ANSWER_TIME_LIMIT,
 };
 use sig_comm_core::log_event::LogEvent;
-use sig_comm_core::name::Name;
 use tokio::net::UnixListener;
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
@@ -53,39 +51,6 @@ impl Default for AppLimits {
     }
 }
 
-/// The apps that are connected, so that a second connection does not displace the first.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Connected(Arc<Mutex<HashSet<Name>>>);
-
-/// An app's place among the connected, given up when it is dropped.
-#[derive(Debug)]
-pub(crate) struct Claim {
-    connected: Connected,
-    app: Name,
-}
-
-impl Connected {
-    /// The app's place, unless it is taken.
-    pub(crate) fn claim(&self, app: Name) -> Option<Claim> {
-        let mut apps = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        apps.insert(app.clone()).then(|| Claim {
-            connected: self.clone(),
-            app,
-        })
-    }
-}
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        let mut apps = self
-            .connected
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        apps.remove(&self.app);
-    }
-}
-
 /// How often callers have been turned away. Nothing about them is kept.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Refusals(Arc<AtomicU64>);
@@ -117,7 +82,6 @@ pub(crate) struct Shared {
 pub(crate) async fn serve_apps(listener: UnixListener, shared: Shared) {
     let mut stopping = shared.stopping.clone();
     let pending = Arc::new(Semaphore::new(shared.limits.pending));
-    let connected = Connected::default();
     let mut connections = JoinSet::new();
     loop {
         let accepted = tokio::select! {
@@ -145,7 +109,7 @@ pub(crate) async fn serve_apps(listener: UnixListener, shared: Shared) {
             shared.refusals.count();
             continue;
         };
-        let connection = AppConnection::new(stream, user_id, shared.clone(), connected.clone());
+        let connection = AppConnection::new(stream, user_id, shared.clone());
         connections.spawn(connection.converse(place));
     }
     while connections.join_next().await.is_some() {}

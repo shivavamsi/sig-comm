@@ -226,8 +226,7 @@ impl Collection {
             | Self::DiscardedOrder
             | Self::AppResults => 1_000,
             Self::AcknowledgedIds | Self::ProtocolRecords | Self::AcknowledgedOrder => 10_000,
-            Self::ConnectionState => 3,
-            Self::SendState => 4,
+            Self::ConnectionState | Self::SendState => 4,
             // One record, and room for that of a new link before the old one is retired.
             Self::Routes => 2,
             Self::Account | Self::DataBudget | Self::RunHistory => 1,

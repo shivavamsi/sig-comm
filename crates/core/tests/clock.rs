@@ -28,6 +28,17 @@ fn tells_steady_time_from_sleep_and_from_a_clock_set_back() {
 }
 
 #[test]
+fn counts_the_time_since_it_started_by_the_clock_that_makes_it_longer() {
+    let stopwatch = Stopwatch::started(at(100), seconds(10));
+
+    assert_eq!(stopwatch.elapsed(at(105), seconds(15)), seconds(5));
+    // Through sleep only the time of day goes on.
+    assert_eq!(stopwatch.elapsed(at(3_700), seconds(15)), seconds(3_600));
+    // A clock that was set back takes nothing away from the time spent awake.
+    assert_eq!(stopwatch.elapsed(at(40), seconds(15)), seconds(5));
+}
+
+#[test]
 fn ignores_the_small_corrections_a_clock_makes() {
     let mut stopwatch = Stopwatch::started(at(0), seconds(0));
     let ahead = at(5) + Duration::from_millis(500);

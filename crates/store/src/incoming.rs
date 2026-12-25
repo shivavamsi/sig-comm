@@ -188,6 +188,7 @@ fn save_event(
     transaction: &mut Transaction<'_>,
     link: LinkNumber,
     event: &IncomingEvent,
+    listeners: &[(AssignmentId, EventId)],
 ) -> Result<(), StoreError> {
     let last = index(transaction, link)?
         .iter()
@@ -196,7 +197,7 @@ fn save_event(
         .max(last_result_place(transaction, link)?);
     let sequence = last.map_or(1, |last| last.saturating_add(1));
     transaction.put_record(EVENTS, &event_key(link, sequence), &event_record(event))?;
-    let entry = Entry {
+    let mut entry = Entry {
         key: link.key(event.server_id.bytes()),
         sequence,
         sender: event.sender,
@@ -204,7 +205,34 @@ fn save_event(
         assignment: event.assignment,
         event: Some(event.id),
     };
-    transaction.put_record(INDEX, &entry.key, &entry.record())
+    transaction.put_record(INDEX, &entry.key, &entry.record())?;
+    // Share one body even for sixteen listeners reading a maximum-size message.
+    for &(assignment, id) in listeners {
+        entry.assignment = Some(assignment);
+        entry.event = Some(id);
+        let key = [entry.key.as_slice(), id.bytes()].concat();
+        transaction.put_record(INDEX, &key, &entry.record())?;
+    }
+    Ok(())
+}
+
+impl Entry {
+    pub(crate) fn remove(
+        &self,
+        transaction: &mut Transaction<'_>,
+        link: LinkNumber,
+    ) -> Result<(), StoreError> {
+        transaction.delete_record(INDEX, &self.key)?;
+        // All recipients share the link and 16-byte server ID prefix.
+        let prefix = self
+            .key
+            .get(..link.key(&[0; 16]).len())
+            .ok_or(StoreError::Unavailable)?;
+        if transaction.records_with_prefix(INDEX, prefix)?.is_empty() {
+            transaction.delete_record(EVENTS, &event_key(link, self.sequence))?;
+        }
+        Ok(())
+    }
 }
 
 fn waiting_sizes(
@@ -232,17 +260,20 @@ fn counter_from(reason: DiscardReason, value: &[u8]) -> Result<DiscardCount, Sto
     })
 }
 
-/// Adds to the count in all, and to that of the app whose chat it was, if it is known.
+/// Adds to the total once and to each app whose chat it was.
 fn count(
     transaction: &mut Transaction<'_>,
     code: u8,
-    app: Option<&Name>,
+    apps: &[&Name],
     how_many: u64,
     at: SystemTime,
 ) -> Result<(), StoreError> {
     let in_all = vec![code];
-    let for_the_app = app.map(|app| [&[code], app.as_str().as_bytes()].concat());
-    for key in [Some(in_all), for_the_app].into_iter().flatten() {
+    let keys = std::iter::once(in_all).chain(
+        apps.iter()
+            .map(|app| [&[code], app.as_str().as_bytes()].concat()),
+    );
+    for key in keys {
         let before = match transaction.record(COUNTERS, &key)? {
             Some(value) => version_one(&value)?.take().map(u64::from_be_bytes)?,
             None => 0,
@@ -336,7 +367,19 @@ impl LinkChange<'_, '_> {
     /// # Errors
     /// Fails when there is no room or the data cannot be written.
     pub fn save_event(&mut self, event: &IncomingEvent) -> Result<(), StoreError> {
-        let outcome = save_event(self.transaction, self.link, event);
+        self.save_for_listeners(event, &[])
+    }
+
+    /// Save the first event and the other listeners' independent claims to its text.
+    ///
+    /// # Errors
+    /// Fails if the body or any listener's event cannot be saved.
+    pub fn save_for_listeners(
+        &mut self,
+        event: &IncomingEvent,
+        listeners: &[(AssignmentId, EventId)],
+    ) -> Result<(), StoreError> {
+        let outcome = save_event(self.transaction, self.link, event, listeners);
         self.noted(outcome)
     }
 
@@ -345,10 +388,10 @@ impl LinkChange<'_, '_> {
     pub fn count_discard(
         &mut self,
         reason: DiscardReason,
-        app: Option<&Name>,
+        apps: &[&Name],
         at: SystemTime,
     ) -> Result<(), StoreError> {
-        let outcome = count(self.transaction, reason.stored_code(), app, 1, at);
+        let outcome = count(self.transaction, reason.stored_code(), apps, 1, at);
         self.noted(outcome)
     }
 
@@ -358,10 +401,10 @@ impl LinkChange<'_, '_> {
     /// Fails when the data cannot be written.
     pub fn count_repair_failure(
         &mut self,
-        app: Option<&Name>,
+        apps: &[&Name],
         at: SystemTime,
     ) -> Result<(), StoreError> {
-        let outcome = count(self.transaction, REPAIR_FAILURES, app, 1, at);
+        let outcome = count(self.transaction, REPAIR_FAILURES, apps, 1, at);
         self.noted(outcome)
     }
 
@@ -534,7 +577,7 @@ impl Store {
         at: SystemTime,
     ) -> Result<(), StoreError> {
         self.write(Purpose::Completion, |transaction| {
-            count(transaction, reason.stored_code(), None, 1, at)
+            count(transaction, reason.stored_code(), &[], 1, at)
         })
     }
 
@@ -586,8 +629,7 @@ impl Store {
         for chunk in entries.chunks(WITHDRAWN_AT_ONCE) {
             self.write(Purpose::Completion, |transaction| {
                 for entry in chunk {
-                    transaction.delete_record(EVENTS, &event_key(link, entry.sequence))?;
-                    transaction.delete_record(INDEX, &entry.key)?;
+                    entry.remove(transaction, link)?;
                     let app = routes
                         .assignments
                         .iter()
@@ -596,7 +638,7 @@ impl Store {
                     count(
                         transaction,
                         DiscardReason::Withdrawn.stored_code(),
-                        app,
+                        &app.into_iter().collect::<Vec<_>>(),
                         1,
                         now,
                     )?;

@@ -29,7 +29,7 @@
 
 **Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-011, FR-012
 
-**Independent test** — Queue messages while an app is stopped, then connect it.
+**Independent test** — Disconnect before acknowledging, send another text, then reconnect.
 
 ### Tests for User Story 1
 
@@ -60,6 +60,8 @@
 
 - [X] T012 [US2] Commit scoped acknowledgement, text removal and content-free ID history together in `crates/store/src/delivery.rs`. Return unknown_event beyond retention and answer only after commit from `crates/daemon/src/delivering.rs`.
 - [X] T013 [US2] Run both focused checks and the independent test for US2 in `specs/015-deliver-to-apps/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
+
+- [X] T021 [US2] Test shared delivery, independent acknowledgement and replay after disconnect. Count a single discard when no listener matches. Verify the final acknowledgement removes the text.
 
 ## Phase 5: User Story 3 - Recognize old messages (Priority: P2)
 

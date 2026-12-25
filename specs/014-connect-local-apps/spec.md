@@ -6,8 +6,8 @@
 
 **Status**: Draft
 
-**Input**: Let configured local apps connect securely, isolated from each other, with every chat assigned to
-exactly one app.
+**Input**: Let Terminal and other apps receive messages from the same trusted conversation.
+Each app can access only the chats the administrator assigned to it.
 
 **Scope check**: Part 14 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [006-setup-privileges](../006-setup-privileges/spec.md),
@@ -38,23 +38,25 @@ administrator's login.
 
 ---
 
-### User Story 2 - Assign each chat to one app (Priority: P1)
+### User Story 2 - Choose which apps receive each chat (Priority: P1)
 
 The administrator assigns trusted chats to apps, and each app sees only its own.
 
-**Why this priority**: Two owners of one conversation would cause leaks and conflicting replies.
+**Why this priority**: The operator and a local app may both need to read Sam’s messages.
 
-**Independent Test**: Assign chats to two apps and test access across them.
+**Independent Test**: Assign Sam and Alex to both Terminal and an agent. Leave a third app out.
 
 **Acceptance Scenarios**:
 
-1. **Given** a chat assigned to one app, **When** another app uses it, **Then** it is refused without
-   learning who owns the chat
+1. **Given** an app without access to a chat, **When** it asks for that chat, **Then** it is refused
+   without learning which apps have access
 2. **Given** a chat with no assignment, **When** a message arrives, **Then** no app receives it
-3. **Given** a chat assigned to two apps, **When** the administrator reloads the settings, **Then** the
-   change is refused
+3. **Given** both apps list Sam and Alex, **When** settings reload, **Then** both can connect to both
+   chats. A third app without those assignments cannot connect to either chat
 4. **Given** a replacement account with the same name and UID, **When** it connects after restart,
    **Then** it cannot access the previous app’s work
+5. **Given** Sam appears twice in one app’s list, **When** settings reload, **Then** the change is
+   refused and the previous settings stay in force
 
 ---
 
@@ -92,12 +94,14 @@ An app that stops reading is disconnected without affecting others or losing sav
   connection point.
 - **FR-005**: Apps MUST NOT be able to replace the connection point or access private storage.
 - **FR-006**: Client programs MUST verify that they reached the daemon before sending content.
-- **FR-007**: Each enabled chat MUST be assigned to exactly one app. Conflicts MUST be refused and
-  unassigned chats disabled.
+- **FR-007**: Each enabled chat MUST have one or more explicitly assigned apps. Reject duplicate
+  entries within an app. Preserve every unchanged assignment when editing another app.
+  Disable unassigned chats.
 - **FR-008**: A chat assignment MUST require a trusted chat and grant nothing to its members beyond that
   chat.
 - **FR-009**: Removing or changing an app's account MUST end affected connections and assignments before
-  further requests are accepted.
+  further requests are accepted. What that app asked to have sent and was not yet submitted MUST end with a
+  result and never be submitted. While the account cannot be checked, it MUST wait.
 - **FR-010**: Outstanding events, results and client IDs MUST stay with the original app and link.
   Keep the same scope on restart or an unchanged reload. Replace it on relink, app removal and
   re-addition, or account replacement, even if the name and UID are reused. A changed OS account
@@ -113,7 +117,7 @@ An app that stops reading is disconnected without affecting others or losing sav
 - **Requirements covered**: IN-5, IPC-1, IPC-2, IPC-6
 - **Trust boundaries**: An account reaches only the apps set up for it. Any program running under it can act
   as any of them.
-- **Denied cases**: Wrong, root, service and unknown accounts, second connections and other apps' chats are
+- **Denied cases**: Wrong, root, service and unknown accounts, second connections and chats outside the app's list are
   refused.
 - **Limits**: At most 16 configured apps in memory, one connection each. Bound pending
   connections, partial input and unread output.
@@ -127,7 +131,7 @@ An app that stops reading is disconnected without affecting others or losing sav
 ### Key Entities *(include if feature involves data)*
 
 - **App**: A named local program that runs under one computer account.
-- **Chat assignment**: The single link between a trusted chat and an app.
+- **Chat assignment**: One link per trusted chat and assigned app.
 
 ## Success Criteria *(mandatory)*
 

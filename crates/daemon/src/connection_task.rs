@@ -140,11 +140,12 @@ async fn work_over(
     decisions: &impl Decisions,
     requests: impl SignalRequests,
     clock: Arc<dyn Clock>,
+    host: Arc<dyn HostSystem>,
     link: LinkNumber,
     send_changes: watch::Receiver<()>,
 ) -> Infallible {
     let supplying = keep_keys_supplied(decisions, requests.clone(), clock, link);
-    let sending = send_waiting(decisions, requests, link, send_changes);
+    let sending = send_waiting(decisions, requests, host, link, send_changes);
     tokio::join!(supplying, sending).0
 }
 
@@ -251,6 +252,7 @@ impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
             &self.decisions,
             connection.requests(),
             Arc::clone(&self.lookout.clock),
+            Arc::clone(&self.lookout.host),
             link,
             self.send_changes.clone(),
         );

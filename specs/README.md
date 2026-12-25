@@ -39,8 +39,8 @@ section 10 is recorded.
 | Spec | Outcome | Depends on | Covers |
 | --- | --- | --- | --- |
 | [013-define-message-contract](013-define-message-contract/spec.md) | Define exactly what apps send to sig-comm and what they receive, with examples that both sides can test against. | 012 | IN-1, IPC-3, IPC-4 |
-| [014-connect-local-apps](014-connect-local-apps/spec.md) | Let configured local apps connect securely, isolated from each other, with every chat assigned to exactly one app. | 006, 009, 013 | IN-5, IPC-1, IPC-2, IPC-6 |
-| [015-deliver-to-apps](015-deliver-to-apps/spec.md) | Deliver saved messages to the right app, keep them while the app is away and replay them until it takes responsibility. | 011, 014 | IN-2, IPC-5 |
+| [014-connect-local-apps](014-connect-local-apps/spec.md) | Let configured local apps connect securely and share explicitly assigned chats. | 006, 009, 013 | IN-5, IPC-1, IPC-2, IPC-6 |
+| [015-deliver-to-apps](015-deliver-to-apps/spec.md) | Deliver each message to all authorized online listeners. Replay only outstanding events. | 011, 014 | IN-2, IPC-5 |
 | [016-accept-app-sends](016-accept-app-sends/spec.md) | Let apps queue replies and notifications to their own chats without duplicates, floods or lost results. | 012, 015 | OUT-1, OUT-2, OUT-3, OUT-4, OUT-7 |
 | [017-format-messages](017-format-messages/spec.md) | Let apps style text with simple Markdown and send longer texts as a few ordered parts. | 016 | OUT-6 |
 | [018-handle-trust-changes](018-handle-trust-changes/spec.md) | Make changes to trust and chat assignments take effect at once, without delivering or sending old work to the wrong place. | 009, 015, 016 | TR-6 |
@@ -73,8 +73,10 @@ section 10 is recorded.
 | Spec | Outcome | Depends on | Covers |
 | --- | --- | --- | --- |
 | [026-rename-contact](026-rename-contact/spec.md) | Give an approved contact another name without a new approval. | 009, 018 | TR-9 |
+| [027-identify-pending-senders](027-identify-pending-senders/spec.md) | Check which pending account belongs to a contact before approving it. | 009 | Extends the approval workflow in 009 |
+| [028-publish-releases](028-publish-releases/spec.md) | Tag the verified commit and publish the Mac build and checksums as GitHub Release assets. | 021, 022, 023 | Extends distribution for 021 and 022 |
 
-It was built on 2026-12-24, before M4.
+Spec 026 was built on 2026-12-24, before M4. Specs 027 and 028 cover the follow-up work.
 
 ## Work That Can Overlap
 
@@ -90,7 +92,7 @@ It was built on 2026-12-24, before M4.
 
 ## Plans
 
-Every spec folder has a `plan.md` with its research, validation steps and, where needed, a data model and
+Planned features have a `plan.md` with research, validation steps and, where needed, a data model and
 contracts. The shared design is in
 [component boundaries](002-design-architecture/contracts/component-boundaries.md).
 

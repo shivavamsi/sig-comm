@@ -1,7 +1,12 @@
-# Set up a computer for sig-comm
+# Set up the development tools
 
-Follow steps 1 to 6 on macOS (Apple Silicon) or Debian-based Linux, then run the verification. Steps 7 and 8
-cover code inspections and Sonar rules.
+**Want to use sig-comm?** The [prebuilt Mac preview](install.md#install) needs no development
+tools. To build from source on macOS, use steps 2, 3 and 5 below. Return to the
+installation guide after step 5.
+
+**Working on the project?** Follow steps 1–6 on Apple Silicon macOS or Debian-based Linux.
+Steps 7 and 8 cover code inspections and Sonar rules. CI builds and tests on both platforms.
+The first release targets macOS. Linux compatibility is planned for later releases.
 
 ## Step 1: Before you start
 

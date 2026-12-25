@@ -166,7 +166,7 @@ impl Gateway {
     }
 
     async fn start(&mut self) {
-        self.daemon = Some(self.computer.start_daemon());
+        self.daemon = Some(self.computer.start_listening());
         self.computer.connects().await;
         let signal = &self.computer.signal;
         within(A_WHILE, || {
@@ -991,6 +991,7 @@ fn child_takes_in_messages_until_stopped() {
         Warnings::default(),
         vec![root],
     );
+    let _listener = support::connection::listen(&mut state, 502, "terminal");
     for number in pending.split(',') {
         let content = fs::read(base.path().join(number)).expect("an envelope");
         let number: u64 = number.parse().expect("a number");

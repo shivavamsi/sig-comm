@@ -17,7 +17,8 @@ fn tells_an_account_that_is_there_from_one_that_is_not() {
     assert_eq!(root.user_id, Some(0));
     let missing = service_account::find("_sig-comm-no-such-account").expect("looked");
     assert_eq!((missing.user_id, missing.group_id), (None, None));
-    assert!(!service_account::is_free(0).expect("looked"));
+    assert!(!service_account::is_free_user_id(0).expect("looked"));
+    assert!(!service_account::is_free_group_id(0).expect("looked"));
 }
 
 #[test]

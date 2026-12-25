@@ -63,8 +63,16 @@ pub struct FakeHost {
     pub administrators: Mutex<Vec<u32>>,
     /// How long it takes to tell what kind of account a user ID is.
     pub account_delay: Mutex<Duration>,
+    pub account_checks: AtomicU32,
     /// Who was last let into the run folder.
     pub let_in: Mutex<Vec<String>>,
+}
+
+impl FakeHost {
+    fn is_removed(&self, user_id: u32) -> bool {
+        let changed = self.account_names.lock().expect("unpoisoned");
+        changed.get(&user_id) == Some(&None)
+    }
 }
 
 impl Default for FakeHost {
@@ -80,6 +88,7 @@ impl Default for FakeHost {
             identities: Mutex::default(),
             administrators: Mutex::default(),
             account_delay: Mutex::default(),
+            account_checks: AtomicU32::new(0),
             let_in: Mutex::default(),
         }
     }
@@ -139,7 +148,11 @@ impl HostSystem for FakeHost {
     }
 
     fn account(&self, user_id: u32) -> Account {
+        self.account_checks.fetch_add(1, Ordering::SeqCst);
         thread::sleep(get(&self.account_delay));
+        if self.is_removed(user_id) {
+            return Account::Missing;
+        }
         let administrators = self.administrators.lock().expect("unpoisoned");
         if administrators.contains(&user_id) {
             return Account::Administrator;
@@ -156,6 +169,9 @@ impl HostSystem for FakeHost {
     }
 
     fn account_identity(&self, user_id: u32) -> Option<AccountIdentity> {
+        if self.is_removed(user_id) {
+            return None;
+        }
         let changed = self.identities.lock().expect("unpoisoned");
         changed.get(&user_id).copied().unwrap_or_else(|| {
             let mut bytes = [0x1d; 16];
