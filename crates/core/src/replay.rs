@@ -1,5 +1,6 @@
 //! The order in which what is owed to an app is written on one connection: first what waited when
-//! the app introduced itself, then one `replay_end`, then what came since.
+//! the app introduced itself, then one `replay_end`, then what came since. The end is put off
+//! while something that waited is held back, though not for ever.
 
 use std::collections::BTreeSet;
 
@@ -18,6 +19,7 @@ pub struct Replay {
     /// Owed still, so that no more than what waits is ever kept.
     written: BTreeSet<EventId>,
     has_ended: bool,
+    is_overdue: bool,
 }
 
 impl Replay {
@@ -28,6 +30,11 @@ impl Replay {
             waited: waited.into_iter().collect(),
             ..Self::default()
         }
+    }
+
+    /// The end is no longer put off for what is held back.
+    pub fn stop_waiting(&mut self) {
+        self.is_overdue = true;
     }
 
     /// What to write now, given all that is still owed in the order it was saved, and what of it
@@ -46,6 +53,13 @@ impl Replay {
             return Some(Next::Event(event));
         }
         if is_replaying {
+            // Nothing is due, so what waited and is not yet written is held back.
+            let is_held = owed
+                .iter()
+                .any(|event| self.waited.contains(event) && !self.written.contains(event));
+            if is_held && !self.is_overdue {
+                return None;
+            }
             self.has_ended = true;
             self.waited.clear();
             return Some(Next::ReplayEnd);

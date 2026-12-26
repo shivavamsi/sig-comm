@@ -186,6 +186,18 @@ fn asks_again_only_after_the_pause_and_never_twice_at_once() {
 }
 
 #[test]
+fn a_question_that_fails_ends_reliance_on_the_earlier_answer() {
+    let mut confirmation = confirmed_at(at(0));
+    confirmation.asking(at(1));
+    assert!(confirmation.holds(at(1)));
+
+    confirmation.answered(false);
+
+    assert!(!confirmation.holds(at(2)));
+    assert!(!confirmation.may_ask(at(10), Duration::from_secs(10)));
+}
+
+#[test]
 fn a_question_that_was_dropped_can_be_asked_again_and_confirms_nothing() {
     let mut confirmation = confirmed_at(at(0));
     confirmation.forget();

@@ -92,7 +92,7 @@ the outcome is uncertain.
   [verify a changed identity](docs/contacts.md#when-an-identity-changes) or
   [link again](docs/account.md#link-again).
 - **Use a group** — [approve a group, read and reply, and follow its changes](docs/groups.md).
-- **Connect software** — [run the Ruby example](docs/app-guide.md#3-run-the-example), read the
+- **Connect software** — [run the example client](docs/app-guide.md#3-run-the-example), read the
   [JSON protocol](docs/app-protocol.md) or check the [settings reference](specs/006-setup-privileges/contracts/settings-file.md).
 - **Maintain the Mac** — [understand status warnings](specs/019-report-health/contracts/status-format.md#warnings),
   [upgrade or recover](docs/upgrade.md) or [uninstall](docs/install.md#remove).

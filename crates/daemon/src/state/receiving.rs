@@ -9,7 +9,7 @@ use sig_comm_core::assignment::{Assignment, Routes};
 use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::delivery_identity::ServerId;
-use sig_comm_core::group::{Group, GroupId, GroupKey, Hearing, hearing, member_standing};
+use sig_comm_core::group::{Group, GroupId, Hearing, hearing, member_standing};
 use sig_comm_core::limits::{
     GROUP_ASKING_PAUSE, GROUP_ASKING_PAUSE_FOR_STRANGERS, LONGEST_GROUP_WAIT, MAXIMUM_TEXT_BYTES,
 };
@@ -357,8 +357,6 @@ enum Placed {
     NoRoom(Name),
     /// Signal has to say who is in this group first, so the message waits.
     Unconfirmed(GroupId),
-    /// Written in a group that is not approved, which may now wait for approval.
-    Unapproved(GroupId, GroupKey),
 }
 
 /// The time that so many milliseconds since 1970 name.
@@ -481,7 +479,9 @@ fn group_of_message(
         };
     }
     if !matches!(heard.correspondent, Correspondent::Member(_)) {
-        *placed = Placed::Unapproved(id, context.key);
+        change
+            .note_pending_group(id, context.key, rules.now.now)
+            .map_err(unsaved)?;
     }
     if says_something {
         let reason = DiscardReason::GroupNotApproved;
@@ -862,7 +862,7 @@ impl DaemonState {
                 .remember(heard.server_id, heard.arrived)
                 .map_err(unsaved)
         })?;
-        self.follow_up(placed, taken.is_ok(), link, now)?;
+        self.follow_up(placed, taken.is_ok(), now);
         match (taken, us) {
             (Ok(()) | Err(StepFailure::Protocol(ProtocolFailure::Duplicate)), _) => Ok(true),
             // Whatever the attempt changed is gone.
@@ -876,13 +876,7 @@ impl DaemonState {
     }
 
     /// What is left to do for a message once what it amounts to is saved, or was not.
-    fn follow_up(
-        &mut self,
-        placed: Placed,
-        is_saved: bool,
-        link: LinkNumber,
-        now: Moment,
-    ) -> Result<(), StoreError> {
+    fn follow_up(&mut self, placed: Placed, is_saved: bool, now: Moment) {
         match placed {
             Placed::NoRoom(app) => self.note_queue(app, true),
             Placed::Saved(spare) if is_saved => {
@@ -894,18 +888,8 @@ impl DaemonState {
             Placed::Unconfirmed(group) => {
                 self.memberships.want(group, now, GROUP_ASKING_PAUSE);
             }
-            Placed::Unapproved(group, key) if is_saved => {
-                if let Operation::Running { store, .. } = &mut self.operation {
-                    match store.note_pending_group(link, group, key, now.now) {
-                        // A group for which there is no room is noted by a later message.
-                        Ok(()) | Err(StoreError::Full) => {}
-                        Err(error) => return Err(error),
-                    }
-                }
-            }
-            Placed::Saved(_) | Placed::Unapproved(..) | Placed::NotForAnApp => {}
+            Placed::Saved(_) | Placed::NotForAnApp => {}
         }
-        Ok(())
     }
 
     /// Counts a message that cannot be read, remembers it so that it is not taken again, and may

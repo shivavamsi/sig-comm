@@ -149,6 +149,16 @@ fn save(store: &mut Store, link: LinkNumber, event: &IncomingEvent) {
         .expect("saved");
 }
 
+/// As the daemon notes a group: in the change that takes the message.
+fn note(store: &mut Store, link: LinkNumber, group: &Group, seen: SystemTime) {
+    store
+        .take_in(link, |change| {
+            change.note_pending_group(group.id, group.key, seen)
+        })
+        .expect("written")
+        .expect("noted");
+}
+
 fn waiting_chats(store: &Store, link: LinkNumber) -> Vec<(ChatId, AccountId)> {
     let waiting = store.waiting_events(link).expect("read");
     waiting
@@ -161,12 +171,8 @@ fn waiting_chats(store: &Store, link: LinkNumber) -> Vec<(ChatId, AccountId)> {
 fn keeps_an_approved_group_and_takes_it_off_the_waiting_list() {
     let (_folder, mut store, link) = linked("approved");
     let family = group(1, "family", &[OURS, ALEX]);
-    store
-        .note_pending_group(link, family.id, family.key, at(1))
-        .expect("noted");
-    store
-        .note_pending_group(link, family.id, family.key, at(5))
-        .expect("noted");
+    note(&mut store, link, &family, at(1));
+    note(&mut store, link, &family, at(5));
     let waiting = store.pending_groups(link).expect("read");
     assert_eq!(waiting.len(), 1);
     assert_eq!((waiting[0].count, waiting[0].last_seen), (2, at(5)));
@@ -184,9 +190,7 @@ fn keeps_an_approved_group_and_takes_it_off_the_waiting_list() {
 fn keeps_waiting_senders_and_groups_apart_and_within_one_limit() {
     let (_folder, mut store, link) = linked("shared-limit");
     let family = group(1, "family", &[OURS]);
-    store
-        .note_pending_group(link, family.id, family.key, at(0))
-        .expect("noted");
+    note(&mut store, link, &family, at(0));
     for number in 0..100_u16 {
         let mut bytes = [0; 16];
         bytes[..2].copy_from_slice(&number.to_be_bytes());
@@ -199,9 +203,7 @@ fn keeps_waiting_senders_and_groups_apart_and_within_one_limit() {
     assert_eq!(store.pending_senders(link).map(|all| all.len()), Ok(100));
     assert_eq!(store.pending_groups(link), Ok(Vec::new()));
 
-    store
-        .note_pending_group(link, family.id, family.key, at(2))
-        .expect("noted");
+    note(&mut store, link, &family, at(2));
     assert_eq!(store.pending_senders(link).map(|all| all.len()), Ok(99));
     assert_eq!(store.pending_groups(link).map(|all| all.len()), Ok(1));
 }

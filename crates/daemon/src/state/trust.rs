@@ -656,6 +656,11 @@ impl DaemonState {
         let Operation::Running { store, .. } = &mut self.operation else {
             return Err(TrustDenial::Unavailable);
         };
+        // Signal does not go back, so what was shown may be older than what it has said since.
+        let saved = store.group(link, group.id).map_err(unavailable)?;
+        if saved.is_some_and(|saved| group.membership.version < saved.membership.version) {
+            return Err(TrustDenial::Changed);
+        }
         store.approve_group(link, group).map_err(refusal)?;
         self.memberships.approved(group.id, now);
         record(LogEvent::GroupApproved);

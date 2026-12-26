@@ -159,7 +159,8 @@ group whose key it holds and its members and timer can all be read
 account are in a list at most 60 seconds old and at least as new as the message. It waits up to 30 seconds
 for such a list and is then counted and dropped. Membership gives no direct chat, and a person who was
 removed or suspended is not read in any group ([024 T017](../specs/024-approve-groups/tasks.md)). People who
-join later are read without a new approval.
+join later are read without a new approval. A question Signal does not answer ends that reliance at once. An
+approval is refused when Signal has named newer members than those root was shown.
 
 A text goes to a group only for its approved members who are still in it
 ([025 T005](../specs/025-send-to-groups/tasks.md)). Signal is asked who is in the group before each part and

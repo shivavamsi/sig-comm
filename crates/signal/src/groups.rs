@@ -239,8 +239,8 @@ fn timer_seconds(secret: &GroupSecretParams, ciphertext: &[u8]) -> Option<u32> {
     }
     match attribute(secret, ciphertext)?.content {
         Some(Content::DisappearingMessagesDuration(seconds)) => Some(seconds),
-        None => Some(0),
-        Some(_) => None,
+        // Official apps write the number whenever they write anything, also for no timer.
+        _ => None,
     }
 }
 
@@ -446,9 +446,15 @@ mod tests {
         // A timer that cannot be read is not taken for none.
         let hidden_timer = definitions::Group {
             disappearing_messages_timer: vec![1, 2, 3],
-            ..good
+            ..good.clone()
         };
         assert_eq!(read(hidden_timer), None);
+        // Nor is one that decrypts to nothing this version knows.
+        let unknown_timer = definitions::Group {
+            disappearing_messages_timer: secret.encrypt_blob_with_padding([1; 32], &[], 0),
+            ..good
+        };
+        assert_eq!(read(unknown_timer), None);
         assert_eq!(super::group_in(b"no group", &secret), None);
     }
 

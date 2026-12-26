@@ -76,6 +76,36 @@ fn writes_what_waited_then_the_end_of_the_replay_then_what_is_new() {
 }
 
 #[test]
+fn ends_the_replay_only_after_what_waited_and_is_held_back() {
+    let owed = events(&[1, 2]);
+    let held = BTreeSet::from([owed[0]]);
+    let mut replay = Replay::new(owed.clone());
+
+    assert_eq!(replay.next(&owed, &held), Some(event_of(2)));
+    assert_eq!(replay.next(&owed, &held), None);
+
+    assert_eq!(
+        written(&mut replay, &[1, 2]),
+        [event_of(1), Next::ReplayEnd]
+    );
+}
+
+#[test]
+fn ends_the_replay_without_what_is_held_once_it_waits_no_longer() {
+    let owed = events(&[1, 2]);
+    let held = BTreeSet::from([owed[0]]);
+    let mut replay = Replay::new(owed.clone());
+    assert_eq!(replay.next(&owed, &held), Some(event_of(2)));
+    assert_eq!(replay.next(&owed, &held), None);
+
+    replay.stop_waiting();
+
+    assert_eq!(replay.next(&owed, &held), Some(Next::ReplayEnd));
+    assert_eq!(replay.next(&owed, &held), None);
+    assert_eq!(written(&mut replay, &[1, 2]), [event_of(1)]);
+}
+
+#[test]
 fn ends_an_empty_replay_once() {
     let mut replay = Replay::new(Vec::new());
 
@@ -100,20 +130,6 @@ fn writes_an_event_once_on_a_connection_however_often_it_is_still_owed() {
 
     assert_eq!(first, [event_of(1), Next::ReplayEnd]);
     assert_eq!(written(&mut replay, &[1]), []);
-}
-
-#[test]
-fn writes_what_was_held_back_once_it_no_longer_is() {
-    let mut replay = Replay::new(events(&[1, 2]));
-    let owed = events(&[1, 2]);
-    let held = BTreeSet::from([event(1)]);
-
-    assert_eq!(replay.next(&owed, &held), Some(event_of(2)));
-    // The end of the replay does not wait for what is held.
-    assert_eq!(replay.next(&owed, &held), Some(Next::ReplayEnd));
-    assert_eq!(replay.next(&owed, &held), None);
-
-    assert_eq!(written(&mut replay, &[1, 2]), [event_of(1)]);
 }
 
 #[test]

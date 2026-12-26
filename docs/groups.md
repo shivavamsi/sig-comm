@@ -66,6 +66,12 @@ sent again.
 phone. Remove `crew` from every `chats` list before the next reload. To give a group another name, remove it
 and approve it again.
 
+## When Signal cannot be asked
+
+Nothing is sent to a group, and nothing from it reaches an app, while Signal does not say who is in it. After
+a restart or an outage, `sig-comm inbox` and `sig-comm chat` can take up to 30 seconds longer to show what
+waited, and leave the group's messages for a later run.
+
 ## Limits
 
 - 20 approved groups with up to 100 members each. A larger group cannot be approved.

@@ -160,8 +160,10 @@ Every field is always there. `sender_alias`, `sent_at_ms`, `reason`, `accepted_m
   recipients at dispatch without our account, or at acceptance if nothing was dispatched.
   `accepted_members` counts those with every part confirmed.
 
-After `hello`, sig-comm writes what waited, then `replay_end` once, then what is new. Answers to requests can
-stand between them. [The app guide](app-guide.md) says what an app has to do with all this.
+After `hello`, sig-comm writes what waited, then `replay_end` once, then what is new. Answers to requests and
+health notices can stand between them. A waiting group message is written only once Signal has said who is in
+the group, so `replay_end` waits for it, for up to 30 seconds. After that `replay_end` comes without it, and the
+message follows when Signal answers. [The app guide](app-guide.md) says what an app has to do with all this.
 
 ## Health
 

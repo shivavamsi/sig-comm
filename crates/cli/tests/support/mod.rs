@@ -89,6 +89,7 @@ pub struct Behaviour {
     /// Each connection after the first is told of another scope.
     pub changes_scope: bool,
     pub connections: u32,
+    pub hello_apps: Vec<String>,
     pub hello_chats: Vec<Option<String>>,
     pub sends: Vec<SendRequest>,
     pub acknowledged: Vec<String>,
@@ -168,6 +169,7 @@ fn serve(mut stream: UnixStream, shared: &Arc<Mutex<Behaviour>>) {
         match incoming.request {
             Request::Hello(hello) => {
                 behaviour.connections += 1;
+                behaviour.hello_apps.push(hello.app.to_string());
                 behaviour
                     .hello_chats
                     .push(hello.chat.as_ref().map(ToString::to_string));

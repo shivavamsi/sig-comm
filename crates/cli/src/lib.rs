@@ -31,7 +31,7 @@ use crate::commands::{
     send, status, trust, uninstall, untrust, upgrade, verify,
 };
 use crate::machine::ThisMac;
-use crate::messaging_session::{Failure, Session};
+use crate::messaging_session::{APP_NAME, Failure, Session};
 use crate::terminal::StandardTerminal;
 
 const PROGRAM: &str = sig_comm_core::PRODUCT;
@@ -234,7 +234,7 @@ fn show_usage(usage: &clap::Error) -> ExitCode {
 }
 
 fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Outcome, ClientError> {
-    let (layout, service_user) = daemon(base_folder)?;
+    let (layout, service_user) = find_daemon(base_folder)?;
     // Every command but `status` is the administrator's, over the control socket.
     let control = || ControlClient::connect(&layout.control_socket(), service_user, &Host);
     match command {
@@ -275,9 +275,9 @@ fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Out
 }
 
 fn exchange(base_folder: Option<PathBuf>, command: MessagingCommand) -> Result<(), Failure> {
-    let (layout, service_user) = daemon(base_folder).map_err(Failure::Unreachable)?;
+    let (layout, service_user) = find_daemon(base_folder).map_err(Failure::Unreachable)?;
     let socket = layout.app_socket();
-    let open = |chat: Option<&Name>| Session::open(&socket, service_user, &Host, chat);
+    let open = |chat: Option<&Name>| Session::open(&socket, service_user, &Host, APP_NAME, chat);
     let named = |alias: &str| Name::parse(alias).ok_or(Failure::Input("that is not a chat name"));
     let mut output = io::stdout().lock();
     match command {
@@ -358,8 +358,12 @@ const fn explain(refusal: Rejection) -> &'static str {
     }
 }
 
-/// The daemon's account is the installed one, or for a chosen folder whoever owns its run folder.
-fn daemon(base_folder: Option<PathBuf>) -> Result<(Layout, u32), ClientError> {
+/// The daemon's folder and account. The account is the installed one, or for a chosen folder
+/// whoever owns its run folder.
+///
+/// # Errors
+/// Fails when the installed account or the chosen folder's owner cannot be found.
+pub fn find_daemon(base_folder: Option<PathBuf>) -> Result<(Layout, u32), ClientError> {
     Ok(match base_folder {
         Some(folder) => {
             let layout = Layout::new(folder);

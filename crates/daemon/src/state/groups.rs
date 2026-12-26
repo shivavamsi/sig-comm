@@ -105,7 +105,7 @@ impl Memberships {
     /// Takes back what `asking_for_send` noted, when nothing was asked after all.
     pub(super) fn forget_asking(&mut self, group: GroupId) {
         if let Some(confirmation) = self.confirmations.get_mut(&group) {
-            confirmation.answered(false);
+            confirmation.interrupted();
         }
     }
 

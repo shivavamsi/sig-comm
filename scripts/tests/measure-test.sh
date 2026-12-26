@@ -283,8 +283,16 @@ complete_report() {
     echo "Owner review: accepted by the owner on 2027-01-06"
 }
 
+groups_report() {
+    echo "| Case | What | Result | Date | Owner | Evidence |"
+    echo "| --- | --- | --- | --- | --- | --- |"
+    for id in G-1 G-2 G-3 G-4 G-5; do
+        echo "| $id | something | Passed | 2027-01-05 | the owner | [run](m4.md) |"
+    done
+}
+
 report() {
-    bash scripts/check-evidence.sh "$temp/report.md"
+    bash scripts/check-evidence.sh "$temp/report.md" "$temp/groups.md"
 }
 
 # Changes the complete report with a `sed` script and expects the release refused.
@@ -295,7 +303,16 @@ release: not approved" report
 }
 
 complete_report > "$temp/report.md"
+groups_report > "$temp/groups.md"
 expect 0 "release: approved" report
+# The M3 record alone approves nothing while a proof with a real group is missing.
+for change in '/^| G-5 /d:G-5 has no entry' 's/^\(| G-5 | something | \)Passed/\1Not run/:G-5 is not run' \
+    's/^\(| G-2 | something | \)Passed/\1Excluded/:G-2 may not be excluded'; do
+    groups_report | sed "${change%:*}" > "$temp/groups.md"
+    expect 1 "${change##*:}
+release: not approved" report
+done
+groups_report > "$temp/groups.md"
 # Nothing can be left out, the group case included.
 refuses 's/| Passed |/| Excluded |/' "NF-1 may not be excluded"
 for id in PF-2 RS-8 NF-3 SL-2 C-3 C-9 C-11 Q-7; do

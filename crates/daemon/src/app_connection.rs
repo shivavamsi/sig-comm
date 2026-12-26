@@ -51,6 +51,8 @@ pub(crate) struct AppConnection {
     /// The chats this connection may be told about, as they were last looked at.
     assignments: Vec<AssignmentId>,
     replay: Replay,
+    /// When the end of the replay stops waiting for what is held back.
+    replay_due: Option<Instant>,
     /// Whether something may be owed that has not been written.
     is_owed: bool,
     /// What the app was last told of the service. Only the newest state is compared with it, so
@@ -74,6 +76,7 @@ impl AppConnection {
             opened: None,
             assignments: Vec::new(),
             replay: Replay::default(),
+            replay_due: None,
             is_owed: false,
             told: None,
             health_due: Instant::now(),
@@ -229,6 +232,13 @@ impl AppConnection {
                 () = sleep_until(self.health_due), if self.opened.is_some() => {
                     return Turn::TellHealth;
                 }
+                () = sleep_until(self.replay_due.unwrap_or_else(Instant::now)),
+                    if self.replay_due.is_some() =>
+                {
+                    self.replay_due = None;
+                    self.replay.stop_waiting();
+                    self.is_owed = true;
+                }
                 changed = self.shared.deliveries.changed(), if self.opened.is_some() => {
                     if changed.is_err() {
                         return Turn::Close;
@@ -375,6 +385,7 @@ impl AppConnection {
         // Taken now, so that any chat lost from here on is noticed.
         let _serves = self.still_serves();
         self.replay = welcome.replay;
+        self.replay_due = Some(Instant::now() + self.shared.limits.replay_wait);
         self.told = Some(known);
         self.health_due = Instant::now() + self.shared.limits.health_interval;
         self.is_owed = true;

@@ -18,7 +18,7 @@ use sig_comm_core::withdrawal::Withdrawn;
 use crate::account::milliseconds_since_1970;
 use crate::protocol::{LinkChange, Reader, forget_sessions};
 use crate::transaction::KeyAndValue;
-use crate::trust::waiting_key;
+use crate::trust::{senders_waiting, waiting_key};
 use crate::{Purpose, Store, StoreError, Transaction};
 
 const RECORD_VERSION: u8 = 1;
@@ -184,49 +184,7 @@ impl Store {
     /// # Errors
     /// Fails when the data cannot be read or is not a list of waiting groups.
     pub fn pending_groups(&self, link: LinkNumber) -> Result<Vec<PendingGroup>, StoreError> {
-        let prefix = link.key(&[]);
-        self.read(|transaction| {
-            transaction.records_with_prefix(Collection::PendingSenders, &prefix)
-        })?
-        .iter()
-        // Waiting senders share the collection, under keys that end with an account.
-        .filter_map(|(key, value)| group_id_in(link, key).map(|id| (id, value)))
-        .map(|(id, value)| pending_group_from(id, value))
-        .collect()
-    }
-
-    /// Counts one more message in a group that is not approved.
-    ///
-    /// # Errors
-    /// Stores nothing when there is no room for it.
-    pub fn note_pending_group(
-        &mut self,
-        link: LinkNumber,
-        group: GroupId,
-        key: GroupKey,
-        seen: SystemTime,
-    ) -> Result<(), StoreError> {
-        let senders = self.pending_senders(link)?;
-        let groups = self.pending_groups(link)?;
-        let change = noted(&senders, &groups, Waiting::Group(group), seen);
-        let entry = PendingGroup {
-            group,
-            key,
-            last_seen: change.last_seen,
-            count: change.count,
-            recency: change.recency,
-        };
-        self.write(Purpose::NewWork, |transaction| {
-            if let Some(evicted) = change.evicted {
-                transaction
-                    .delete_record(Collection::PendingSenders, &waiting_key(link, evicted))?;
-            }
-            transaction.put_record(
-                Collection::PendingSenders,
-                &link.key(group.bytes()),
-                &pending_group_record(&entry),
-            )
-        })
+        self.read(|transaction| groups_waiting(transaction, link))
     }
 
     /// Saves the approval and takes the group off the waiting list, in one change.
@@ -484,7 +442,63 @@ fn member_identity(
         .transpose()
 }
 
+fn groups_waiting(
+    transaction: &Transaction<'_>,
+    link: LinkNumber,
+) -> Result<Vec<PendingGroup>, StoreError> {
+    let prefix = link.key(&[]);
+    transaction
+        .records_with_prefix(Collection::PendingSenders, &prefix)?
+        .iter()
+        // Waiting senders share the collection, under keys that end with an account.
+        .filter_map(|(key, value)| group_id_in(link, key).map(|id| (id, value)))
+        .map(|(id, value)| pending_group_from(id, value))
+        .collect()
+}
+
+fn note_group(
+    transaction: &mut Transaction<'_>,
+    link: LinkNumber,
+    group: GroupId,
+    key: GroupKey,
+    seen: SystemTime,
+) -> Result<(), StoreError> {
+    let senders = senders_waiting(transaction, link)?;
+    let groups = groups_waiting(transaction, link)?;
+    let change = noted(&senders, &groups, Waiting::Group(group), seen);
+    let entry = PendingGroup {
+        group,
+        key,
+        last_seen: change.last_seen,
+        count: change.count,
+        recency: change.recency,
+    };
+    if let Some(evicted) = change.evicted {
+        transaction.delete_record(Collection::PendingSenders, &waiting_key(link, evicted))?;
+    }
+    transaction.put_record(
+        Collection::PendingSenders,
+        &link.key(group.bytes()),
+        &pending_group_record(&entry),
+    )
+}
+
 impl LinkChange<'_, '_> {
+    /// Counts one more message in a group that is not approved. It is part of the change that takes
+    /// the message, so that no message is taken and leaves its group unlisted.
+    ///
+    /// # Errors
+    /// Fails when the waiting list cannot be read or written.
+    pub fn note_pending_group(
+        &mut self,
+        group: GroupId,
+        key: GroupKey,
+        seen: SystemTime,
+    ) -> Result<(), StoreError> {
+        let outcome = note_group(self.transaction, self.link, group, key, seen);
+        self.noted(outcome)
+    }
+
     /// The approved group with this ID.
     ///
     /// # Errors

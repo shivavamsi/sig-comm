@@ -6,9 +6,8 @@ mkdir -p target
 fixture=$(mktemp -d "$PWD/target/publish-test.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
 export fixture PATH="$fixture/bin:$PATH"
-mkdir -p "$fixture/bin" "$fixture/source/scripts" "$fixture/source/docs/examples"
+mkdir -p "$fixture/bin" "$fixture/source/scripts"
 cp LICENSE "$fixture/source"
-cp docs/examples/agent.rb "$fixture/source/docs/examples/"
 cat > "$fixture/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
@@ -51,6 +50,15 @@ elif [[ $1 == -s ]]; then echo Darwin
 else echo arm64; fi
 FAKE
 chmod +x "$fixture/bin/"*
+cat > "$fixture/bin/cargo" <<'FAKE'
+#!/bin/bash
+[[ $* == 'build --release --locked -p sig-comm-cli --example agent' ]] || exit 1
+[[ $failure != example ]] || exit 1
+mkdir -p "$CARGO_TARGET_DIR/release/examples"
+printf '#!/bin/bash\n' > "$CARGO_TARGET_DIR/release/examples/agent"
+chmod +x "$CARGO_TARGET_DIR/release/examples/agent"
+FAKE
+chmod +x "$fixture/bin/cargo"
 cat > "$fixture/source/scripts/release.sh" <<'FAKE'
 set -eu
 [[ $failure != build ]] || exit 1
@@ -81,17 +89,17 @@ grep -q -- '--latest=false' "$fixture/calls"
     unzip -q ./*.zip
     /usr/bin/openssl dgst -sha256 -r *.zip */release.json | cmp - SHA256SUMS
     test -x */sig-commd
-    test -f sig-comm-*/docs/examples/agent.rb
+    test -x sig-comm-*/examples/agent
 )
 publish v0.1.0 2222222222222222222222222222222222222222
 test "$(wc -l < "$fixture/tags")" -eq 1
 ! grep -q -- '--prerelease' "$fixture/calls" || exit 1
 grep -q 'release create v0.1.0 ' "$fixture/calls"
-for failure in platform missing source moved build archive evidence upload exists denied; do
+for failure in platform missing source moved build example archive evidence upload exists denied; do
     if publish v0.1.0; then echo "accepted $failure" >&2; exit 1; fi
     [[ $failure == upload || ! -s "$fixture/calls" ]]
     case "$failure" in
-        platform|missing|source|build|archive|evidence) test ! -s "$fixture/tags" ;;
+        platform|missing|source|build|example|archive|evidence) test ! -s "$fixture/tags" ;;
         *) test "$(wc -l < "$fixture/tags")" -eq 1 ;;
     esac
 done

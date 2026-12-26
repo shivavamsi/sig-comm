@@ -4,20 +4,28 @@
 
 mod support;
 
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use sig_comm_contract::control::{Answer, Request};
 use sig_comm_contract::notification::{BlockedReason, DeliveryNotice, Outcome};
 use sig_comm_contract::trust::{AudienceCheck, MemberEntry};
 use sig_comm_core::group::GroupKey;
+use sig_comm_core::health::Warnings;
+use sig_comm_core::link::LinkNumber;
+use sig_comm_core::name::Name;
 use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::signal_service::GroupFailure;
 use sig_comm_core::submission_answer::SubmissionAnswer;
+use sig_comm_daemon::state::{DaemonState, StateCommand, TrustCommand, TrustDenial};
+use sig_comm_daemon::state_thread::Worker as _;
+use sig_comm_platform::awake_time::SystemClock;
 use sig_comm_signal::simulation::SimulatedContact;
 use sig_comm_signal::simulation::messages::Written;
 use support::apps::{AGENT, ALEX, SAM, TERMINAL, wait_until};
 use support::groups::{BLAKE, Crew, DANA, KEY, other_member};
 use support::{FIRST_ACCOUNT, decide};
+use tokio::sync::oneshot;
 
 const CONFIRM: fn() -> Request = || Request::ConfirmGroup {
     alias: "crew".to_owned(),
@@ -452,6 +460,67 @@ fn sends_to_a_removed_contact_once_confirmed_and_hears_nothing_from_them() {
     crew.alex_writes("from someone removed");
     crew.blake_writes("from a member");
     assert_eq!(agent.message().text, "from a member");
+}
+
+#[test]
+fn sends_nothing_when_the_check_fails_although_an_earlier_answer_is_recent() {
+    // No restart: what Signal said at the approval is still recent.
+    let crew = Crew::trusted();
+    let signal = crew.receiving.signal.clone();
+    signal.fail_group_lookups(Some(GroupFailure::Unreachable));
+    let asked = signal.group_lookups();
+    let (mut agent, scope) = crew.sending_agent();
+
+    agent
+        .send(&scope, "c-1", "crew", "waits", "")
+        .expect("accepted");
+
+    wait_until("Signal to be asked", || signal.group_lookups() > asked);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(signal.submissions(), 0);
+}
+
+#[test]
+fn approves_no_members_older_than_those_signal_has_named_since() {
+    let mut crew = Crew::trusted();
+    crew.receiving.stop();
+    let link = LinkNumber::saved(1);
+    let mut store = crew.receiving.base.store();
+    let mut group = store.group(link, crew.id).expect("read").expect("approved");
+    let shown = group.membership.clone();
+    group.membership.version += 1;
+    store
+        .save_group(link, FIRST_ACCOUNT, &group, SystemTime::now())
+        .expect("saved");
+    drop(store);
+    let mut state = DaemonState::start(
+        crew.receiving.base.layout(),
+        Arc::clone(&crew.receiving.host) as _,
+        Arc::new(SystemClock::default()),
+        Warnings::default(),
+        Vec::new(),
+    );
+    let name = Name::parse("crew").expect("a name");
+
+    let (reply, mut proposed) = oneshot::channel();
+    let ask = TrustCommand::ProposeConfirmation(name.clone(), reply);
+    state.handle(StateCommand::Trust(ask));
+    let proposal = proposed.try_recv().expect("answered").expect("proposed");
+    let (reply, mut confirmed) = oneshot::channel();
+    let confirm = TrustCommand::ConfirmAudience(proposal, shown.clone(), reply);
+    state.handle(StateCommand::Trust(confirm));
+    let (reply, mut proposed) = oneshot::channel();
+    let ask = TrustCommand::ProposeGroup(crew.id, name, reply);
+    state.handle(StateCommand::Trust(ask));
+    let proposal = proposed.try_recv().expect("answered").expect("proposed");
+    let (reply, mut approved) = oneshot::channel();
+    let approve = TrustCommand::ApproveGroup(proposal, shown, reply);
+    state.handle(StateCommand::Trust(approve));
+
+    let confirmed = confirmed.try_recv().expect("answered");
+    assert_eq!(confirmed.map(|_entry| ()), Err(TrustDenial::Changed));
+    let approved = approved.try_recv().expect("answered");
+    assert_eq!(approved.map(|_entry| ()), Err(TrustDenial::Changed));
 }
 
 #[test]

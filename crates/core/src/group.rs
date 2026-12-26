@@ -234,12 +234,11 @@ impl Confirmation {
         self.is_asking = true;
     }
 
-    /// An answer tells how the group stood when it was asked for, or later.
+    /// An answer tells how the group stood when it was asked for, or later. A question that fails
+    /// ends reliance on what an earlier one was told.
     pub fn answered(&mut self, is_confirmed: bool) {
         self.is_asking = false;
-        if is_confirmed {
-            self.confirmed = self.asked;
-        }
+        self.confirmed = self.asked.filter(|_| is_confirmed);
     }
 
     /// The question was never answered, so no pause starts with it.

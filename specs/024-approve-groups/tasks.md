@@ -21,6 +21,8 @@ Built against a simulated group service, as the owner chose with the M3 gate sti
 - Stories were checked together, not one at a time (T010, T015, T020).
 - A group is picked by its ID, never its title, so titles that look alike cannot approve the wrong one.
 - While Signal cannot be reached about a group, it is asked again every 10 seconds, not once a minute.
+- `replay_end` (015 FR-003) waits up to 30 seconds for a waiting message of a group Signal has not confirmed,
+  then goes without it. Waiting for longer would stop an app's other chats during an outage.
 
 ## Phase 1: Setup
 

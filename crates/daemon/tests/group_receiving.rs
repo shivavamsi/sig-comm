@@ -4,6 +4,8 @@
 
 mod support;
 
+use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
 
 use sig_comm_contract::control::{Answer, Request};
@@ -11,6 +13,7 @@ use sig_comm_contract::notification::{BlockedReason, ChatKind, MessageNotice, No
 use sig_comm_contract::status::StatusReport;
 use sig_comm_contract::trust::{GroupCheck, PendingList, SafetyCheck, Verified};
 use sig_comm_core::group::GroupKey;
+use sig_comm_core::limits::Collection;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::signal_service::GroupFailure;
@@ -80,6 +83,85 @@ fn keeps_a_group_waiting_until_it_is_trusted() {
         ("crew", 4)
     );
     assert!(!groups[0].is_paused && !groups[0].has_left);
+}
+
+/// Runs one statement on the daemon's database from outside, to make a write of the daemon's fail.
+fn alter(database: &Path, statement: &str) {
+    let status = Command::new("sqlite3")
+        .arg(database)
+        .arg(statement)
+        .status()
+        .expect("sqlite3 runs");
+    assert!(status.success(), "{statement}");
+}
+
+#[test]
+fn a_group_whose_waiting_entry_could_not_be_saved_is_noted_when_it_comes_again() {
+    let mut crew = Crew::waiting();
+    let key = GroupKey::from_bytes([9; 32]);
+    let signal = crew.receiving.signal.clone();
+    let id = signal.create_group(key, "Other", &[FIRST_ACCOUNT, ALEX]);
+    let database = crew
+        .receiving
+        .base
+        .layout()
+        .data_folder()
+        .join("sig-comm.db");
+    let waiting_list = Collection::PendingSenders.stored_code();
+    alter(
+        &database,
+        &format!(
+            "CREATE TRIGGER refused BEFORE INSERT ON records WHEN NEW.collection = {waiting_list} \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END"
+        ),
+    );
+    let hello = Written::text("elsewhere").in_group(key, 0);
+    let hello = crew.receiving.alex.writes_in_group(&hello);
+    let handed_over = signal.delivered();
+    signal.send(&hello);
+    wait_until("the message to be tried", || {
+        signal.delivered() > handed_over
+    });
+    std::thread::sleep(Duration::from_millis(500));
+
+    crew.receiving.stop();
+    alter(&database, "DROP TRIGGER refused");
+    crew.receiving.restart();
+
+    wait_until("the group to be noted", || {
+        let waiting = crew.pending().groups;
+        waiting.iter().any(|group| group.group_id == id.to_string())
+    });
+}
+
+/// A message is kept only for an app that listens when it arrives.
+fn leave_for_agent(crew: &mut Crew, text: &str) {
+    let _listener = crew.agent();
+    crew.alex_writes(text);
+}
+
+#[test]
+fn ends_the_replay_only_after_a_message_that_waits_for_its_group() {
+    let mut crew = Crew::trusted();
+    leave_for_agent(&mut crew, "kept");
+    // After a restart Signal has to be asked again, and it takes a while to answer.
+    let signal = crew.receiving.signal.clone();
+    signal.delay_group_lookups(Duration::from_secs(1));
+    crew.receiving.restart();
+
+    assert_eq!(crew.agent().replayed(), ["kept"]);
+}
+
+#[test]
+fn ends_the_replay_without_a_message_that_signal_will_not_release() {
+    let mut crew = Crew::trusted();
+    leave_for_agent(&mut crew, "kept");
+    let signal = crew.receiving.signal.clone();
+    signal.fail_group_lookups(Some(GroupFailure::Refused));
+    crew.receiving.limits.replay_wait = Duration::from_millis(500);
+    crew.receiving.restart();
+
+    assert_eq!(crew.agent().replayed(), Vec::<String>::new());
 }
 
 #[test]
@@ -212,6 +294,7 @@ fn holds_a_group_message_back_until_signal_says_who_is_in_the_group() {
     crew.receiving
         .signal
         .fail_group_lookups(Some(GroupFailure::Unreachable));
+    crew.receiving.limits.replay_wait = Duration::from_millis(500);
     crew.receiving.restart();
 
     // Not acknowledged, so it is owed still, and is not given while the members are unknown.

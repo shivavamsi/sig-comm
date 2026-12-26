@@ -68,6 +68,23 @@ fn pending_from(account: AccountId, value: &[u8]) -> Option<PendingSender> {
     })
 }
 
+pub(crate) fn senders_waiting(
+    transaction: &Transaction<'_>,
+    link: LinkNumber,
+) -> Result<Vec<PendingSender>, StoreError> {
+    let prefix = link.key(&[]);
+    transaction
+        .records_with_prefix(Collection::PendingSenders, &prefix)?
+        .iter()
+        // Waiting groups share the collection, under keys that end with a group ID.
+        .filter_map(|(key, value)| {
+            let account = key.get(prefix.len()..)?.try_into().ok()?;
+            Some((AccountId::from_bytes(account), value))
+        })
+        .map(|(account, value)| pending_from(account, value).ok_or(StoreError::Unavailable))
+        .collect()
+}
+
 /// Where one entry of the waiting list is kept.
 pub(crate) fn waiting_key(link: LinkNumber, who: Waiting) -> Vec<u8> {
     match who {
@@ -118,18 +135,7 @@ impl Store {
     /// # Errors
     /// Fails when the data cannot be read or is not a list of senders.
     pub fn pending_senders(&self, link: LinkNumber) -> Result<Vec<PendingSender>, StoreError> {
-        let prefix = link.key(&[]);
-        self.read(|transaction| {
-            transaction.records_with_prefix(Collection::PendingSenders, &prefix)
-        })?
-        .iter()
-        // Waiting groups share the collection, under keys that end with a group ID.
-        .filter_map(|(key, value)| {
-            let account = key.get(prefix.len()..)?.try_into().ok()?;
-            Some((AccountId::from_bytes(account), value))
-        })
-        .map(|(account, value)| pending_from(account, value).ok_or(StoreError::Unavailable))
-        .collect()
+        self.read(|transaction| senders_waiting(transaction, link))
     }
 
     /// Counts one more message from a sender who is not approved.
