@@ -22,6 +22,7 @@ use tokio::time::{Instant, sleep};
 use crate::intake::{self, Events, Intake, Limits};
 
 mod contact;
+mod groups;
 mod keys;
 pub mod messages;
 mod recipients;
@@ -81,6 +82,7 @@ struct Server {
     lookups: usize,
     keys: keys::KeyServer,
     directory: recipients::Directory,
+    groups: groups::GroupServer,
 }
 
 struct Shared {

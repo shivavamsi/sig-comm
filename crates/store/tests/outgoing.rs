@@ -92,9 +92,10 @@ fn queue(
         id: send_id(number),
         event: event_of(number),
         approval: ApprovalId::from_bytes([3; 16]),
-        chat,
+        chat: chat.into(),
         expires: at(1_000),
         parts: &texts,
+        members: &[],
     };
     store.queue_send(link, &send, at(10))
 }
@@ -137,6 +138,7 @@ fn ended(
         reason,
         confirmed_parts: confirmed,
         total_parts: total,
+        members: None,
     }
 }
 
@@ -162,7 +164,7 @@ fn keeps_what_was_accepted_across_a_restart() {
         event: event_of(1),
         link,
         approval: ApprovalId::from_bytes([3; 16]),
-        chat: ALEX,
+        chat: ALEX.into(),
         queued: at(10),
         expires: at(1_000),
         total_parts: 2,
@@ -181,6 +183,7 @@ fn keeps_what_was_accepted_across_a_restart() {
         next_attempt: at(10),
         text: TextMessage::new(text.to_owned()).expect("a text"),
         styles: Vec::new(),
+        members: Vec::new(),
     })
     .collect();
     assert_eq!(kept, expected);
@@ -330,7 +333,7 @@ fn ends_the_sends_of_a_chat_that_have_nothing_at_signal() {
     hand_over(&mut store, link, 1, 0);
 
     store
-        .stop_chat_sends(link, ALEX, FailureReason::TimerActive)
+        .stop_chat_sends(link, ALEX.into(), FailureReason::TimerActive)
         .expect("stopped");
 
     assert_eq!(
@@ -374,7 +377,9 @@ fn stops_what_waits_for_a_contact_who_is_removed_or_suspended_and_erases_its_tex
     queue(&mut store, link, 1, ALEX, &["TEXT-FOR-ALEX"]).expect("accepted");
     queue(&mut store, link, 2, SAM, &["TEXT-FOR-SAM"]).expect("accepted");
 
-    store.remove_contact(link, ALEX, at(20)).expect("removed");
+    store
+        .remove_contact(link, OURS, ALEX, at(20))
+        .expect("removed");
     let seen = Identity::from_bytes(&[2; 33]).expect("an identity");
     store
         .suspend(link, OURS, SAM, seen, at(20))
@@ -572,7 +577,9 @@ fn forgets_how_a_contact_wrote_with_the_rest_of_their_chat() {
     let saved = store.attempt(link, |change| change.save(key, &[1]));
     assert_eq!(saved, Ok(Ok(())));
 
-    store.remove_contact(link, ALEX, at(20)).expect("removed");
+    store
+        .remove_contact(link, OURS, ALEX, at(20))
+        .expect("removed");
 
     let kept = store.attempt(link, |change| change.record(key));
     assert_eq!(kept, Ok(Ok(None)));

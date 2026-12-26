@@ -1,6 +1,7 @@
 //! What is written to a connected app unasked, and what the app takes over. Whether the app may
 //! still have it is decided again for every line.
 
+use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 use sig_comm_contract::notification::{
@@ -8,13 +9,18 @@ use sig_comm_contract::notification::{
 };
 use sig_comm_contract::rejection::Rejection;
 use sig_comm_core::assignment::AssignmentId;
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::delay::is_delayed;
+use sig_comm_core::group::Group;
+use sig_comm_core::limits::GROUP_ASKING_PAUSE;
+use sig_comm_core::link::Moment;
 use sig_comm_core::replay::{Next, Replay};
 use sig_comm_core::send_state::SendOutcome;
 use sig_comm_core::text_message::{EventId, IncomingEvent};
 use sig_comm_store::{AppResult, LinkRecord, Owed, Owner, Store, StoreError};
 
 use super::apps::SessionKey;
+use super::groups::Memberships;
 use super::{DaemonState, Operation};
 
 fn milliseconds(time: SystemTime) -> u64 {
@@ -28,6 +34,43 @@ pub(super) fn unusable(_cause: StoreError) -> Rejection {
     Rejection::Unavailable
 }
 
+/// The chat as the app is told of it, when its sender may still be heard in it.
+struct Heard {
+    kind: ChatKind,
+    chat_id: String,
+    chat: String,
+    sender_alias: Option<String>,
+}
+
+fn heard(
+    store: &Store,
+    link: &LinkRecord,
+    message: &IncomingEvent,
+) -> Result<Option<Heard>, StoreError> {
+    let ours = link.credentials.account;
+    let contact = store.contact(link.number, message.sender)?;
+    let Some(group) = store.group_in_chat(link.number, message.chat)? else {
+        let contact = contact.filter(|contact| contact.approval == message.approval);
+        return Ok(contact.map(|contact| Heard {
+            kind: ChatKind::Direct,
+            chat_id: message.sender.to_string(),
+            chat: contact.name.to_string(),
+            sender_alias: Some(contact.name.to_string()),
+        }));
+    };
+    let is_member = !group.has_left
+        && group.approval == message.approval
+        && group.membership.has(ours)
+        && group.membership.has(message.sender);
+    let is_blocked = contact.is_none() && store.is_revoked(ours, message.sender)?;
+    Ok((is_member && !is_blocked).then(|| Heard {
+        kind: ChatKind::Group,
+        chat_id: group.id.to_string(),
+        chat: group.name.to_string(),
+        sender_alias: contact.map(|contact| contact.name.to_string()),
+    }))
+}
+
 /// Nothing when the chat is no longer trusted as it was when the message was taken in.
 fn message_notice(
     store: &Store,
@@ -35,26 +78,43 @@ fn message_notice(
     message: &IncomingEvent,
     now: Option<SystemTime>,
 ) -> Result<Option<Notification>, StoreError> {
-    let contact = store.contact(link.number, message.sender)?;
-    let Some(contact) = contact.filter(|contact| contact.approval == message.approval) else {
+    let Some(heard) = heard(store, link, message)? else {
         return Ok(None);
     };
     if store.is_suspended(link.credentials.account, message.sender)? {
         return Ok(None);
     }
-    let sender = message.sender.to_string();
     Ok(Some(Notification::Message(MessageNotice {
         event_id: message.id.to_string(),
-        chat_kind: ChatKind::Direct,
-        chat_id: sender.clone(),
-        chat: contact.name.to_string(),
-        sender_id: sender,
-        sender_alias: Some(contact.name.to_string()),
+        chat_kind: heard.kind,
+        chat_id: heard.chat_id,
+        chat: heard.chat,
+        sender_id: message.sender.to_string(),
+        sender_alias: heard.sender_alias,
         text: message.text.as_str().to_owned(),
         sent_at_ms: message.sent_at.map(milliseconds),
         received_at_ms: milliseconds(message.received_at),
         delayed: is_delayed(message.sent_at, message.received_at, now),
     })))
+}
+
+/// The group messages that wait, as each is written only while Signal's word on the members
+/// holds. Signal is asked about their groups.
+fn held_back(
+    memberships: &mut Memberships,
+    groups: &[Group],
+    owed_chats: Vec<(EventId, ChatId)>,
+    now: Moment,
+) -> BTreeSet<EventId> {
+    let mut held = BTreeSet::new();
+    for (event, chat) in owed_chats {
+        let group = groups.iter().find(|group| group.id.chat() == chat);
+        if let Some(group) = group.filter(|group| !memberships.of(group.id).holds(now)) {
+            memberships.want(group.id, now, GROUP_ASKING_PAUSE);
+            held.insert(event);
+        }
+    }
+    held
 }
 
 fn delivery_notice(result: &AppResult) -> Notification {
@@ -71,8 +131,8 @@ fn delivery_notice(result: &AppResult) -> Notification {
         reason: ended.reason.map(|reason| reason.name().to_owned()),
         confirmed_parts: ended.confirmed_parts,
         total_parts: ended.total_parts,
-        accepted_members: None,
-        total_members: None,
+        accepted_members: ended.members.map(|members| u32::from(members.accepted)),
+        total_members: ended.members.map(|members| u32::from(members.total)),
     })
 }
 
@@ -121,6 +181,7 @@ impl DaemonState {
         replay: &mut Replay,
     ) -> Result<Option<Vec<u8>>, Rejection> {
         let now = self.is_time_confirmed().then(|| self.clock.now());
+        let moment = self.moment();
         let assignments = self.assignments_of(session)?;
         let Operation::Running {
             store,
@@ -132,7 +193,15 @@ impl DaemonState {
         };
         let owner = owner(session, &assignments);
         let owed = store.owed(link.number, &owner).map_err(unusable)?;
-        while let Some(next) = replay.next(&owed) {
+        // A group message is written only while Signal's word on the members holds.
+        let groups = store.groups(link.number).map_err(unusable)?;
+        let held = if groups.is_empty() {
+            BTreeSet::new()
+        } else {
+            let owed_chats = store.owed_chats(link.number, &owner).map_err(unusable)?;
+            held_back(&mut self.memberships, &groups, owed_chats, moment)
+        };
+        while let Some(next) = replay.next(&owed, &held) {
             let event = match next {
                 Next::ReplayEnd => {
                     return Ok(Some(notification_line(&Notification::ReplayEnd {})));

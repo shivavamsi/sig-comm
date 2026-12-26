@@ -22,6 +22,10 @@ libsignal-net = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c
 libsignal-net-chat = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
 libsignal-protocol = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
 libsignal-provisioning = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
+zkgroup = { git = "https://github.com/signalapp/libsignal", rev = "b248c7c0fff748b3a105cdd224e9205144996b6c" }
+hyper = { version = "=1.10.1", features = ["client", "http1"] }
+http-body-util = "=0.1.3"
+hyper-util = { version = "=0.1.20", features = ["tokio"] }
 base64 = "=0.22.1"
 log = { version = "=0.4.33", features = ["std"] }
 nix = { version = "=0.32.0", default-features = false, features = ["fs", "net", "socket", "time", "user"] }
@@ -40,6 +44,8 @@ tokio = { version = "=1.54.1", features = ["io-util", "macros", "net", "rt", "si
 unicode-segmentation = "=1.13.3"
 toml = { version = "=1.1.2", default-features = false, features = ["parse", "serde", "std"] }
 toml_edit = { version = "=0.25.12", default-features = false, features = ["parse"] }
+# Only to name the type libsignal's sender key store takes.
+uuid = "=1.23.4"
 
 [workspace.lints.rust]
 # The constitution (VIII) forbids lints that demand documentation comments.
@@ -87,6 +93,15 @@ while_float = "warn"
 [profile.release]
 overflow-checks = true
 panic = "unwind"
+
+# Debug information was most of the build. File and line in a panic are kept. For a debugger, which also
+# wants variables, build with CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
+# Dependencies are not stepped through.
+[profile.dev.package."*"]
+debug = false
 
 # Unoptimized, these make the tests that renew keys over 90 simulated days take minutes.
 [profile.dev.package]

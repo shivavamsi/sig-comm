@@ -30,13 +30,16 @@ impl Replay {
         }
     }
 
-    /// What to write now, given all that is still owed in the order it was saved.
-    pub fn next(&mut self, owed: &[EventId]) -> Option<Next> {
+    /// What to write now, given all that is still owed in the order it was saved, and what of it
+    /// may not be written yet.
+    pub fn next(&mut self, owed: &[EventId], held: &BTreeSet<EventId>) -> Option<Next> {
         let still_owed: BTreeSet<EventId> = owed.iter().copied().collect();
         self.written.retain(|event| still_owed.contains(event));
         let is_replaying = !self.has_ended;
         let due = owed.iter().find(|&event| {
-            !self.written.contains(event) && (!is_replaying || self.waited.contains(event))
+            !self.written.contains(event)
+                && !held.contains(event)
+                && (!is_replaying || self.waited.contains(event))
         });
         if let Some(&event) = due {
             self.written.insert(event);

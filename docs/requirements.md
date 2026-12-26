@@ -147,7 +147,7 @@ Signal account  <-->  sig-commd (_sigcomm)  <-->  local apps via Unix socket
 ```text
 sig-comm status
 sudo sig-comm link
-sudo sig-comm pending
+sudo sig-comm pending [<aci>]
 sudo sig-comm trust contact <+number|aci> --as <alias>
 sudo sig-comm verify <alias>
 sudo sig-comm trust group <group-id> --as <alias>

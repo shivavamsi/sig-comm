@@ -148,7 +148,7 @@ fn removes_only_the_contact_and_keeps_their_suspension() {
         .expect("saved");
 
     store
-        .remove_contact(link, account(1), at(2))
+        .remove_contact(link, OURS, account(1), at(2))
         .expect("removed");
 
     assert_eq!(store.contacts(link), Ok(vec![contact(2, "sam")]));

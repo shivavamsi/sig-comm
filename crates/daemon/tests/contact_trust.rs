@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use sig_comm_contract::client::ControlClient;
 use sig_comm_contract::control::{Answer, Confirmation, Details, Request};
 use sig_comm_contract::trust::{
-    ContactEntry, ContactList, PendingEntry, PendingList, SafetyCheck, Verified,
+    ContactEntry, ContactList, PendingCheck, PendingEntry, PendingList, SafetyCheck, Verified,
 };
 use sig_comm_core::admission::DiscardReason;
 use sig_comm_core::host::{Caller, ROOT_USER};
@@ -214,6 +214,12 @@ fn trust(account_id: &str, alias: &str) -> Request {
     Request::TrustContact {
         account_id: account_id.to_owned(),
         alias: alias.to_owned(),
+    }
+}
+
+fn inspect(account_id: &str) -> Request {
+    Request::InspectPending {
+        account_id: account_id.to_owned(),
     }
 }
 
@@ -1105,7 +1111,7 @@ fn refuses_a_rename_it_cannot_make_and_changes_nothing() {
     let before = gateway.contacts();
 
     for (alias, new_alias, reason) in [
-        ("nobody", "alexa", "No contact has that name."),
+        ("nobody", "alexa", "No contact or group has that name."),
         ("alex", "sam", "That name is already used."),
         ("alex", "alex", "That name is already used."),
     ] {
@@ -1136,4 +1142,111 @@ fn refuses_a_rename_while_an_app_would_lose_the_chat_at_a_restart() {
     gateway.base.write_settings(&app("\"alex\", \"alexa\""));
     result_of(gateway.ask(rename("alex", "alexa")));
     assert_eq!(gateway.contacts()[0].alias, "alexa");
+}
+
+#[test]
+fn shows_the_safety_number_of_each_waiting_sender_and_trusts_nobody() {
+    let gateway = Gateway::new();
+    let mut sam = gateway.signal.contact(account(1));
+    let other = gateway.signal.contact(account(2));
+    gateway.settles(&sam.first_message());
+    gateway.settles(&other.first_message());
+    let inspected = |contact: &SimulatedContact| {
+        let answer = gateway.ask(inspect(&contact.account().to_string()));
+        PendingCheck::from_value(result_of(answer)).expect("a check")
+    };
+
+    for contact in [&sam, &other] {
+        let check = inspected(contact);
+        assert_eq!(check.account_id, contact.account().to_string());
+        assert_eq!(check.safety_number, expected_number(contact));
+    }
+
+    assert_eq!(gateway.contacts(), []);
+    assert_eq!(gateway.pending().len(), 2);
+    // A check made earlier confirms nothing: approval shows what Signal holds then.
+    let earlier = inspected(&sam).safety_number;
+    sam.change_identity();
+    let now = gateway
+        .approval(sam.account(), "sam")
+        .check
+        .safety_number
+        .clone();
+    assert_ne!(now, earlier);
+}
+
+#[test]
+fn inspects_only_an_account_that_waits_and_is_named_in_full() {
+    let gateway = Gateway::new();
+    gateway.approved(1, "alex");
+    let waiting = gateway.signal.contact(account(2));
+    gateway.settles(&waiting.first_message());
+    let lookups = gateway.signal.lookups();
+
+    for other in [account(1), account(3)] {
+        assert_eq!(
+            reason_of(gateway.ask(inspect(&other.to_string()))),
+            "That account has not written, or is already a contact."
+        );
+    }
+    let part: String = account(2).to_string().chars().take(8).collect();
+    assert_eq!(
+        reason_of(gateway.ask(inspect(&part))),
+        "That is not an account ID as `pending` shows it."
+    );
+    assert_eq!(gateway.signal.lookups(), lookups);
+}
+
+#[test]
+fn shows_no_number_when_the_identity_cannot_be_looked_up() {
+    let gateway = Gateway::new();
+    let waiting = gateway.signal.contact(account(1));
+    gateway.settles(&waiting.first_message());
+    gateway
+        .signal
+        .fail_next_lookup(IdentityFailure::Unreachable);
+
+    let answer = gateway.ask(inspect(&account(1).to_string()));
+
+    assert_eq!(reason_of(answer), "Signal could not be reached.");
+    assert_eq!(gateway.contacts(), []);
+}
+
+#[test]
+fn shows_no_number_of_a_sender_who_stopped_waiting_during_the_check() {
+    let gateway = Gateway::new();
+    let waiting = gateway.signal.contact(account(1));
+    gateway.settles(&waiting.first_message());
+    gateway.signal.delay_lookups(Duration::from_secs(1));
+    let lookups = gateway.signal.lookups();
+
+    let answer = thread::scope(|scope| {
+        let inspecting = scope.spawn(|| gateway.ask(inspect(&account(1).to_string())));
+        wait_until(|| gateway.signal.lookups() > lookups);
+        gateway.signal.delay_lookups(Duration::ZERO);
+        result_of(gateway.approval(account(1), "sam").accept());
+        inspecting.join().expect("answered")
+    });
+
+    assert_eq!(
+        reason_of(answer),
+        "That account has not written, or is already a contact."
+    );
+}
+
+#[test]
+fn checks_the_waiting_sender_again_after_a_restart() {
+    let mut gateway = Gateway::new();
+    let sender = gateway.signal.contact(account(1));
+    gateway.settles(&sender.first_message());
+    let before = result_of(gateway.ask(inspect(&account(1).to_string())));
+
+    gateway.stop();
+    gateway.start();
+
+    assert_eq!(
+        result_of(gateway.ask(inspect(&account(1).to_string()))),
+        before
+    );
+    assert_eq!(gateway.contacts(), []);
 }

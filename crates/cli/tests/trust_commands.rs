@@ -1,168 +1,21 @@
 #![allow(clippy::panic, reason = "a test fails by panicking")]
 
-use std::collections::VecDeque;
-use std::fs;
-use std::io::{self, BufRead, BufReader, Write};
-use std::net::Shutdown;
-use std::os::fd::BorrowedFd;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::thread::{self, JoinHandle};
+mod support;
 
 use sig_comm_cli::commands::{Outcome, list, pending, reload, rename, trust, untrust, verify};
-use sig_comm_cli::terminal::Terminal;
-use sig_comm_contract::client::{ClientError, ControlClient};
-use sig_comm_contract::control::{Answer, Details, to_line};
+use sig_comm_contract::client::ClientError;
+use sig_comm_contract::control::{Answer, Details};
 use sig_comm_contract::reload::{OneAttempt, Removal, RemovedApp, Withdrawal};
 use sig_comm_contract::status::{Facts, StatusReport};
 use sig_comm_contract::trust::{
-    ContactEntry, ContactList, PendingEntry, PendingList, SafetyCheck, Verified,
+    ContactEntry, ContactList, PendingCheck, PendingEntry, PendingList, SafetyCheck, Verified,
 };
-use sig_comm_core::health::DiskEncryption;
-use sig_comm_core::host::{Account, Caller, HostSystem, ProtectionFault};
+use support::admin::{ACCOUNT, Base, FakeTerminal, completed, converse, daemon, done};
 
-const ACCOUNT: &str = "1a2b3c4d-5e6f-7081-92a3-b4c5d6e7f809";
 const NUMBER: &str = "+14155550123";
 const SAFETY_NUMBER: &str = "300354477692869396892869876765458257569162576843440918079131";
 const GROUPED: &str =
     "30035 44776 92869 39689\n  28698 76765 45825 75691\n  62576 84344 09180 79131";
-
-/// The daemon is the test's own user.
-struct Trusting(u32);
-
-impl HostSystem for Trusting {
-    fn disk_encryption(&self) -> DiskEncryption {
-        DiskEncryption::Unknown
-    }
-
-    fn caller(&self, _connection: BorrowedFd<'_>) -> Caller {
-        Caller::User(self.0)
-    }
-
-    fn account(&self, _user_id: u32) -> Account {
-        Account::Unknown
-    }
-
-    fn open_protected_file(&self, _path: &Path) -> Result<fs::File, ProtectionFault> {
-        Err(ProtectionFault::Unavailable)
-    }
-
-    fn has_usable_network(&self) -> bool {
-        true
-    }
-}
-
-struct Base(PathBuf);
-
-impl Base {
-    fn new() -> Self {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let number = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("sc-t{}-{number}", std::process::id()));
-        fs::create_dir_all(path.join("run")).expect("folders");
-        Self(path)
-    }
-
-    fn socket(&self) -> PathBuf {
-        self.0.join("run/control.sock")
-    }
-
-    fn run(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_sig-comm"))
-            .arg("--base-folder")
-            .arg(&self.0)
-            .args(arguments)
-            .output()
-            .expect("the program runs")
-    }
-}
-
-impl Drop for Base {
-    fn drop(&mut self) {
-        let _ignored = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// A daemon stand-in. It gives one answer for each line from the client, and reports the lines it
-/// was sent.
-fn daemon(socket: &Path, answers: Vec<Answer>) -> JoinHandle<Vec<String>> {
-    let listener = UnixListener::bind(socket).expect("bound");
-    thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accepted");
-        let mut lines = BufReader::new(stream.try_clone().expect("cloned")).lines();
-        let mut received = Vec::new();
-        for answer in answers {
-            let Some(Ok(line)) = lines.next() else {
-                return received;
-            };
-            received.push(line);
-            send(&mut stream, &answer);
-        }
-        let _left = stream.shutdown(Shutdown::Write);
-        received.extend(lines.map_while(Result::ok));
-        received
-    })
-}
-
-fn send(stream: &mut UnixStream, answer: &Answer) {
-    // The client may have left.
-    let _left = stream.write_all(&to_line(answer));
-}
-
-struct FakeTerminal {
-    is_interactive: bool,
-    written: String,
-    typed: VecDeque<&'static str>,
-}
-
-impl FakeTerminal {
-    fn typing(typed: &[&'static str]) -> Self {
-        Self {
-            is_interactive: true,
-            written: String::new(),
-            typed: typed.iter().copied().collect(),
-        }
-    }
-}
-
-impl Terminal for FakeTerminal {
-    fn is_interactive(&self) -> bool {
-        self.is_interactive
-    }
-
-    fn write(&mut self, text: &str) -> io::Result<()> {
-        self.written.push_str(text);
-        Ok(())
-    }
-
-    fn read_line(&mut self) -> Option<String> {
-        self.typed.pop_front().map(|line| format!("{line}\n"))
-    }
-}
-
-/// Runs a command against a daemon that gives these answers, and reports what it was sent.
-fn converse<Run>(answers: Vec<Answer>, command: Run) -> (Result<Outcome, ClientError>, Vec<String>)
-where
-    Run: FnOnce(&mut ControlClient) -> Result<Outcome, ClientError>,
-{
-    let base = Base::new();
-    let served = daemon(&base.socket(), answers);
-    let user = fs::metadata(&base.0).map(|folder| {
-        use std::os::unix::fs::MetadataExt;
-        folder.uid()
-    });
-    let user = user.expect("a folder");
-    let mut client = ControlClient::connect(&base.socket(), user, &Trusting(user)).expect("daemon");
-    let outcome = command(&mut client);
-    drop(client);
-    (outcome, served.join().expect("served"))
-}
-
-fn done(result: Details) -> Answer {
-    Answer::Ok { result }
-}
 
 fn asking(is_suspended: bool) -> Answer {
     let check = SafetyCheck {
@@ -192,13 +45,6 @@ fn verified(has_resumed: bool) -> Answer {
         has_resumed,
     };
     done(result.into_value())
-}
-
-fn completed(outcome: Result<Outcome, ClientError>) -> String {
-    match outcome {
-        Ok(Outcome::Completed(text)) => text,
-        other => panic!("not completed: {other:?}"),
-    }
 }
 
 fn refused(outcome: Result<Outcome, ClientError>) -> String {
@@ -383,6 +229,7 @@ fn says_who_waits_and_what_to_do_about_it() {
             waiting(7_200, 2),
             waiting(260_000, 9),
         ],
+        groups: Vec::new(),
     };
 
     let (outcome, received) = converse(vec![done(answer.into_value())], pending::run);
@@ -395,8 +242,39 @@ fn says_who_waits_and_what_to_do_about_it() {
              {ACCOUNT}  3 messages, last 10 min ago\n\
              {ACCOUNT}  2 messages, last 2 h ago\n\
              {ACCOUNT}  9 messages, last 3 days ago\n\
+             No names are shown, because sig-comm opens no stranger's message.\n\
+             To check who one is: sudo sig-comm pending <account ID>\n\
              Next: sudo sig-comm trust contact <account ID> --as <name>\n"
         )
+    );
+}
+
+#[test]
+fn shows_a_waiting_senders_safety_number_and_how_to_compare_it() {
+    let check = PendingCheck {
+        account_id: ACCOUNT.to_owned(),
+        safety_number: "123450".repeat(10),
+    };
+
+    let (outcome, received) = converse(vec![done(check.into_value())], |client| {
+        pending::inspect(client, ACCOUNT)
+    });
+
+    let asked = format!(r#"{{"command":"inspect_pending","account_id":"{ACCOUNT}"}}"#);
+    assert_eq!(received, [asked]);
+    let text = completed(outcome);
+    assert!(text.starts_with(&format!(
+        "Account ID: {ACCOUNT}\nSafety number:\n  12345 01234 "
+    )));
+    assert!(text.contains("View Safety Number"), "{text}");
+    assert!(
+        text.contains("If any digit differs, or you cannot check"),
+        "{text}"
+    );
+    assert!(text.contains("Nothing was changed."), "{text}");
+    assert!(
+        text.contains(&format!("trust contact {ACCOUNT} --as <name>")),
+        "{text}"
     );
 }
 
@@ -404,6 +282,7 @@ fn says_who_waits_and_what_to_do_about_it() {
 fn lists_contacts_and_marks_the_suspended() {
     let answer = ContactList {
         contacts: vec![contact("alex", false), contact("sam", true)],
+        ..ContactList::default()
     };
 
     let (outcome, received) = converse(vec![done(answer.into_value())], list::run);
@@ -422,12 +301,15 @@ fn lists_contacts_and_marks_the_suspended() {
 fn says_when_there_is_nobody_to_show() {
     let nobody = PendingList {
         pending: Vec::new(),
+        groups: Vec::new(),
     };
     let (outcome, _) = converse(vec![done(nobody.into_value())], pending::run);
     assert_eq!(completed(outcome), "Nobody is waiting for approval.\n");
 
     let none = ContactList {
         contacts: Vec::new(),
+        groups: Vec::new(),
+        suspended_members: Vec::new(),
     };
     let (outcome, _) = converse(vec![done(none.into_value())], list::run);
     assert_eq!(completed(outcome), "No contacts are trusted.\n");
@@ -501,6 +383,7 @@ fn shows_control_characters_as_text() {
     };
     let answer = ContactList {
         contacts: vec![entry],
+        ..ContactList::default()
     };
 
     let (outcome, _) = converse(vec![done(answer.into_value())], list::run);
@@ -532,6 +415,7 @@ fn ends_without_an_answer_when_the_daemon_says_something_else() {
 fn runs_each_command_from_the_command_line() {
     let waiting = PendingList {
         pending: Vec::new(),
+        groups: Vec::new(),
     };
     for (arguments, answer, sent, shown) in [
         (
@@ -542,7 +426,7 @@ fn runs_each_command_from_the_command_line() {
         ),
         (
             &["list"],
-            done(ContactList { contacts: vec![] }.into_value()),
+            done(ContactList::default().into_value()),
             r#"{"command":"list"}"#,
             "No contacts",
         ),

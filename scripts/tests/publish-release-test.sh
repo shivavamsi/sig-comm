@@ -39,6 +39,11 @@ case "$1 $2" in
     *) echo "unexpected gh command $*" >&2; exit 1 ;;
 esac
 FAKE
+cat > "$fixture/bin/zip" <<'FAKE'
+#!/bin/bash
+[[ $failure != archive ]] || { echo 'not a zip' > "$2"; exit 0; }
+exec /usr/bin/zip "$@"
+FAKE
 cat > "$fixture/bin/uname" <<'FAKE'
 #!/bin/bash
 if [[ $failure == platform ]]; then echo Linux
@@ -82,11 +87,11 @@ publish v0.1.0 2222222222222222222222222222222222222222
 test "$(wc -l < "$fixture/tags")" -eq 1
 ! grep -q -- '--prerelease' "$fixture/calls" || exit 1
 grep -q 'release create v0.1.0 ' "$fixture/calls"
-for failure in platform missing source moved build evidence upload exists denied; do
+for failure in platform missing source moved build archive evidence upload exists denied; do
     if publish v0.1.0; then echo "accepted $failure" >&2; exit 1; fi
     [[ $failure == upload || ! -s "$fixture/calls" ]]
     case "$failure" in
-        platform|missing|source|build|evidence) test ! -s "$fixture/tags" ;;
+        platform|missing|source|build|archive|evidence) test ! -s "$fixture/tags" ;;
         *) test "$(wc -l < "$fixture/tags")" -eq 1 ;;
     esac
 done

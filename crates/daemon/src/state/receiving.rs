@@ -6,10 +6,14 @@ use std::time::{Duration, SystemTime};
 use sig_comm_core::account::RecordKind;
 use sig_comm_core::admission::{Admission, DiscardReason, Meaning, admit};
 use sig_comm_core::assignment::{Assignment, Routes};
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::delivery_identity::ServerId;
-use sig_comm_core::limits::MAXIMUM_TEXT_BYTES;
-use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::group::{Group, GroupId, GroupKey, Hearing, hearing, member_standing};
+use sig_comm_core::limits::{
+    GROUP_ASKING_PAUSE, GROUP_ASKING_PAUSE_FOR_STRANGERS, LONGEST_GROUP_WAIT, MAXIMUM_TEXT_BYTES,
+};
+use sig_comm_core::link::{AccountId, LinkNumber, Moment};
 use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::name::Name;
 use sig_comm_core::protocol_error::{ProtocolFailure, StepFailure};
@@ -18,19 +22,22 @@ use sig_comm_core::protocol_records::{
 };
 use sig_comm_core::repair::{Remedy, remedy};
 use sig_comm_core::signal_service::Envelope;
-use sig_comm_core::text_message::{EventId, IncomingEvent};
-use sig_comm_core::trust::{Contact, Identity, Standing, standing};
+use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
+use sig_comm_core::trust::{ApprovalId, Contact, Identity, Standing, standing};
 use sig_comm_platform::random::random_bytes;
-use sig_comm_signal::content::{self, Writer};
+use sig_comm_signal::content::{self, GroupContext, Reading, Writer};
 use sig_comm_signal::envelope::{Address, Form, FromDevice, Origin, open};
+use sig_comm_signal::groups::group_id;
 use sig_comm_signal::identity::public_identity;
+use sig_comm_signal::sender::Sender;
 use sig_comm_signal::sessions::{
-    Peer, RetryRequest, Us, archive_if_current, decrypt, read_retry_request, retry_request,
-    set_aside,
+    Peer, RetryRequest, Us, archive_if_current, decrypt, decrypt_group, read_retry_request,
+    retry_request, set_aside, take_sender_key,
 };
-use sig_comm_store::{LinkChange, LinkRecord, StoreError};
+use sig_comm_store::{LinkChange, LinkRecord, Store, StoreError};
 
 use super::apps::Shares;
+use super::groups::Memberships;
 use super::{DaemonState, Operation};
 use crate::log_files::record;
 use crate::panic_hook::contain;
@@ -49,22 +56,65 @@ enum Correspondent {
     Contact(Contact),
     /// Another device of our account, which presents our own identity.
     OurDevice(Identity),
+    /// No contact, but a confirmed member of an approved group, who is heard only in groups.
+    Member(Identity),
 }
 
 impl Correspondent {
     const fn identity(&self) -> Identity {
         match self {
             Self::Contact(contact) => contact.identity,
-            Self::OurDevice(identity) => *identity,
+            Self::OurDevice(identity) | Self::Member(identity) => *identity,
         }
     }
 
     const fn writer(&self) -> Writer {
         match self {
-            Self::Contact(_) => Writer::Contact,
+            Self::Contact(_) | Self::Member(_) => Writer::Contact,
             Self::OurDevice(_) => Writer::OurDevice,
         }
     }
+}
+
+/// What someone who is no contact is let in as.
+enum Gate {
+    /// A confirmed member of an approved group.
+    Member(Identity),
+    /// Nobody we know of.
+    Stranger,
+    /// Signal has to be asked first, and the message waits.
+    Wait,
+    /// Refused without being decrypted, and counted under this.
+    Refused(DiscardReason),
+    /// A member who now shows another identity.
+    Changed(Identity),
+}
+
+/// What a listed member's message is judged as. `None` while no list that has them can be relied
+/// on.
+fn listed_gate(
+    store: &Store,
+    ours: AccountId,
+    sender: Sender,
+    is_confirmed: bool,
+) -> Result<Option<Gate>, StoreError> {
+    if store.is_revoked(ours, sender.account)? || store.is_suspended(ours, sender.account)? {
+        return Ok(Some(Gate::Refused(DiscardReason::Withdrawn)));
+    }
+    let pinned = store.member_identity(ours, sender.account)?;
+    if let Standing::Changed(seen) = member_standing(pinned, false, sender.identity) {
+        return Ok(Some(Gate::Changed(seen)));
+    }
+    Ok(is_confirmed.then(|| match pinned.or(sender.identity) {
+        Some(identity) => Gate::Member(identity),
+        None => Gate::Refused(DiscardReason::Unreadable),
+    }))
+}
+
+/// Whether a message that arrived then may still wait for Signal to say who is in a group.
+fn may_still_wait(arrived: SystemTime, now: SystemTime) -> bool {
+    now.duration_since(arrived)
+        .map_or(true, |age| age < LONGEST_GROUP_WAIT)
 }
 
 /// A message that is to be read, from someone who may be heard.
@@ -116,29 +166,44 @@ fn note_address(
     }
 }
 
-/// Runs the session step, and says what the message amounts to.
-fn meaning_of(
+/// Runs the session step, and says what the message holds.
+fn reading_of(
     change: &mut LinkChange<'_, '_>,
     us: Us,
     heard: &Heard,
-) -> Result<Meaning, StepFailure> {
+) -> Result<Reading, StepFailure> {
     let device = PeerDevice {
         account: heard.from.sender.account,
         device: heard.from.device,
     };
-    let discarded = |reason| Meaning::Discard {
-        reason,
-        timer: None,
+    let alone = |meaning| Reading {
+        meaning,
+        group: None,
+        sender_key: None,
     };
+    let unreadable = alone(Meaning::Discard {
+        reason: DiscardReason::Unreadable,
+        timer: None,
+    });
+    let writer = heard.correspondent.writer();
     Ok(match heard.from.form {
-        Form::Group => discarded(DiscardReason::Unsupported),
+        Form::Group => {
+            let plaintext = decrypt_group(change, device, &heard.from.content)?;
+            let reading = content::read(&plaintext, heard.sent_milliseconds, writer);
+            // What is encrypted for a group has to say which.
+            if reading.group.is_some() || matches!(reading.meaning, Meaning::Control { .. }) {
+                reading
+            } else {
+                unreadable
+            }
+        }
         // A request to send again is Signal's housekeeping. Nothing else comes unencrypted.
         Form::Plaintext => match read_retry_request(&heard.from.content) {
             Some(asked) => {
                 heed_resend_request(change, us, device, &asked)?;
-                Meaning::Control { timer: None }
+                alone(Meaning::Control { timer: None })
             }
-            None => discarded(DiscardReason::Unreadable),
+            None => unreadable,
         },
         Form::Session(kind) => {
             let peer = Peer {
@@ -149,10 +214,43 @@ fn meaning_of(
             if matches!(heard.correspondent, Correspondent::Contact(_)) {
                 note_address(change, us.identity, device.account)?;
             }
-            let writer = heard.correspondent.writer();
             content::read(&plaintext, heard.sent_milliseconds, writer)
         }
     })
+}
+
+/// Keeps what a sender's later messages to groups are read with, and holds a member who is no
+/// contact to the identity they were first read with.
+fn keep_keys(
+    change: &mut LinkChange<'_, '_>,
+    ours: AccountId,
+    heard: &Heard,
+    sender_key: Option<&[u8]>,
+) -> Result<(), StepFailure> {
+    let device = PeerDevice {
+        account: heard.from.sender.account,
+        device: heard.from.device,
+    };
+    if let Correspondent::Member(identity) = heard.correspondent
+        && change
+            .member_identity(ours, device.account)
+            .map_err(unsaved)?
+            .is_none()
+    {
+        change
+            .save_member_identity(ours, device.account, identity)
+            .map_err(unsaved)?;
+    }
+    let (Some(key), Correspondent::Contact(_) | Correspondent::Member(_)) =
+        (sender_key, &heard.correspondent)
+    else {
+        return Ok(());
+    };
+    match take_sender_key(change, device, key) {
+        // What is no key is left aside, and costs the message nothing.
+        Ok(()) | Err(StepFailure::Protocol(_)) => Ok(()),
+        Err(failure) => Err(failure),
+    }
 }
 
 /// Keeps the newest timer of a direct chat with a contact.
@@ -188,21 +286,28 @@ enum Repair {
     Ask(Vec<u8>),
 }
 
-/// Only a contact is ever asked, and only within their allowance.
+/// Only a contact or a confirmed member of an approved group is ever asked, and only within their
+/// allowance.
 fn repair(
     change: &mut LinkChange<'_, '_>,
     identity: OurIdentity,
     heard: &Heard,
     failure: ProtocolFailure,
 ) -> Result<Repair, StoreError> {
-    let (Correspondent::Contact(_), Form::Session(kind), Some(sent)) = (
+    let (
+        Correspondent::Contact(_) | Correspondent::Member(_),
+        Form::Session(_) | Form::Group,
+        Some(sent),
+    ) = (
         &heard.correspondent,
         heard.from.form,
         heard.sent_milliseconds,
-    ) else {
+    )
+    else {
         return Ok(Repair::NotCalledFor);
     };
-    let Some(request) = retry_request(&heard.from.content, kind, sent, heard.from.device) else {
+    let form = heard.from.form;
+    let Some(request) = retry_request(&heard.from.content, form, sent, heard.from.device) else {
         return Ok(Repair::NotCalledFor);
     };
     let device = PeerDevice {
@@ -215,7 +320,10 @@ fn repair(
         Remedy::Discard if failure == ProtocolFailure::Repairable => return Ok(Repair::UsedUp),
         Remedy::Discard | Remedy::Suspend => return Ok(Repair::NotCalledFor),
     }
-    set_aside(change, identity, device).map_err(|_noted| StoreError::Unavailable)?;
+    // A group message was not read in the session, which therefore stays.
+    if matches!(form, Form::Session(_)) {
+        set_aside(change, identity, device).map_err(|_noted| StoreError::Unavailable)?;
+    }
     change.save_repair_history(device.account, &history)?;
     Ok(Repair::Ask(request))
 }
@@ -247,6 +355,10 @@ enum Placed {
     Saved(Vec<Name>),
     /// Its app's share of the room is used up, so it waits at Signal.
     NoRoom(Name),
+    /// Signal has to say who is in this group first, so the message waits.
+    Unconfirmed(GroupId),
+    /// Written in a group that is not approved, which may now wait for approval.
+    Unapproved(GroupId, GroupKey),
 }
 
 /// The time that so many milliseconds since 1970 name.
@@ -255,25 +367,25 @@ fn time_of(milliseconds: u64) -> Option<SystemTime> {
 }
 
 /// The online assignments for this message and the reason to report if there are none.
+/// `listening` holds each connected app, with its one chat when it asked for only one.
 fn recipients_for<'a>(
     routes: &'a Routes,
-    sender: AccountId,
+    chat: ChatId,
     sent: Option<SystemTime>,
-    listening: &[Name],
+    listening: &[(Name, Option<ChatId>)],
 ) -> (Vec<&'a Assignment>, DiscardReason) {
     let mut reason = DiscardReason::Unassigned;
     let mut recipients = Vec::new();
-    for assignment in routes
-        .assignments
-        .iter()
-        .filter(|route| route.chat == sender)
-    {
+    for assignment in routes.assignments.iter().filter(|route| route.chat == chat) {
         if reason == DiscardReason::Unassigned {
             reason = DiscardReason::Withdrawn;
         }
         if !assignment.began_after(sent) {
             reason = DiscardReason::NoListener;
-            if listening.contains(&assignment.app) {
+            let is_listening = listening
+                .iter()
+                .any(|(app, only)| *app == assignment.app && only.is_none_or(|only| only == chat));
+            if is_listening {
                 recipients.push(assignment);
             }
         }
@@ -281,90 +393,238 @@ fn recipients_for<'a>(
     (recipients, reason)
 }
 
+/// What a message is judged by, besides what it says.
+struct Rules<'a> {
+    /// Our account, under which what is kept of members is found.
+    ours: AccountId,
+    limit: u32,
+    shares: Shares<'a>,
+    listening: &'a [(Name, Option<ChatId>)],
+    memberships: &'a Memberships,
+    now: Moment,
+}
+
+/// Counts a message that is not saved, for the apps that have its chat.
+fn count(
+    change: &mut LinkChange<'_, '_>,
+    routes: &Routes,
+    chat: ChatId,
+    reason: DiscardReason,
+    at: SystemTime,
+) -> Result<(), StepFailure> {
+    let apps: Vec<_> = routes
+        .assignments
+        .iter()
+        .filter(|route| route.chat == chat)
+        .map(|route| &route.app)
+        .collect();
+    change.count_discard(reason, &apps, at).map_err(unsaved)
+}
+
+/// The approved group a text was written in, when the sender may be heard through it. Otherwise
+/// the message is counted or has to wait, as `placed` then says.
+fn group_heard(
+    change: &mut LinkChange<'_, '_>,
+    heard: &Heard,
+    rules: &Rules<'_>,
+    id: GroupId,
+    revision: u32,
+    placed: &mut Placed,
+) -> Result<Option<Group>, StepFailure> {
+    let Some(group) = change.group(id).map_err(unsaved)? else {
+        return Ok(None);
+    };
+    let sender = heard.from.sender.account;
+    let confirmation = rules.memberships.of(id);
+    let reason = match hearing(
+        &group,
+        &confirmation,
+        sender,
+        rules.ours,
+        revision,
+        rules.now,
+    ) {
+        Hearing::Member => return Ok(Some(group)),
+        Hearing::Outsider => DiscardReason::NotAMember,
+        Hearing::Unconfirmed if may_still_wait(heard.arrived, rules.now.now) => {
+            *placed = Placed::Unconfirmed(id);
+            return Err(StepFailure::Records(RecordsFailure));
+        }
+        Hearing::Unconfirmed => DiscardReason::MembershipUnconfirmed,
+    };
+    count(
+        change,
+        rules.shares.routes,
+        id.chat(),
+        reason,
+        heard.arrived,
+    )?;
+    Ok(None)
+}
+
+/// The approved group a message may be heard in. `None` when it is to go no further, and what
+/// that calls for has been counted or noted in `placed`.
+fn group_of_message(
+    change: &mut LinkChange<'_, '_>,
+    heard: &Heard,
+    rules: &Rules<'_>,
+    context: GroupContext,
+    says_something: bool,
+    placed: &mut Placed,
+) -> Result<Option<Group>, StepFailure> {
+    let id = group_id(context.key);
+    if change.group(id).map_err(unsaved)?.is_some() {
+        return if says_something {
+            group_heard(change, heard, rules, id, context.revision, placed)
+        } else {
+            Ok(None)
+        };
+    }
+    if !matches!(heard.correspondent, Correspondent::Member(_)) {
+        *placed = Placed::Unapproved(id, context.key);
+    }
+    if says_something {
+        let reason = DiscardReason::GroupNotApproved;
+        change
+            .count_discard(reason, &[], heard.arrived)
+            .map_err(unsaved)?;
+    }
+    Ok(None)
+}
+
+/// Saves a text for each app that has its chat and is listening, or counts why none gets it.
+/// Says whether it was saved.
+fn save_for_apps(
+    change: &mut LinkChange<'_, '_>,
+    heard: &Heard,
+    rules: &Rules<'_>,
+    (chat, approval): (ChatId, ApprovalId),
+    text: TextMessage,
+    placed: &mut Placed,
+) -> Result<bool, StepFailure> {
+    let sent = heard.server_milliseconds.and_then(time_of);
+    let shares = rules.shares;
+    let (recipients, reason) = recipients_for(shares.routes, chat, sent, rules.listening);
+    let Some((first, others)) = recipients.split_first() else {
+        change
+            .count_discard(reason, &[], heard.arrived)
+            .map_err(unsaved)?;
+        return Ok(false);
+    };
+    let mut waiting = change.waiting_sizes().map_err(unsaved)?;
+    let bytes = text.as_str().len();
+    for assignment in &recipients {
+        if !shares.have_room(&assignment.app, &waiting, bytes) {
+            *placed = Placed::NoRoom(assignment.app.clone());
+            return Err(StepFailure::Records(RecordsFailure));
+        }
+        waiting.push(sig_comm_store::WaitingText {
+            sequence: 0,
+            chat,
+            assignment: Some(assignment.id),
+            bytes: u64::try_from(bytes).map_err(unsaved)?,
+        });
+    }
+    *placed = Placed::Saved(
+        recipients
+            .iter()
+            .filter(|assignment| shares.have_room(&assignment.app, &waiting, MAXIMUM_TEXT_BYTES))
+            .map(|assignment| assignment.app.clone())
+            .collect(),
+    );
+    let mut copies = Vec::with_capacity(others.len());
+    for assignment in others {
+        copies.push((
+            assignment.id,
+            EventId::from_bytes(random_bytes().map_err(unsaved)?),
+        ));
+    }
+    let event = IncomingEvent {
+        id: EventId::from_bytes(random_bytes().map_err(unsaved)?),
+        server_id: heard.server_id,
+        sender: heard.from.sender.account,
+        chat,
+        approval,
+        assignment: Some(first.id),
+        sent_at: heard.sent_milliseconds.and_then(time_of),
+        received_at: heard.arrived,
+        text,
+    };
+    change
+        .save_for_listeners(&event, &copies)
+        .map_err(unsaved)?;
+    Ok(true)
+}
+
 /// Saves what a message that was read amounts to.
 fn save(
     change: &mut LinkChange<'_, '_>,
     us: Us,
     heard: &Heard,
-    limit: u32,
-    shares: Shares<'_>,
-    listening: &[Name],
+    rules: &Rules<'_>,
     placed: &mut Placed,
 ) -> Result<(), StepFailure> {
-    let meaning = meaning_of(change, us, heard)?;
+    let Reading {
+        mut meaning,
+        group: context,
+        sender_key,
+    } = reading_of(change, us, heard)?;
+    keep_keys(change, rules.ours, heard, sender_key.as_deref())?;
     let sender = heard.from.sender.account;
     learn_timer(change, &meaning, sender).map_err(unsaved)?;
-    let accepted = change.accepted_times(sender).map_err(unsaved)?;
-    match admit(meaning, &accepted, heard.arrived, limit) {
-        Admission::Save(text, times) => {
-            // Only what a contact wrote can be a text for an app.
-            let Correspondent::Contact(contact) = &heard.correspondent else {
+    // Housekeeping and what our own phone sent are nothing to count or to deliver.
+    let says_something = matches!(meaning, Meaning::Text { .. } | Meaning::Discard { .. });
+    let group = match context {
+        None => None,
+        Some(context) => {
+            let found = group_of_message(change, heard, rules, context, says_something, placed)?;
+            // Without one the message goes no further.
+            let Some(group) = found else {
                 return Ok(());
             };
-            let sent = heard.server_milliseconds.and_then(time_of);
-            let (recipients, reason) = recipients_for(shares.routes, sender, sent, listening);
-            let Some((first, others)) = recipients.split_first() else {
-                return change
-                    .count_discard(reason, &[], heard.arrived)
-                    .map_err(unsaved);
+            Some(group)
+        }
+    };
+    let has_timer = group
+        .as_ref()
+        .is_some_and(|group| group.membership.timer_seconds > 0);
+    if has_timer && matches!(meaning, Meaning::Text { .. }) {
+        meaning = Meaning::Discard {
+            reason: DiscardReason::Disappearing,
+            timer: None,
+        };
+    }
+    let (chat, approval) = match (&group, &heard.correspondent) {
+        (Some(group), _) => (group.id.chat(), Some(group.approval)),
+        (None, Correspondent::Contact(contact)) => (ChatId::from(sender), Some(contact.approval)),
+        // Being a member of a group gives no direct chat.
+        (None, Correspondent::Member(_))
+            if says_something && matches!(heard.from.form, Form::Session(_)) =>
+        {
+            let reason = DiscardReason::NotAContact;
+            return change
+                .count_discard(reason, &[], heard.arrived)
+                .map_err(unsaved);
+        }
+        (None, _) => (ChatId::from(sender), None),
+    };
+    let accepted = change.accepted_times(sender).map_err(unsaved)?;
+    match admit(meaning, &accepted, heard.arrived, rules.limit) {
+        Admission::Save(text, times) => {
+            // Only what someone else wrote can be a text for an app.
+            let Some(approval) = approval else {
+                return Ok(());
             };
-            let mut waiting = change.waiting_sizes().map_err(unsaved)?;
-            let bytes = text.as_str().len();
-            for assignment in &recipients {
-                if !shares.have_room(&assignment.app, &waiting, bytes) {
-                    *placed = Placed::NoRoom(assignment.app.clone());
-                    return Err(StepFailure::Records(RecordsFailure));
-                }
-                waiting.push(sig_comm_store::WaitingText {
-                    sequence: 0,
-                    chat: sender,
-                    assignment: Some(assignment.id),
-                    bytes: u64::try_from(bytes).map_err(unsaved)?,
-                });
+            // Only what an app is given counts against its sender's allowance.
+            if save_for_apps(change, heard, rules, (chat, approval), text, placed)? {
+                change
+                    .save_accepted_times(sender, &times)
+                    .map_err(unsaved)?;
             }
-            *placed = Placed::Saved(
-                recipients
-                    .iter()
-                    .filter(|assignment| {
-                        shares.have_room(&assignment.app, &waiting, MAXIMUM_TEXT_BYTES)
-                    })
-                    .map(|assignment| assignment.app.clone())
-                    .collect(),
-            );
-            let mut copies = Vec::with_capacity(others.len());
-            for assignment in others {
-                copies.push((
-                    assignment.id,
-                    EventId::from_bytes(random_bytes().map_err(unsaved)?),
-                ));
-            }
-            let sent_at = heard.sent_milliseconds.and_then(time_of);
-            let event = IncomingEvent {
-                id: EventId::from_bytes(random_bytes().map_err(unsaved)?),
-                server_id: heard.server_id,
-                sender,
-                approval: contact.approval,
-                assignment: Some(first.id),
-                sent_at,
-                received_at: heard.arrived,
-                text,
-            };
-            change
-                .save_accepted_times(sender, &times)
-                .map_err(unsaved)?;
-            change.save_for_listeners(&event, &copies).map_err(unsaved)
+            Ok(())
         }
         Admission::Discard(reason) => {
-            let apps: Vec<_> = shares
-                .routes
-                .assignments
-                .iter()
-                .filter(|route| route.chat == sender)
-                .map(|route| &route.app)
-                .collect();
-            change
-                .count_discard(reason, &apps, heard.arrived)
-                .map_err(unsaved)
+            count(change, rules.shares.routes, chat, reason, heard.arrived)
         }
         Admission::Nothing => Ok(()),
     }
@@ -447,22 +707,42 @@ impl DaemonState {
                 return Ok(false);
             };
             Correspondent::OurDevice(identity)
-        } else {
-            let Some(contact) = store.contact(link, sender)? else {
-                return self.note_stranger(link, sender, delivery.server_id);
-            };
+        } else if let Some(contact) = store.contact(link, sender)? {
             let is_suspended = store.is_suspended(ours, sender)?;
             match standing(&contact, is_suspended, from.sender.identity) {
                 Standing::Trusted => Correspondent::Contact(contact),
-                Standing::Suspended => return self.withdraw(link, delivery.server_id, arrived),
+                Standing::Suspended => {
+                    let reason = DiscardReason::Withdrawn;
+                    return self.refuse(link, delivery.server_id, reason, arrived);
+                }
                 Standing::Changed(seen) => {
-                    let is_saved = self.deny(ours, sender, seen);
-                    // Until the suspension is saved, the message waits.
-                    return if is_saved {
-                        self.withdraw(link, delivery.server_id, arrived)
-                    } else {
-                        Ok(false)
-                    };
+                    return self.refuse_changed(
+                        link,
+                        ours,
+                        sender,
+                        seen,
+                        delivery.server_id,
+                        arrived,
+                    );
+                }
+            }
+        } else {
+            match self.gate(link, ours, from.sender, arrived)? {
+                Gate::Member(identity) => Correspondent::Member(identity),
+                Gate::Stranger => return self.note_stranger(link, sender, delivery.server_id),
+                Gate::Wait => return Ok(false),
+                Gate::Refused(reason) => {
+                    return self.refuse(link, delivery.server_id, reason, arrived);
+                }
+                Gate::Changed(seen) => {
+                    return self.refuse_changed(
+                        link,
+                        ours,
+                        sender,
+                        seen,
+                        delivery.server_id,
+                        arrived,
+                    );
                 }
             }
         };
@@ -477,24 +757,82 @@ impl DaemonState {
         self.read_and_save(delivery.addressed_to, &heard)
     }
 
-    fn listeners_for(&self, chat: AccountId) -> Vec<Name> {
+    /// Whether someone who is no contact may be heard through a group. Nobody else is decrypted.
+    fn gate(
+        &mut self,
+        link: LinkNumber,
+        ours: AccountId,
+        sender: Sender,
+        arrived: SystemTime,
+    ) -> Result<Gate, StoreError> {
+        let now = self.moment();
+        let Operation::Running { store, .. } = &self.operation else {
+            return Ok(Gate::Wait);
+        };
+        let mut groups = store.groups(link)?;
+        groups.retain(|group| !group.has_left);
+        let account = sender.account;
+        let is_listed = groups.iter().any(|group| group.membership.has(account));
+        // Someone in no list may have joined since Signal was last asked, in any of the groups.
+        groups.retain(|group| !is_listed || group.membership.has(account));
+        if is_listed {
+            let is_confirmed = groups
+                .iter()
+                .any(|group| self.memberships.of(group.id).holds(now));
+            if let Some(judged) = listed_gate(store, ours, sender, is_confirmed)? {
+                return Ok(judged);
+            }
+        }
+        let is_awaited =
+            may_still_wait(arrived, now.now) && self.ask_about(&groups, is_listed, now);
+        Ok(if is_awaited {
+            Gate::Wait
+        } else if is_listed {
+            Gate::Refused(DiscardReason::MembershipUnconfirmed)
+        } else {
+            Gate::Stranger
+        })
+    }
+
+    /// Has Signal asked about each group that is not confirmed, and says whether an answer that
+    /// could let the sender in is to come.
+    fn ask_about(&mut self, groups: &[Group], is_listed: bool, now: Moment) -> bool {
+        let pause = if is_listed {
+            GROUP_ASKING_PAUSE
+        } else {
+            GROUP_ASKING_PAUSE_FOR_STRANGERS
+        };
+        let mut is_awaited = false;
+        for group in groups {
+            if !self.memberships.of(group.id).holds(now) {
+                self.memberships.want(group.id, now, pause);
+                is_awaited |= is_listed || self.memberships.is_awaited(group.id);
+            }
+        }
+        is_awaited
+    }
+
+    /// Every connected app, with its one chat when it asked for only one.
+    fn listening(&self) -> Vec<(Name, Option<ChatId>)> {
         let directory = self.directory.borrow();
         self.listeners
             .iter()
             .filter_map(std::sync::Weak::upgrade)
-            .filter(|session| {
-                session.is_in(&directory) && session.chat.is_none_or(|(only, _)| only == chat)
-            })
-            .map(|session| session.app.clone())
+            .filter(|session| session.is_in(&directory))
+            .map(|session| (session.app.clone(), session.chat.map(|(only, _)| only)))
             .collect()
     }
 
     /// Changes the session and keeps what the message amounts to in one step, or neither.
     fn read_and_save(&mut self, address: Address, heard: &Heard) -> Result<bool, StoreError> {
-        let listening = self.listeners_for(heard.from.sender.account);
+        let listening = self.listening();
+        let now = self.moment();
         let mut placed = Placed::NotForAnApp;
         let Self {
-            operation, routes, ..
+            operation,
+            routes,
+            memberships,
+            ..
         } = self;
         let Operation::Running {
             settings,
@@ -505,11 +843,17 @@ impl DaemonState {
             return Ok(false);
         };
         let (link, us) = (active.number, addressed(active, address));
-        let limit = settings.sender_messages_per_minute();
-        let shares = Shares::new(routes, settings);
+        let rules = Rules {
+            ours: active.credentials.account,
+            limit: settings.sender_messages_per_minute(),
+            shares: Shares::new(routes, settings),
+            listening: &listening,
+            memberships,
+            now,
+        };
         let taken = store.take_in(link, |change| {
             match us {
-                Some(us) => save(change, us, heard, limit, shares, &listening, &mut placed)?,
+                Some(us) => save(change, us, heard, &rules, &mut placed)?,
                 None => change
                     .count_discard(DiscardReason::Unreadable, &[], heard.arrived)
                     .map_err(unsaved)?,
@@ -518,16 +862,7 @@ impl DaemonState {
                 .remember(heard.server_id, heard.arrived)
                 .map_err(unsaved)
         })?;
-        match placed {
-            Placed::NoRoom(app) => self.note_queue(app, true),
-            Placed::Saved(spare) if matches!(taken, Ok(())) => {
-                self.delivery_changes.send_replace(());
-                for app in spare {
-                    self.note_queue(app, false);
-                }
-            }
-            Placed::Saved(_) | Placed::NotForAnApp => {}
-        }
+        self.follow_up(placed, taken.is_ok(), link, now)?;
         match (taken, us) {
             (Ok(()) | Err(StepFailure::Protocol(ProtocolFailure::Duplicate)), _) => Ok(true),
             // Whatever the attempt changed is gone.
@@ -538,6 +873,39 @@ impl DaemonState {
             // What is written to neither identity runs no step that could fail so.
             (Err(StepFailure::Records(_) | StepFailure::Protocol(_)), _) => Ok(false),
         }
+    }
+
+    /// What is left to do for a message once what it amounts to is saved, or was not.
+    fn follow_up(
+        &mut self,
+        placed: Placed,
+        is_saved: bool,
+        link: LinkNumber,
+        now: Moment,
+    ) -> Result<(), StoreError> {
+        match placed {
+            Placed::NoRoom(app) => self.note_queue(app, true),
+            Placed::Saved(spare) if is_saved => {
+                self.delivery_changes.send_replace(());
+                for app in spare {
+                    self.note_queue(app, false);
+                }
+            }
+            Placed::Unconfirmed(group) => {
+                self.memberships.want(group, now, GROUP_ASKING_PAUSE);
+            }
+            Placed::Unapproved(group, key) if is_saved => {
+                if let Operation::Running { store, .. } = &mut self.operation {
+                    match store.note_pending_group(link, group, key, now.now) {
+                        // A group for which there is no room is noted by a later message.
+                        Ok(()) | Err(StoreError::Full) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+            Placed::Saved(_) | Placed::Unapproved(..) | Placed::NotForAnApp => {}
+        }
+        Ok(())
     }
 
     /// Counts a message that cannot be read, remembers it so that it is not taken again, and may
@@ -552,11 +920,12 @@ impl DaemonState {
         let Operation::Running { store, .. } = &mut self.operation else {
             return Ok(());
         };
+        let chat = ChatId::from(heard.from.sender.account);
         let apps: Vec<_> = self
             .routes
             .assignments
             .iter()
-            .filter(|route| route.chat == heard.from.sender.account)
+            .filter(|route| route.chat == chat)
             .map(|route| &route.app)
             .collect();
         let repaired = store.attempt(link, |change| {
@@ -587,20 +956,38 @@ impl DaemonState {
         Ok(true)
     }
 
-    /// Discards what a sender trusted no longer wrote, and remembers the delivery so that
-    /// verifying them later does not bring it back.
-    fn withdraw(
+    /// Discards what may not be read, and remembers the delivery so that trusting its sender
+    /// later does not bring it back.
+    fn refuse(
         &mut self,
         link: LinkNumber,
         id: ServerId,
+        reason: DiscardReason,
         at: SystemTime,
     ) -> Result<bool, StoreError> {
-        self.discard(DiscardReason::Withdrawn, at)?;
+        self.discard(reason, at)?;
         let Operation::Running { store, .. } = &mut self.operation else {
             return Ok(false);
         };
         store.remember_discarded(link, id, at)?;
         Ok(true)
+    }
+
+    /// Suspends a sender who shows another identity than before, and refuses the message.
+    fn refuse_changed(
+        &mut self,
+        link: LinkNumber,
+        ours: AccountId,
+        sender: AccountId,
+        seen: Identity,
+        id: ServerId,
+        at: SystemTime,
+    ) -> Result<bool, StoreError> {
+        // Until the suspension is saved, the message waits.
+        if !self.deny(ours, sender, seen) {
+            return Ok(false);
+        }
+        self.refuse(link, id, DiscardReason::Withdrawn, at)
     }
 
     /// Lists the sender, unless too many strangers were listed lately, and remembers the

@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use http::header::RETRY_AFTER;
 use http::{HeaderMap, HeaderName, Method, StatusCode, uri::PathAndQuery};
 use libsignal_net::chat::server_requests::ServerEvent;
 use libsignal_net::chat::ws::{EventListener, ListenerEvent};
@@ -24,13 +25,17 @@ use libsignal_net::infra::utils::no_network_change_events;
 use libsignal_net::infra::{EnableDomainFronting, OverrideNagleAlgorithm};
 use libsignal_protocol::{Aci, DeviceId};
 use sig_comm_core::account::{Credentials, NewLink};
+use sig_comm_core::group::GroupKey;
 use sig_comm_core::key_supply::{DeviceBundle, KeyCounts, KeyUpload};
-use sig_comm_core::limits::{MAXIMUM_LINKING_UNDELIVERED_BYTES, MAXIMUM_UNDELIVERED_BYTES};
+use sig_comm_core::limits::{
+    GROUP_ANSWER_TIME_LIMIT, MAXIMUM_LINKING_UNDELIVERED_BYTES, MAXIMUM_UNDELIVERED_BYTES,
+    SIGNAL_REQUEST_TIME_LIMIT,
+};
 use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::signal_service::{
-    ConnectFailure, ConnectionEvent, ConnectionLost, IdentityFailure, LinkFailure, RequestFailure,
-    SignalConnection, SignalRequests, SignalService,
+    ConnectFailure, ConnectionEvent, ConnectionLost, GroupFailure, GroupState, IdentityFailure,
+    LinkFailure, RequestFailure, SignalConnection, SignalRequests, SignalService,
 };
 use sig_comm_core::submission::{DeviceLookupFailure, Submission};
 use sig_comm_core::submission_answer::SubmissionAnswer;
@@ -38,8 +43,10 @@ use sig_comm_core::trust::{IDENTITY_BYTES, Identity};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at, timeout};
+use zkgroup::ServerPublicParams;
 
 use crate::devices;
+use crate::groups::{self, CredentialCache, GroupService, Reply};
 use crate::identity;
 use crate::intake::{self, Events, Intake, Limits};
 use crate::key_requests;
@@ -123,12 +130,20 @@ impl Line {
     }
 }
 
+/// What reading a group needs beside the connection for messages.
+struct Groups {
+    names: DnsResolver,
+    params: ServerPublicParams,
+    credentials: CredentialCache,
+}
+
 /// Signal's production service. Nothing can point it elsewhere or relax how it is verified.
 pub struct SignalNetwork {
     messages: Line,
     /// Apart, so that messages waiting for room do not hold up linking and lookups.
     requests: Line,
     names: DnsResolver,
+    groups: Arc<Groups>,
     limits: Limits,
     user_agent: UserAgent,
 }
@@ -150,13 +165,19 @@ impl Default for SignalNetwork {
 impl SignalNetwork {
     #[must_use]
     pub fn new() -> Self {
+        let names = DnsResolver::new_with_static_fallback(
+            PROD.static_fallback(StaticIpOrder::HARDCODED),
+            &no_network_change_events(),
+        );
         Self {
             messages: Line::reading_at_most(MAXIMUM_UNDELIVERED_BYTES),
             requests: Line::reading_at_most(MAXIMUM_LINKING_UNDELIVERED_BYTES),
-            names: DnsResolver::new_with_static_fallback(
-                PROD.static_fallback(StaticIpOrder::HARDCODED),
-                &no_network_change_events(),
-            ),
+            groups: Arc::new(Groups {
+                names: names.clone(),
+                params: groups::production_params(),
+                credentials: CredentialCache::default(),
+            }),
+            names,
             limits: Limits::default(),
             user_agent: UserAgent::with_libsignal_version(concat!(
                 "sig-comm/",
@@ -189,6 +210,7 @@ impl SignalNetwork {
             chat,
             events,
             Arc::clone(&self.messages.budget),
+            Arc::clone(&self.groups),
         ))
     }
 
@@ -263,7 +285,12 @@ impl SignalNetwork {
         let listener = listener(intake, Arc::clone(&self.messages.budget), Handle::current());
         let (chat, remote) = ChatConnection::new_fake(Handle::current(), listener, options);
         (
-            ChatLink::new(chat, events, Arc::clone(&self.messages.budget)),
+            ChatLink::new(
+                chat,
+                events,
+                Arc::clone(&self.messages.budget),
+                Arc::clone(&self.groups),
+            ),
             remote,
         )
     }
@@ -342,6 +369,7 @@ impl SignalService for SignalNetwork {
             chat,
             events,
             Arc::clone(&self.messages.budget),
+            Arc::clone(&self.groups),
         ))
     }
 
@@ -457,6 +485,7 @@ fn listener(mut intake: Intake, budget: Arc<ReadBudget>, runtime: Handle) -> Eve
 pub struct ChatRequests {
     chat: Arc<ChatConnection>,
     budget: Arc<ReadBudget>,
+    groups: Arc<Groups>,
 }
 
 impl fmt::Debug for ChatRequests {
@@ -501,6 +530,20 @@ impl SignalRequests for ChatRequests {
         devices
     }
 
+    async fn group(&self, ours: AccountId, key: GroupKey) -> Result<GroupState, GroupFailure> {
+        let lookup = groups::look_up(
+            self,
+            &self.groups.params,
+            &self.groups.credentials,
+            ours,
+            key,
+            SystemTime::now(),
+        );
+        timeout(GROUP_ANSWER_TIME_LIMIT, lookup)
+            .await
+            .unwrap_or(Err(GroupFailure::Unreachable))
+    }
+
     async fn submit(&self, submission: Submission) -> SubmissionAnswer {
         let answer = submit::submit(&self.chat, &submission).await;
         if answer != SubmissionAnswer::InDoubt {
@@ -510,22 +553,59 @@ impl SignalRequests for ChatRequests {
     }
 }
 
+impl GroupService for ChatRequests {
+    async fn credentials(&self, path: String) -> Result<Reply, GroupFailure> {
+        let path = PathAndQuery::try_from(path).map_err(|_cause| GroupFailure::Refused)?;
+        let request = Request {
+            method: Method::GET,
+            path,
+            headers: HeaderMap::new(),
+            body: None,
+        };
+        let response = self
+            .chat
+            .send(request, SIGNAL_REQUEST_TIME_LIMIT)
+            .await
+            .map_err(|_cause| GroupFailure::Unreachable)?;
+        self.budget.delivered();
+        Ok(Reply {
+            status: response.status.as_u16(),
+            retry_after: response
+                .headers
+                .get(RETRY_AFTER)
+                .map(|_named| register_device::requested_delay(&response)),
+            body: response.body.map_or_else(Vec::new, Vec::from),
+        })
+    }
+
+    async fn group(&self, authorization: String) -> Result<Reply, GroupFailure> {
+        groups::storage::get_group(&self.groups.names, &authorization).await
+    }
+}
+
 pub struct ChatLink {
     chat: Arc<ChatConnection>,
     events: Events,
     budget: Arc<ReadBudget>,
+    groups: Arc<Groups>,
     keepalive: Interval,
     question: Option<JoinHandle<()>>,
 }
 
 impl ChatLink {
-    fn new(chat: ChatConnection, events: Events, budget: Arc<ReadBudget>) -> Self {
+    fn new(
+        chat: ChatConnection,
+        events: Events,
+        budget: Arc<ReadBudget>,
+        groups: Arc<Groups>,
+    ) -> Self {
         let mut keepalive = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
         Self {
             chat: Arc::new(chat),
             events,
             budget,
+            groups,
             keepalive,
             question: None,
         }
@@ -545,6 +625,7 @@ impl SignalConnection for ChatLink {
         ChatRequests {
             chat: Arc::clone(&self.chat),
             budget: Arc::clone(&self.budget),
+            groups: Arc::clone(&self.groups),
         }
     }
 

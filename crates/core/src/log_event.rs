@@ -38,6 +38,10 @@ pub enum LogEvent {
     ContactRenamed,
     ContactSuspended,
     ContactVerified,
+    GroupApproved,
+    GroupRemoved,
+    /// The account is no member of an approved group any more, or the group has ended.
+    GroupLeft,
     KeysUploaded,
     KeyRequestFailed(RequestFailure),
     /// The new keys, or how far the upkeep has come, could not be saved.
@@ -78,6 +82,7 @@ impl LogEvent {
             | Self::Stalled
             | Self::DeviceRemoved
             | Self::ContactSuspended
+            | Self::GroupLeft
             | Self::KeyRequestFailed(_)
             | Self::KeyUpkeepNotSaved
             | Self::ReceivingPaused
@@ -102,6 +107,8 @@ impl LogEvent {
             | Self::ContactRemoved
             | Self::ContactRenamed
             | Self::ContactVerified
+            | Self::GroupApproved
+            | Self::GroupRemoved
             | Self::KeysUploaded
             | Self::ReceivingResumed
             | Self::DiskEncryptionChecked(DiskEncryption::On) => Severity::Info,
@@ -166,6 +173,9 @@ impl fmt::Display for LogEvent {
             Self::ContactRenamed => "contact-renamed",
             Self::ContactSuspended => "contact-suspended",
             Self::ContactVerified => "contact-verified",
+            Self::GroupApproved => "group-approved",
+            Self::GroupRemoved => "group-removed",
+            Self::GroupLeft => "group-left",
             Self::DeviceRemoved => "blocked cause=device-removed",
             Self::Reloaded => "settings-reloaded",
             Self::Started => "started",

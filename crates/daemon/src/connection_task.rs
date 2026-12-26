@@ -19,11 +19,12 @@ use sig_comm_platform::random::random_bytes;
 use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, Interval, MissedTickBehavior, interval, sleep_until, timeout};
 
+use crate::group_lookups::answer_about_groups;
 use crate::log_files::record;
 use crate::receiving::Held;
 use crate::sending::send_waiting;
 use crate::serve::Surroundings;
-use crate::state::{AppCommand, ConnectPermission, SendCommand, StateCommand};
+use crate::state::{AppCommand, ConnectPermission, GroupCommand, SendCommand, StateCommand};
 use crate::state_thread::StateQueue;
 use crate::upkeep::keep_keys_supplied;
 
@@ -134,19 +135,27 @@ fn random_number() -> u64 {
     random_bytes().map_or(u64::MAX / 2, u64::from_le_bytes)
 }
 
-/// What the daemon asks of an open connection besides receiving: its keys are kept supplied and
-/// what is queued is sent.
+/// What tells the work over a connection that there is something to do.
+#[derive(Clone)]
+struct Changes {
+    sends: watch::Receiver<()>,
+    groups: watch::Receiver<()>,
+}
+
+/// What the daemon asks of an open connection besides receiving: its keys are kept supplied, what
+/// is queued is sent and the members of groups are asked for.
 async fn work_over(
     decisions: &impl Decisions,
     requests: impl SignalRequests,
     clock: Arc<dyn Clock>,
     host: Arc<dyn HostSystem>,
     link: LinkNumber,
-    send_changes: watch::Receiver<()>,
+    changes: Changes,
 ) -> Infallible {
     let supplying = keep_keys_supplied(decisions, requests.clone(), clock, link);
-    let sending = send_waiting(decisions, requests, host, link, send_changes);
-    tokio::join!(supplying, sending).0
+    let asking = answer_about_groups(decisions, requests.clone(), link, changes.groups);
+    let sending = send_waiting(decisions, requests, host, link, changes.sends);
+    tokio::join!(supplying, sending, asking).0
 }
 
 struct Connector<Signal, Decider> {
@@ -155,7 +164,7 @@ struct Connector<Signal, Decider> {
     lookout: Lookout,
     backoff: Backoff,
     link_changes: watch::Receiver<()>,
-    send_changes: watch::Receiver<()>,
+    changes: Changes,
     stopped: watch::Receiver<bool>,
 }
 
@@ -229,6 +238,9 @@ impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
         // An answer that was still to come over this connection is lost.
         let interrupted = SendCommand::Interrupted(link);
         self.decisions.tell(StateCommand::Send(interrupted)).await;
+        self.decisions
+            .tell(StateCommand::Group(GroupCommand::Interrupted))
+            .await;
         held.let_go(&self.decisions).await;
         let lasted = self.lookout.clock.awake().saturating_sub(since);
         if lasted >= STABLE_CONNECTION_TIME {
@@ -254,7 +266,7 @@ impl<Signal: SignalService, Decider: Decisions> Connector<Signal, Decider> {
             Arc::clone(&self.lookout.clock),
             Arc::clone(&self.lookout.host),
             link,
-            self.send_changes.clone(),
+            self.changes.clone(),
         );
         tokio::pin!(work);
         loop {
@@ -350,6 +362,7 @@ pub async fn keep_connected<Signal: SignalService>(
     decisions: impl Decisions,
     link_changes: watch::Receiver<()>,
     send_changes: watch::Receiver<()>,
+    group_changes: watch::Receiver<()>,
     stopped: watch::Receiver<bool>,
 ) {
     let Surroundings {
@@ -363,7 +376,10 @@ pub async fn keep_connected<Signal: SignalService>(
         lookout: Lookout::new(host, clock),
         backoff: Backoff::default(),
         link_changes,
-        send_changes,
+        changes: Changes {
+            sends: send_changes,
+            groups: group_changes,
+        },
         stopped,
     };
     connector.run().await;

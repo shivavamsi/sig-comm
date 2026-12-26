@@ -11,11 +11,12 @@ use libsignal_protocol::{
     CiphertextMessage, CiphertextMessageType, DecryptionErrorMessage, DeviceId as SignalDeviceId,
     Direction, GenericSignedPreKey, IdentityChange, IdentityKey, IdentityKeyPair, IdentityKeyStore,
     KyberPreKeyId, KyberPreKeyRecord, KyberPreKeyStore, PlaintextContent, PreKeyBundle, PreKeyId,
-    PreKeyRecord, PreKeySignalMessage, PreKeyStore, ProtocolAddress, PublicKey, SessionRecord,
-    SessionStore, SessionUsabilityRequirements, SignalMessage, SignalProtocolError, SignedPreKeyId,
+    PreKeyRecord, PreKeySignalMessage, PreKeyStore, ProtocolAddress, PublicKey,
+    SenderKeyDistributionMessage, SenderKeyRecord, SenderKeyStore, SessionRecord, SessionStore,
+    SessionUsabilityRequirements, SignalMessage, SignalProtocolError, SignedPreKeyId,
     SignedPreKeyRecord, SignedPreKeyStore, Timestamp,
-    extract_decryption_error_message_from_serialized_content, kem, message_decrypt,
-    message_encrypt, process_prekey_bundle,
+    extract_decryption_error_message_from_serialized_content, group_decrypt, kem, message_decrypt,
+    message_encrypt, process_prekey_bundle, process_sender_key_distribution_message,
 };
 use rand::TryRngCore as _;
 use sig_comm_core::account::DeviceId;
@@ -29,7 +30,9 @@ use sig_comm_core::protocol_records::{
 use sig_comm_core::submission::DeviceMessage;
 pub use sig_comm_core::submission::MessageKind;
 use sig_comm_core::trust::Identity;
+use uuid::Uuid;
 
+use crate::envelope::Form;
 use crate::key_upload::one_time_record;
 use crate::sender::at_once;
 
@@ -103,7 +106,9 @@ fn classified(error: &SignalProtocolError) -> ProtocolFailure {
         | SignalProtocolError::InvalidPreKeyId
         | SignalProtocolError::InvalidSignedPreKeyId
         | SignalProtocolError::InvalidKyberPreKeyId
-        | SignalProtocolError::InvalidMessage(..) => ProtocolFailure::Repairable,
+        | SignalProtocolError::InvalidMessage(..)
+        | SignalProtocolError::NoSenderKeyState { .. }
+        | SignalProtocolError::InvalidSenderKeySession { .. } => ProtocolFailure::Repairable,
         _ => ProtocolFailure::Malformed,
     }
 }
@@ -126,7 +131,7 @@ impl<'records> Shared<'records> {
 
     /// Remembers that the records failed, which the library must not hide.
     fn noted<T>(&self, outcome: Result<T, RecordsFailure>) -> Result<T, SignalProtocolError> {
-        outcome.map_err(|RecordsFailure| {
+        outcome.map_err(|_failure: RecordsFailure| {
             self.has_failed.set(true);
             SignalProtocolError::InvalidState("records", "not read or written".to_owned())
         })
@@ -215,6 +220,53 @@ impl SessionStore for Sessions<'_, '_> {
             return self.0.delete(key);
         }
         self.0.write(key, &content)
+    }
+}
+
+/// The keys one device writes to groups with.
+struct SenderKeys<'shared, 'records>(&'shared Shared<'records>, ProtocolAddress, PeerDevice);
+
+impl SenderKeys<'_, '_> {
+    fn key(
+        &self,
+        address: &ProtocolAddress,
+        distribution: Uuid,
+    ) -> Result<RecordKey, SignalProtocolError> {
+        if *address != self.1 {
+            return Err(SignalProtocolError::InvalidArgument(
+                "a key of another device".to_owned(),
+            ));
+        }
+        Ok(RecordKey::SenderKey(self.2, distribution.into_bytes()))
+    }
+}
+
+#[async_trait(?Send)]
+impl SenderKeyStore for SenderKeys<'_, '_> {
+    async fn store_sender_key(
+        &mut self,
+        sender: &ProtocolAddress,
+        distribution_id: Uuid,
+        record: &SenderKeyRecord,
+    ) -> Result<(), SignalProtocolError> {
+        let key = self.key(sender, distribution_id)?;
+        let content = record.serialize()?;
+        // As with a session, one that has grown too large goes, and is asked for again.
+        if content.len() > MAXIMUM_SESSION_RECORD_BYTES {
+            return self.0.delete(key);
+        }
+        self.0.write(key, &content)
+    }
+
+    async fn load_sender_key(
+        &mut self,
+        sender: &ProtocolAddress,
+        distribution_id: Uuid,
+    ) -> Result<Option<SenderKeyRecord>, SignalProtocolError> {
+        match self.0.read(self.key(sender, distribution_id)?)? {
+            Some(content) => SenderKeyRecord::deserialize(&content).map(Some),
+            None => Ok(None),
+        }
     }
 }
 
@@ -430,6 +482,47 @@ pub fn decrypt(
         &SignedKeys(&shared),
         &mut PostQuantumKeys(&shared),
         &mut random(),
+    ));
+    shared.finish(outcome)
+}
+
+/// Keeps the key with which `sender` writes to a group, which arrived in one of their sessions.
+///
+/// # Errors
+/// Fails when it is no such key or the records cannot be read or written.
+pub fn take_sender_key(
+    records: &mut dyn ProtocolRecords,
+    sender: PeerDevice,
+    message: &[u8],
+) -> Result<(), StepFailure> {
+    let message = SenderKeyDistributionMessage::try_from(message)
+        .map_err(|_cause| ProtocolFailure::Malformed)?;
+    let from = address(&sender.account.to_string(), sender.device)?;
+    let shared = Shared::new(records, OurIdentity::Account);
+    let outcome = at_once(process_sender_key_distribution_message(
+        &from,
+        &message,
+        &mut SenderKeys(&shared, from.clone(), sender),
+    ));
+    shared.finish(outcome)
+}
+
+/// Reads a message `sender` wrote to a group.
+///
+/// # Errors
+/// Fails when there is no key for it, it cannot be accepted or the records cannot be read or
+/// written.
+pub fn decrypt_group(
+    records: &mut dyn ProtocolRecords,
+    sender: PeerDevice,
+    content: &[u8],
+) -> Result<Vec<u8>, StepFailure> {
+    let from = address(&sender.account.to_string(), sender.device)?;
+    let shared = Shared::new(records, OurIdentity::Account);
+    let outcome = at_once(group_decrypt(
+        content,
+        &mut SenderKeys(&shared, from.clone(), sender),
+        &from,
     ));
     shared.finish(outcome)
 }
@@ -708,14 +801,15 @@ pub fn archive_if_current(
 #[must_use]
 pub fn retry_request(
     content: &[u8],
-    kind: MessageKind,
+    form: Form,
     sent_milliseconds: u64,
     sender: DeviceId,
 ) -> Option<Vec<u8>> {
-    let kind = match kind {
-        MessageKind::FirstInSession => CiphertextMessageType::PreKey,
-        MessageKind::InSession => CiphertextMessageType::Whisper,
-        MessageKind::Unencrypted => return None,
+    let kind = match form {
+        Form::Session(MessageKind::FirstInSession) => CiphertextMessageType::PreKey,
+        Form::Session(MessageKind::InSession) => CiphertextMessageType::Whisper,
+        Form::Group => CiphertextMessageType::SenderKey,
+        Form::Session(MessageKind::Unencrypted) | Form::Plaintext => return None,
     };
     let sent = Timestamp::from_epoch_millis(sent_milliseconds);
     let error =

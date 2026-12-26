@@ -3118,6 +3118,9 @@ dependencies = [
  "async-trait",
  "base64",
  "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "libsignal-net",
  "libsignal-net-chat",
  "libsignal-protocol",
@@ -3132,6 +3135,8 @@ dependencies = [
  "sig-comm-signal",
  "tokio",
  "toml_edit",
+ "uuid",
+ "zkgroup",
 ]
 
 [[package]]

@@ -47,7 +47,7 @@ fn accepted_for(approval: u8) -> AcceptedSend {
         event: EventId::from_bytes([2; 16]),
         link: LinkNumber::saved(1),
         approval: ApprovalId::from_bytes([approval; 16]),
-        chat: ALEX,
+        chat: ALEX.into(),
         queued: at(0),
         expires: at(100),
         total_parts: 1,

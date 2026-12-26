@@ -4,9 +4,10 @@
 use std::time::SystemTime;
 
 use sig_comm_core::assignment::AssignmentId;
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::{ClientId, ScopeId};
 use sig_comm_core::limits::{ACKNOWLEDGED_WINDOW, Collection};
-use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::link::LinkNumber;
 use sig_comm_core::send_state::{Quoted, SendId, SendResult};
 use sig_comm_core::text_message::{EventId, IncomingEvent};
 
@@ -33,7 +34,7 @@ pub struct AppResult {
     pub event: EventId,
     pub send: SendId,
     pub scope: ScopeId,
-    pub chat: AccountId,
+    pub chat: ChatId,
     pub client_id: ClientId,
     pub result: SendResult,
 }
@@ -45,7 +46,7 @@ pub struct Owner<'a> {
     /// The assignments whose messages it may have.
     pub assignments: &'a [AssignmentId],
     /// Set for a connection of one chat.
-    pub chat: Option<AccountId>,
+    pub chat: Option<ChatId>,
 }
 
 impl Owner<'_> {
@@ -100,7 +101,7 @@ pub(crate) fn result_from(value: &[u8]) -> Result<AppResult, StoreError> {
     }
     let event = EventId::from_bytes(reader.take()?);
     let send = SendId::from_bytes(reader.take()?);
-    let chat = AccountId::from_bytes(reader.take()?);
+    let chat = ChatId::from_bytes(reader.take()?);
     let scope = ScopeId::parse(&take_text(&mut reader)?).ok_or(StoreError::Unavailable)?;
     let client_id = ClientId::parse(&take_text(&mut reader)?).ok_or(StoreError::Unavailable)?;
     let result = SendResult::from_bytes(reader.0).ok_or(StoreError::Unavailable)?;
@@ -177,7 +178,7 @@ fn was_taken(
     };
     let mut reader = Reader(&value);
     let when = reader.time()?;
-    let chat = AccountId::from_bytes(reader.take()?);
+    let chat = ChatId::from_bytes(reader.take()?);
     let scope = take_text(&mut reader)?;
     // A clock set back makes it look new, which only lets the same app repeat itself.
     let is_recent = now
@@ -191,7 +192,7 @@ fn remember(
     transaction: &mut Transaction<'_>,
     link: LinkNumber,
     owner: &Owner<'_>,
-    chat: AccountId,
+    chat: ChatId,
     event: EventId,
     now: SystemTime,
 ) -> Result<(), StoreError> {
@@ -220,17 +221,17 @@ fn take_over(
     link: LinkNumber,
     owner: &Owner<'_>,
     event: EventId,
-) -> Result<Option<AccountId>, StoreError> {
+) -> Result<Option<ChatId>, StoreError> {
     let message = index(transaction, link)?.into_iter().find(|entry| {
         entry.event == Some(event)
             && entry
                 .assignment
                 .is_some_and(|id| owner.assignments.contains(&id))
-            && owner.chat.is_none_or(|chat| chat == entry.sender)
+            && owner.chat.is_none_or(|chat| chat == entry.chat)
     });
     if let Some(entry) = message {
         entry.remove(transaction, link)?;
-        return Ok(Some(entry.sender));
+        return Ok(Some(entry.chat));
     }
     let result = results(transaction, link)?
         .into_iter()
@@ -291,10 +292,7 @@ impl Store {
     ///
     /// # Errors
     /// Fails when the data cannot be read.
-    pub fn waiting_results(
-        &self,
-        link: LinkNumber,
-    ) -> Result<Vec<(ScopeId, AccountId)>, StoreError> {
+    pub fn waiting_results(&self, link: LinkNumber) -> Result<Vec<(ScopeId, ChatId)>, StoreError> {
         let waiting = self.read(|transaction| results(transaction, link))?;
         Ok(waiting
             .into_iter()
@@ -312,7 +310,7 @@ impl Store {
                 let is_owners = entry
                     .assignment
                     .is_some_and(|id| owner.assignments.contains(&id))
-                    && owner.chat.is_none_or(|chat| chat == entry.sender);
+                    && owner.chat.is_none_or(|chat| chat == entry.chat);
                 Some((entry.sequence, entry.event.filter(|_| is_owners)?))
             });
             let mut owed: Vec<(u64, EventId)> = messages.collect();
@@ -324,6 +322,28 @@ impl Store {
             );
             owed.sort_unstable_by_key(|&(place, _)| place);
             Ok(owed.into_iter().map(|(_, event)| event).collect())
+        })
+    }
+
+    /// The chat of each message that is owed to `owner`. No text is read.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read.
+    pub fn owed_chats(
+        &self,
+        link: LinkNumber,
+        owner: &Owner<'_>,
+    ) -> Result<Vec<(EventId, ChatId)>, StoreError> {
+        self.read(|transaction| {
+            let entries = index(transaction, link)?.into_iter().filter(|entry| {
+                entry
+                    .assignment
+                    .is_some_and(|id| owner.assignments.contains(&id))
+                    && owner.chat.is_none_or(|chat| chat == entry.chat)
+            });
+            Ok(entries
+                .filter_map(|entry| Some((entry.event?, entry.chat)))
+                .collect())
         })
     }
 
@@ -343,7 +363,7 @@ impl Store {
                     && entry
                         .assignment
                         .is_some_and(|id| owner.assignments.contains(&id))
-                    && owner.chat.is_none_or(|chat| chat == entry.sender)
+                    && owner.chat.is_none_or(|chat| chat == entry.chat)
             });
             if let Some(entry) = message {
                 let key = event_key(link, entry.sequence);
@@ -374,14 +394,14 @@ impl Store {
         &self,
         link: LinkNumber,
         owner: &Owner<'_>,
-        chat: AccountId,
+        chat: ChatId,
         event: EventId,
     ) -> Result<Option<Quoted>, StoreError> {
         self.read(|transaction| {
             let mut quoted = None;
             let mut others = Vec::new();
             for entry in index(transaction, link)? {
-                if entry.sender != chat {
+                if entry.chat != chat {
                     continue;
                 }
                 let key = event_key(link, entry.sequence);
@@ -393,21 +413,22 @@ impl Store {
                     .assignment
                     .is_some_and(|id| owner.assignments.contains(&id));
                 if entry.event == Some(event) && is_owners {
-                    quoted = Some((entry.sequence, sent_at));
+                    quoted = Some((entry.sequence, sent_at, entry.sender));
                 } else {
                     others.push((entry.sequence, sent_at));
                 }
             }
             Ok(quoted
-                .filter(|&(sequence, time)| {
+                .filter(|&(sequence, time, _)| {
                     !others
                         .iter()
                         .any(|&(other, sent)| other != sequence && sent == time)
                 })
-                .and_then(|(_, time)| time)
-                .map(|sent_at| Quoted {
-                    author: chat,
-                    sent_milliseconds: milliseconds_since_1970(sent_at),
+                .and_then(|(_, time, author)| {
+                    time.map(|sent_at| Quoted {
+                        author,
+                        sent_milliseconds: milliseconds_since_1970(sent_at),
+                    })
                 }))
         })
     }

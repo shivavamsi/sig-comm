@@ -49,7 +49,7 @@ fn leave(base: &Base, chat: AccountId, numbers: &[u16], sent: Option<SystemTime>
     let mut store = base.store();
     let link = link_of(&store);
     let routes = store.routes(link).expect("read");
-    let assignment = routes.assignment_of(chat).expect("assigned").id;
+    let assignment = routes.assignment_of(chat.into()).expect("assigned").id;
     let received = SystemTime::now();
     for chunk in numbers.chunks(if size > 1_000 { 1 } else { 40 }) {
         store
@@ -61,6 +61,7 @@ fn leave(base: &Base, chat: AccountId, numbers: &[u16], sent: Option<SystemTime>
                         id: EventId::from_bytes(id),
                         server_id: ServerId::from_bytes(id),
                         sender: chat,
+                        chat: chat.into(),
                         approval: ApprovalId::from_bytes([chat.bytes()[0]; 16]),
                         assignment: Some(assignment),
                         sent_at: sent,
@@ -526,7 +527,7 @@ fn keeps_what_waits_when_a_removed_apps_chat_was_given_to_another() {
     drop(daemon);
     let store = base.store();
     let assigned = store.routes(link_of(&store)).expect("read");
-    let owner = assigned.assignment_of(ALEX).expect("assigned");
+    let owner = assigned.assignment_of(ALEX.into()).expect("assigned");
     assert_eq!(owner.app.as_str(), "terminal");
 }
 

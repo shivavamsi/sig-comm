@@ -27,8 +27,8 @@ use sig_comm_platform::awake_time::uptime_with_sleep;
 use sig_comm_platform::private_files::effective_user_id;
 
 use crate::commands::{
-    Outcome, chat, inbox, install, link, list, listen, pending, reload, rename, send, status,
-    trust, uninstall, untrust, upgrade, verify,
+    Outcome, chat, confirm_group, inbox, install, link, list, listen, pending, reload, rename,
+    send, status, trust, uninstall, untrust, upgrade, verify,
 };
 use crate::machine::ThisMac;
 use crate::messaging_session::{Failure, Session};
@@ -112,14 +112,19 @@ enum AdminCommand {
     Reload,
     /// Link the daemon to a Signal account by scanning a code with its phone.
     Link,
-    /// Allow a contact to talk with the apps.
+    /// Allow a contact or a group to talk with the apps.
     Trust {
         #[command(subcommand)]
         subject: TrustSubject,
     },
-    /// Stop allowing a contact.
+    /// Approve who a message to a group reaches, after it changed.
+    ConfirmGroup {
+        /// The name given to the group.
+        alias: String,
+    },
+    /// Stop allowing a contact or a group. The account does not leave the group.
     Untrust {
-        /// The name given to the contact.
+        /// The name given to the contact or group.
         alias: String,
     },
     /// Give a contact another name. Their approval, sessions and waiting messages stay.
@@ -129,14 +134,17 @@ enum AdminCommand {
         /// The name to give them.
         new_alias: String,
     },
-    /// Show a contact's safety number, and accept a changed one.
+    /// Show a safety number, and accept a changed one.
     Verify {
-        /// The name given to the contact.
+        /// The contact's name, or the account ID of a suspended group member.
         alias: String,
     },
-    /// List who wrote and is not approved.
-    Pending,
-    /// List the approved contacts.
+    /// List who wrote and is not approved, and in which groups.
+    Pending {
+        /// Show the safety number of this account, to check who it is. Nothing changes.
+        account_id: Option<String>,
+    },
+    /// List the approved contacts and groups.
     List,
 }
 
@@ -147,6 +155,14 @@ enum TrustSubject {
         /// The account ID from `pending`, or a number such as +14155550123.
         who: String,
         /// The short name to know the contact by.
+        #[arg(long = "as", value_name = "NAME")]
+        alias: String,
+    },
+    /// Trust a group that someone trusted wrote in.
+    Group {
+        /// The group ID from `pending`.
+        group_id: String,
+        /// The short name to know the group by.
         #[arg(long = "as", value_name = "NAME")]
         alias: String,
     },
@@ -237,6 +253,12 @@ fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Out
         AdminCommand::Trust {
             subject: TrustSubject::Contact { who, alias },
         } => trust::contact(&mut control()?, &mut StandardTerminal, &who, &alias),
+        AdminCommand::Trust {
+            subject: TrustSubject::Group { group_id, alias },
+        } => trust::group(&mut control()?, &mut StandardTerminal, &group_id, &alias),
+        AdminCommand::ConfirmGroup { alias } => {
+            confirm_group::run(&mut control()?, &mut StandardTerminal, &alias)
+        }
         AdminCommand::Untrust { alias } => untrust::run(&mut control()?, &alias),
         AdminCommand::Rename { alias, new_alias } => {
             rename::run(&mut control()?, &alias, &new_alias)
@@ -244,7 +266,10 @@ fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Out
         AdminCommand::Verify { alias } => {
             verify::run(&mut control()?, &mut StandardTerminal, &alias)
         }
-        AdminCommand::Pending => pending::run(&mut control()?),
+        AdminCommand::Pending { account_id: None } => pending::run(&mut control()?),
+        AdminCommand::Pending {
+            account_id: Some(account_id),
+        } => pending::inspect(&mut control()?, &account_id),
         AdminCommand::List => list::run(&mut control()?),
     }
 }

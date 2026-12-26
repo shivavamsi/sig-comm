@@ -181,12 +181,16 @@ fn names_every_reason_as_the_app_protocol_does() {
             "internal_fault",
             "unassigned",
             "no_listener",
+            "group_not_approved",
+            "not_a_member",
+            "membership_unconfirmed",
+            "not_a_contact",
         ]
     );
     // Stored with each count, so they never change.
     assert_eq!(
         DiscardReason::ALL.map(DiscardReason::stored_code),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     );
 }
 

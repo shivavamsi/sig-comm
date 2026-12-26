@@ -234,15 +234,19 @@ impl<Signal: SignalService> DaemonHandler<Signal> {
     }
 }
 
-/// Whether a command changes what a return to the old version would put back.
-const fn changes_something(request: &Request) -> bool {
+/// Whether a command changes what a return to the old version would put back, or asks Signal.
+const fn waits_for_an_upgrade(request: &Request) -> bool {
     match request {
         Request::Reload {}
         | Request::Link {}
         | Request::TrustContact { .. }
         | Request::Untrust { .. }
         | Request::Rename { .. }
-        | Request::Verify { .. } => true,
+        | Request::Verify { .. }
+        | Request::TrustGroup { .. }
+        | Request::ConfirmGroup { .. }
+        // Changes nothing, but asks Signal, which a held daemon keeps away from.
+        | Request::InspectPending { .. } => true,
         Request::Status {}
         | Request::Pending {}
         | Request::List {}
@@ -253,7 +257,7 @@ const fn changes_something(request: &Request) -> bool {
 
 impl<Signal: SignalService> ControlHandler for DaemonHandler<Signal> {
     async fn handle(&self, request: Request) -> Outcome {
-        if changes_something(&request) && self.hold().is_some() {
+        if waits_for_an_upgrade(&request) && self.hold().is_some() {
             return Outcome::Answer(refused(
                 "An upgrade is in progress. Nothing was changed.",
                 "Finish it with `sudo sig-comm upgrade --recover`.",
@@ -274,12 +278,19 @@ impl<Signal: SignalService> ControlHandler for DaemonHandler<Signal> {
             Request::TrustContact { account_id, alias } => {
                 return self.trust().approve(&account_id, &alias).await;
             }
+            Request::TrustGroup { group_id, alias } => {
+                return self.trust().trust_group(&group_id, &alias).await;
+            }
+            Request::ConfirmGroup { alias } => return self.trust().confirm_group(&alias).await,
             Request::Untrust { alias } => return self.trust().untrust(&alias).await,
             Request::Rename { alias, new_alias } => {
                 return self.trust().rename(&alias, &new_alias).await;
             }
             Request::Verify { alias } => return self.trust().verify(&alias).await,
             Request::Pending {} => return self.trust().pending().await,
+            Request::InspectPending { account_id } => {
+                return self.trust().inspect(&account_id).await;
+            }
             Request::List {} => return self.trust().list().await,
             Request::Readiness {} => ask_state(&self.queue, StateCommand::Readiness)
                 .await
@@ -416,6 +427,7 @@ pub async fn serve_within<Signal: SignalService>(
     );
     let link_changes = state.link_changes();
     let send_changes = state.send_changes();
+    let group_changes = state.group_changes();
     let directory = state.directory();
     let deliveries = state.delivery_changes();
     let (queue, state_thread) = StateQueue::start(state).map_err(|_cause| StartError::Thread)?;
@@ -430,6 +442,7 @@ pub async fn serve_within<Signal: SignalService>(
         queue.clone(),
         link_changes,
         send_changes,
+        group_changes,
         stopped.clone(),
     );
     let shared = Shared {

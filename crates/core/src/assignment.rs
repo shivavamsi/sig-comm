@@ -6,8 +6,8 @@
 use std::fmt::Write;
 use std::time::SystemTime;
 
+use crate::chat_id::ChatId;
 use crate::client_request::ScopeId;
-use crate::link::AccountId;
 use crate::name::Name;
 
 const RANDOM_BYTES: usize = 16;
@@ -56,7 +56,7 @@ pub struct AppBinding {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assignment {
-    pub chat: AccountId,
+    pub chat: ChatId,
     pub app: Name,
     pub id: AssignmentId,
     /// When the chat became this app's, by Signal's time. Nothing for one saved before that was
@@ -89,7 +89,7 @@ impl Routes {
 
     /// Only an unambiguous single assignment can receive legacy events without an owner.
     #[must_use]
-    pub fn assignment_of(&self, chat: AccountId) -> Option<&Assignment> {
+    pub fn assignment_of(&self, chat: ChatId) -> Option<&Assignment> {
         let mut matches = self
             .assignments
             .iter()
@@ -119,7 +119,7 @@ impl Routes {
     }
 
     /// Ends the assignment of every chat that is no longer kept. None is added.
-    pub fn keep_chats(&mut self, is_kept: impl Fn(AccountId) -> bool) {
+    pub fn keep_chats(&mut self, is_kept: impl Fn(ChatId) -> bool) {
         self.assignments
             .retain(|assignment| is_kept(assignment.chat));
     }
@@ -133,7 +133,7 @@ pub struct Declared {
     /// None when the account cannot be checked.
     pub identity: Option<AccountIdentity>,
     /// The permanent ID of each named chat, or none where no trusted chat has the name.
-    pub chats: Vec<Option<AccountId>>,
+    pub chats: Vec<Option<ChatId>>,
 }
 
 /// Whether the administrator has asked for these settings just now, which approves a changed

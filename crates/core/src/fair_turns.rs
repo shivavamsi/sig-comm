@@ -3,12 +3,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::link::AccountId;
+use crate::chat_id::ChatId;
 
 #[derive(Debug, Default)]
 pub struct Turns<App> {
     last_app: Option<App>,
-    last_chats: BTreeMap<App, AccountId>,
+    last_chats: BTreeMap<App, ChatId>,
 }
 
 /// The first after `last`, and failing that the first of all.
@@ -25,7 +25,7 @@ fn after<Key: Ord + Clone>(
 impl<App: Ord + Clone> Turns<App> {
     /// Which of those that are due goes now. They are listed oldest first.
     #[must_use]
-    pub fn next(&self, due: &[(App, AccountId)]) -> Option<usize> {
+    pub fn next(&self, due: &[(App, ChatId)]) -> Option<usize> {
         let apps = due.iter().map(|(app, _)| app.clone());
         let app = after(apps, self.last_app.as_ref())?;
         let chats = due
@@ -36,7 +36,7 @@ impl<App: Ord + Clone> Turns<App> {
         due.iter().position(|(of, to)| *of == app && *to == chat)
     }
 
-    pub fn took(&mut self, app: App, chat: AccountId) {
+    pub fn took(&mut self, app: App, chat: ChatId) {
         self.last_chats.insert(app.clone(), chat);
         self.last_app = Some(app);
     }

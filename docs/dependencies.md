@@ -34,6 +34,11 @@ with a row under [Exceptions](#exceptions).
 | async-trait | 0.1.89 | - | 2025-08-14T17:34:24Z | 2026-12-23T14:12:26Z |
 | unicode-segmentation | 1.13.3 | - | 2026-06-01T15:58:43Z | 2026-12-24T01:36:42Z |
 | sha2 | 0.11.0 | - | 2026-03-25T15:05:27Z | 2026-12-24T05:14:51Z |
+| hyper | 1.10.1 | - | 2026-05-29T17:38:43Z | 2026-12-25T16:57:06Z |
+| hyper-util | 0.1.20 | - | 2026-02-02T14:17:16Z | 2026-12-25T16:57:06Z |
+| http-body-util | 0.1.3 | - | 2025-03-11T16:49:40Z | 2026-12-25T16:57:06Z |
+| uuid | 1.23.4 | - | 2026-06-24T19:25:16Z | 2026-12-25T16:57:06Z |
+| Signal storage service | - | `0073461a59b9db536ff8f9ff8e79e3bd866acef7` | 2026-12-16T20:06:18Z | 2026-12-25T16:57:06Z |
 
 ## Vetting
 
@@ -64,6 +69,11 @@ with a row under [Exceptions](#exceptions).
 | async-trait | MIT OR Apache-2.0 | Active. 0.1.89 on 2025-08-14 | Writes the signatures of libsignal's storage traits, which are declared with it. A macro, so it runs only at build time. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-23 |
 | unicode-segmentation | MIT OR Apache-2.0 | Active. 1.14.0 on 2026-12-08 | Finds where each visible character ends, so that no part of a long text breaks one. The version already locked | 0 | Claude (AI), owner review pending | 2026-12-23 |
 | sha2 | MIT OR Apache-2.0 | Active. 0.11.3 on 2026-11-30 | Tells whether installed programs are the ones on offer, and checks an upgrade's files. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-24 |
+| Signal storage service | AGPL-3.0-only | Signal's own. Commit of 2026-12-16; `Groups.proto` last changed 2026-11-19 | The group definitions, which say when a group has ended | One `.proto` file, no code | Claude (AI), owner review pending | 2026-12-25 |
+| hyper | MIT | Active. 1.13.1 on 2026-12-07 | The one request to Signal's group storage, which libsignal's chat connection does not carry. HTTP/1.1 client only. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-25 |
+| hyper-util | MIT | Active. 0.1.22 on 2026-12-09 | Fits tokio's streams to `hyper` for that request. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-25 |
+| http-body-util | MIT | Active. 0.1.5 on 2026-08-12 | Reads that answer no further than its size limit. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-25 |
+| uuid | Apache-2.0 OR MIT | Active. 1.30.0 on 2026-12-22 | Names the type that libsignal's sender key store takes. The version libsignal builds with | 0 | Claude (AI), owner review pending | 2026-12-25 |
 
 ## Exceptions
 
@@ -95,7 +105,8 @@ releases only, so review every other change to `Cargo.lock`.
 - **libsignal**: the version that Signal Desktop 8.38.0 uses. That was the newest stable Desktop release at
   least seven days old on 2026-12-22.
 - **Message definitions**: `SignalService.proto` and `DeviceMessages.proto`, copied unchanged from that
-  Desktop commit. The checks compare them with `crates/signal/protos/SHA256SUMS`.
+  Desktop commit. `Groups.proto`, copied unchanged from the storage service commit above, which is what
+  answers about groups. The checks compare all three with `crates/signal/protos/SHA256SUMS`.
 - **Registry versions**: the ones in libsignal's lock file at that commit. `rand` stays on 0.9 because
   libsignal's functions take 0.9's types. `serde_json` is newer than libsignal's 1.0.150, because our lock file
   already had 1.0.157. libsignal does not use `toml`, so that pin is our own.
@@ -151,4 +162,5 @@ Checked against the libsignal 0.108.8 source on 2026-12-22. The tests compile ag
 | 011 | Decryption and sealed sender | `message_decrypt`, `sealed_sender_decrypt` |
 | 012 | Sending and device changes | `send_message`, `send_sync_message`, `MismatchedDeviceError` |
 | 012 | Signature linking the two identities | `sign_alternate_identity` |
-| 024 | Group state | `zkgroup` |
+| 024 | Group state | `zkgroup`, in the libsignal release recorded above. It reads a group. The storage
+request itself is not in libsignal's app interface, so sig-comm sends it over libsignal's connection rules |

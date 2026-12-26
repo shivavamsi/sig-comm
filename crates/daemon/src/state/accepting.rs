@@ -7,15 +7,19 @@ use std::time::{Duration, SystemTime};
 use sig_comm_contract::rejection::Rejection;
 use sig_comm_contract::request::SendRequest;
 use sig_comm_core::assignment::AssignmentId;
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::{ClientId, Repeat};
 use sig_comm_core::formatting::{FormatError, parts_of};
 use sig_comm_core::limits::DEFAULT_SEND_LIFETIME;
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::log_event::LogEvent;
-use sig_comm_core::send_permission::{SendRefusal, refusal_to_accept};
+use sig_comm_core::send_permission::{
+    GroupChat, SendRefusal, refusal_to_accept, refusal_to_accept_group,
+};
 use sig_comm_core::send_request::Asked;
 use sig_comm_core::send_state::{Quoted, SendId};
 use sig_comm_core::text_message::EventId;
+use sig_comm_core::trust::ApprovalId;
 use sig_comm_platform::random::random_bytes;
 use sig_comm_store::{AppSend, NewSend, Owner, StoreError};
 
@@ -36,6 +40,11 @@ fn refusal(refused: SendRefusal) -> Rejection {
         SendRefusal::TextTooLong => Rejection::TextTooLong,
         SendRefusal::Capacity => Rejection::Capacity,
     }
+}
+
+struct SendsTo {
+    approval: ApprovalId,
+    members: Vec<AccountId>,
 }
 
 /// A new request, from a connection that may make it.
@@ -137,20 +146,15 @@ impl DaemonState {
         // Whether or not Signal can be reached.
         let link = self.link_to_accept_for().ok_or(Rejection::Unavailable)?;
         let directory = Arc::clone(&self.directory.borrow());
-        let (account, assignment) = directory
+        let (chat, assignment) = directory
             .apps
             .iter()
             .find(|app| app.name == request.session.app)
             .and_then(|app| self.chat_of(app, &request.asked.chat))
-            .filter(|&(account, _)| request.session.chat.is_none_or(|(only, _)| only == account))
+            .filter(|&(chat, _)| request.session.chat.is_none_or(|(only, _)| only == chat))
             .ok_or(Rejection::DeniedChat)?;
-        let (store, from) = self.current_link(link).ok_or(Rejection::Unavailable)?;
-        let known = Chat::read(store, from, account).map_err(unusable)?;
-        if let Some(refused) = refusal_to_accept(known.state()) {
-            return Err(refusal(refused));
-        }
-        let approval = known.contact.ok_or(Rejection::DeniedChat)?.approval;
-        let quoted = self.quoted(link, account, request)?;
+        let audience = self.audience_of(link, chat)?;
+        let quoted = self.quoted(link, chat, request)?;
         let parts =
             parts_of(&request.asked.text, request.asked.format).map_err(
                 |refused| match refused {
@@ -162,12 +166,13 @@ impl DaemonState {
         let send = NewSend {
             id: SendId::from_bytes(random()?),
             event: EventId::from_bytes(random()?),
-            approval,
-            chat: account,
+            approval: audience.approval,
+            chat,
             expires: now
                 .checked_add(request.asked.lifetime)
                 .ok_or(Rejection::Unavailable)?,
             parts: &parts,
+            members: &audience.members,
         };
         let accepted = AppSend {
             scope: &request.session.scope,
@@ -190,11 +195,45 @@ impl DaemonState {
         Ok(id)
     }
 
+    /// Under which approval, and for which members of a group, a send to `chat` is accepted.
+    fn audience_of(&mut self, link: LinkNumber, chat: ChatId) -> Result<SendsTo, Rejection> {
+        let (store, from) = self.current_link(link).ok_or(Rejection::Unavailable)?;
+        let Some(group) = store.group_in_chat(link, chat).map_err(unusable)? else {
+            let known = Chat::read(store, from, chat.contact()).map_err(unusable)?;
+            if let Some(refused) = refusal_to_accept(known.state()) {
+                return Err(refusal(refused));
+            }
+            let contact = known.contact.ok_or(Rejection::DeniedChat)?;
+            return Ok(SendsTo {
+                approval: contact.approval,
+                members: Vec::new(),
+            });
+        };
+        let ours = from.account();
+        let is_suspended = store.has_suspended_member(ours, &group).map_err(unusable)?;
+        let chat = GroupChat {
+            group: &group,
+            is_suspended,
+        };
+        if let Some(refused) = refusal_to_accept_group(chat) {
+            return Err(refusal(refused));
+        }
+        let members: Vec<AccountId> = group.audience.recipients(&group.membership, ours).collect();
+        // Without Signal's word on its members, or with nobody else in it, nothing is queued.
+        if self.memberships.is_unconfirmable(group.id) || members.is_empty() {
+            return Err(Rejection::Unavailable);
+        }
+        Ok(SendsTo {
+            approval: group.approval,
+            members,
+        })
+    }
+
     /// What the request quotes, which has to wait for this app in this chat.
     fn quoted(
         &mut self,
         link: LinkNumber,
-        chat: AccountId,
+        chat: ChatId,
         request: &Request<'_>,
     ) -> Result<Option<Quoted>, Rejection> {
         let Some(written) = &request.asked.quote_id else {

@@ -1,5 +1,6 @@
 //! When a message is marked delayed, and in which order what is owed to an app is written.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_core::delay::is_delayed;
@@ -56,7 +57,7 @@ fn events(numbers: &[u8]) -> Vec<EventId> {
 /// Takes all that is written while `owed` stays as it is.
 fn written(replay: &mut Replay, owed: &[u8]) -> Vec<Next> {
     let owed = events(owed);
-    std::iter::from_fn(|| replay.next(&owed)).collect()
+    std::iter::from_fn(|| replay.next(&owed, &BTreeSet::new())).collect()
 }
 
 fn event_of(number: u8) -> Next {
@@ -86,7 +87,8 @@ fn ends_an_empty_replay_once() {
 fn does_not_wait_for_what_is_gone_before_it_was_written() {
     let mut replay = Replay::new(events(&[1, 2]));
 
-    assert_eq!(replay.next(&events(&[1, 2])), Some(event_of(1)));
+    let first = replay.next(&events(&[1, 2]), &BTreeSet::new());
+    assert_eq!(first, Some(event_of(1)));
     // The second is withdrawn, and something new came in.
     assert_eq!(written(&mut replay, &[3]), [Next::ReplayEnd, event_of(3)]);
 }
@@ -98,6 +100,20 @@ fn writes_an_event_once_on_a_connection_however_often_it_is_still_owed() {
 
     assert_eq!(first, [event_of(1), Next::ReplayEnd]);
     assert_eq!(written(&mut replay, &[1]), []);
+}
+
+#[test]
+fn writes_what_was_held_back_once_it_no_longer_is() {
+    let mut replay = Replay::new(events(&[1, 2]));
+    let owed = events(&[1, 2]);
+    let held = BTreeSet::from([event(1)]);
+
+    assert_eq!(replay.next(&owed, &held), Some(event_of(2)));
+    // The end of the replay does not wait for what is held.
+    assert_eq!(replay.next(&owed, &held), Some(Next::ReplayEnd));
+    assert_eq!(replay.next(&owed, &held), None);
+
+    assert_eq!(written(&mut replay, &[1, 2]), [event_of(1)]);
 }
 
 #[test]

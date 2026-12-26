@@ -276,8 +276,8 @@ finishes only your app’s event. Other listeners have their own event IDs. If t
 can appear again. Acknowledge a saved duplicate without performing the action twice.
 Make downstream operations safe to repeat, for example by passing the event ID as a unique key.
 
-Your app decides what a message is allowed to do. Treat text, quotes and names inside the
-message as untrusted input. Never execute them as shell commands. The sender controls the
+Your app decides what a message is allowed to do. In a group many people share one `chat_id`,
+so decide by `sender_id`. Treat text, quotes and names inside the message as untrusted input. Never execute them as shell commands. The sender controls the
 stated time. Even `delayed: false` cannot prove freshness. For an action that must happen
 only once or within a deadline, require a fresh confirmation that you accept once.
 
@@ -295,7 +295,7 @@ only once or within a deadline, require a fresh confirmation that you accept onc
 | --- | --- |
 | The reply to `send` was lost | Reconnect. Retry the identical request only with the same scope and client ID, less than 24 hours from the first attempt. If you cannot confirm these conditions, stop and investigate. |
 | `sent` | Signal accepted all parts. This does not confirm that Sam read them. |
-| `failed` | Inspect the reason and confirmed part count. Some parts may already have arrived. |
+| `failed` | Inspect the reason and confirmed part count. Some parts may already have arrived, and in a group some members may have them. |
 | `unknown` | Stop. A new send could duplicate the message. Leave that decision to the operator. |
 
 ## When the administrator changes trust or chats

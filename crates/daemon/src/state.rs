@@ -44,6 +44,7 @@ use crate::state_thread::Worker;
 mod accepting;
 mod apps;
 mod delivering;
+mod groups;
 mod health_reporting;
 mod linking;
 mod receiving;
@@ -52,11 +53,12 @@ mod trust;
 mod upkeep;
 
 pub use apps::{Admitted, AppCommand, Directory, Reloaded, SessionKey, Welcome};
+pub use groups::{Asker, GroupCommand, Lookup};
 pub use health_reporting::Condition;
 pub use linking::{AttemptId, Begun, LinkCommand, LinkDenial};
 pub use receiving::Verdict;
-pub use sending::{SendCommand, SendStep, check_send_accounts};
-pub use trust::{Subject, TrustCommand, TrustDenial, Verification};
+pub use sending::{GroupCheck, SendCommand, SendStep, check_send_accounts};
+pub use trust::{GroupProposal, Subject, TrustCommand, TrustDenial, Verification};
 pub use upkeep::UpkeepCommand;
 
 #[derive(Debug)]
@@ -91,6 +93,7 @@ pub enum StateCommand {
     Trust(TrustCommand),
     Upkeep(UpkeepCommand),
     Send(SendCommand),
+    Group(GroupCommand),
     App(AppCommand),
     /// A message Signal delivered over the connection of this link.
     Incoming {
@@ -199,9 +202,21 @@ pub struct DaemonState {
     started_at: SystemTime,
     /// The daemon's runs, this one among them. Nothing while the data cannot be read.
     history: Option<RunHistory>,
-    /// What contacts are still to be asked to send again, the oldest first. Their allowances
+    /// What senders are still to be asked to send again, the oldest first. Their allowances
     /// bound it.
     resend_requests: VecDeque<sending::ResendRequest>,
+    /// What is known of the approved groups' members, and what still has to be asked.
+    memberships: groups::Memberships,
+    /// The attempt at a part to a group that is under way.
+    group_attempt: Option<sending::GroupAttempt>,
+}
+
+impl DaemonState {
+    /// Changes each time there is a group to ask Signal about.
+    #[must_use]
+    pub fn group_changes(&self) -> watch::Receiver<()> {
+        self.memberships.changes()
+    }
 }
 
 impl DaemonState {
@@ -259,6 +274,8 @@ impl DaemonState {
             started_at,
             history: None,
             resend_requests: VecDeque::new(),
+            memberships: groups::Memberships::default(),
+            group_attempt: None,
         };
         if let Err(reason) = state.load_and_apply(Occasion::Start, &[]) {
             record(LogEvent::Blocked(reason.code()));
@@ -640,6 +657,7 @@ impl Worker for DaemonState {
             StateCommand::Trust(command) => self.handle_trust(command),
             StateCommand::Upkeep(command) => self.handle_upkeep(command),
             StateCommand::Send(command) => self.handle_send(command),
+            StateCommand::Group(command) => self.handle_group(command),
             StateCommand::App(command) => self.handle_app(command),
             StateCommand::Incoming {
                 link,

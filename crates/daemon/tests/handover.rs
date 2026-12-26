@@ -444,7 +444,7 @@ fn takes_back_at_start_what_a_stop_left_after_a_saved_change() {
     let mut store = receiving.base.store();
     let link = link_of(&store);
     let mut routes = store.routes(link).expect("read");
-    routes.keep_chats(|chat| chat != ALEX);
+    routes.keep_chats(|chat| chat != ALEX.into());
     store.save_routes(link, &routes).expect("saved");
     drop(store);
     receiving.base.write_settings(ALEX_MOVED);
@@ -548,7 +548,7 @@ fn gives_nothing_old_to_another_contact_who_gets_the_same_name() {
     let link = link_of(&store);
     for account in [ALEX, SAM] {
         let _taken_back = store
-            .remove_contact(link, account, SystemTime::now())
+            .remove_contact(link, FIRST_ACCOUNT, account, SystemTime::now())
             .expect("removed");
     }
     drop(store);
@@ -717,7 +717,7 @@ fn prepare(base: &Base, round: u32) -> SendId {
     let routes = store.routes(link).expect("read");
     let agent = Name::parse("agent").expect("a name");
     let scope = routes.binding(&agent).expect("bound").scope.clone();
-    let assignment = routes.assignment_of(ALEX).expect("assigned").id;
+    let assignment = routes.assignment_of(ALEX.into()).expect("assigned").id;
     let mut id = [0x70; 16];
     id[..4].copy_from_slice(&round.to_be_bytes());
     let texts = [Part::plain(
@@ -741,9 +741,10 @@ fn prepare(base: &Base, round: u32) -> SendId {
             id: SendId::from_bytes(id),
             event: EventId::from_bytes(id),
             approval,
-            chat: ALEX,
+            chat: ALEX.into(),
             expires: SystemTime::now() + Duration::from_hours(1),
             parts: &texts,
+            members: &[],
         },
     };
     store
@@ -765,7 +766,7 @@ fn observed(base: &Base, change: &str, send: SendId) -> (bool, usize, bool) {
     let is_saved = if change == "move" {
         let routes = store.routes(link).expect("read");
         routes
-            .assignment_of(ALEX)
+            .assignment_of(ALEX.into())
             .is_some_and(|found| found.app.as_str() == "terminal")
     } else {
         store.contact(link, ALEX).expect("read").is_none()
@@ -829,7 +830,7 @@ fn is_wholly_before_or_after_a_change_through_100_forced_stops() {
             let mut store = base.store();
             let link = link_of(&store);
             let _taken_back = store
-                .remove_contact(link, ALEX, SystemTime::now())
+                .remove_contact(link, FIRST_ACCOUNT, ALEX, SystemTime::now())
                 .expect("removed");
         }
     }

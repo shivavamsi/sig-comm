@@ -63,6 +63,7 @@ fn event(number: u8, sender: AccountId, text: &str) -> IncomingEvent {
         id: EventId::from_bytes([number; 16]),
         server_id: ServerId::from_bytes([number; 16]),
         sender,
+        chat: sender.into(),
         approval: ApprovalId::from_bytes([3; 16]),
         assignment: Some(AssignmentId::from_bytes([3; 16])),
         sent_at: number.is_multiple_of(2).then(|| at(1)),
@@ -249,7 +250,9 @@ fn senders(store: &Store, link: LinkNumber) -> Vec<AccountId> {
 fn discards_what_waits_and_forgets_the_chat_when_trust_is_removed() {
     let (_folder, mut store, link) = two_chats("untrust");
 
-    store.remove_contact(link, ALEX, at(50)).expect("removed");
+    store
+        .remove_contact(link, OURS, ALEX, at(50))
+        .expect("removed");
 
     assert_eq!(senders(&store, link), [SAM; 10]);
     assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 30)]);
@@ -332,7 +335,7 @@ fn routes(assigned: &[(AccountId, u8)]) -> Routes {
         assignments: assigned
             .iter()
             .map(|&(chat, id)| Assignment {
-                chat,
+                chat: chat.into(),
                 app: Name::parse("terminal").expect("a name"),
                 id: AssignmentId::from_bytes([id; 16]),
                 since: None,
@@ -348,7 +351,7 @@ fn assigned(store: &Store, link: LinkNumber) -> Vec<(AccountId, Option<u8>, u64)
         .into_iter()
         .map(|text| {
             let id = text.assignment.map(|id| id.bytes()[0]);
-            (text.chat, id, text.bytes)
+            (text.chat.contact(), id, text.bytes)
         })
         .collect()
 }

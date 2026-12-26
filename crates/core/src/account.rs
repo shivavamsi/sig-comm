@@ -63,6 +63,7 @@ pub enum RecordKind {
     AccountSeenBaseKeys,
     PhoneSeenBaseKeys,
     WritesToPhoneNumber,
+    SenderKey,
 }
 
 impl RecordKind {
@@ -90,6 +91,7 @@ impl RecordKind {
             Self::AccountSeenBaseKeys => 18,
             Self::PhoneSeenBaseKeys => 19,
             Self::WritesToPhoneNumber => 20,
+            Self::SenderKey => 21,
         }
     }
 }

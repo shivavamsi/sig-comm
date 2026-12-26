@@ -25,10 +25,24 @@ pub enum Request {
         alias: String,
         new_alias: String,
     },
+    /// Approves a group under a name, or again.
+    TrustGroup {
+        group_id: String,
+        alias: String,
+    },
+    /// Approves who a message to the group reaches, after it changed.
+    ConfirmGroup {
+        alias: String,
+    },
+    /// `alias` is a contact's name, or the account ID of a suspended group member.
     Verify {
         alias: String,
     },
     Pending {},
+    /// The safety number of one account that waits, to check who it is. Nothing changes.
+    InspectPending {
+        account_id: String,
+    },
     List {},
     /// What an upgrade asks of the daemon it has started. Kept compatible across versions.
     Readiness {},

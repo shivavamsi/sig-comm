@@ -8,6 +8,7 @@ use std::time::SystemTime;
 
 use sig_comm_core::admission::DiscardReason;
 use sig_comm_core::assignment::{AssignmentId, Routes};
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::limits::Collection;
@@ -27,6 +28,8 @@ use crate::{Purpose, Store, StoreError, Transaction};
 const RECORD_VERSION: u8 = 1;
 /// Events name their assignment from this version on.
 const EVENT_VERSION: u8 = 2;
+/// And their chat, which a group message has apart from its sender.
+const GROUP_EVENT_VERSION: u8 = 3;
 const EVENTS: Collection = Collection::IncomingMessages;
 const INDEX: Collection = Collection::IncomingIndex;
 const TIMERS: Collection = Collection::ChatTimers;
@@ -61,12 +64,21 @@ fn version_one(value: &[u8]) -> Result<Reader<'_>, StoreError> {
 
 fn event_record(event: &IncomingEvent) -> Vec<u8> {
     let sent_at = event.sent_at.map(milliseconds_since_1970);
-    let mut record = vec![EVENT_VERSION];
+    let is_in_a_group = event.chat != ChatId::from(event.sender);
+    let version = if is_in_a_group {
+        GROUP_EVENT_VERSION
+    } else {
+        EVENT_VERSION
+    };
+    let mut record = vec![version];
     record.extend(event.id.bytes());
     record.extend(event.server_id.bytes());
     record.extend(event.sender.bytes());
     record.extend(event.approval.bytes());
     record.extend(assignment_bytes(event.assignment));
+    if is_in_a_group {
+        record.extend(event.chat.bytes());
+    }
     record.push(u8::from(sent_at.is_some()));
     record.extend(sent_at.unwrap_or(0).to_be_bytes());
     record.extend(milliseconds_since_1970(event.received_at).to_be_bytes());
@@ -86,17 +98,22 @@ fn assignment_from(bytes: [u8; 16]) -> Option<AssignmentId> {
 pub(crate) fn event_from(value: &[u8]) -> Result<IncomingEvent, StoreError> {
     let mut reader = Reader(value);
     let [version] = reader.take()?;
-    if version != RECORD_VERSION && version != EVENT_VERSION {
+    if !(RECORD_VERSION..=GROUP_EVENT_VERSION).contains(&version) {
         return Err(StoreError::Unavailable);
     }
     let id = EventId::from_bytes(reader.take()?);
     let server_id = ServerId::from_bytes(reader.take()?);
     let sender = AccountId::from_bytes(reader.take()?);
     let approval = ApprovalId::from_bytes(reader.take()?);
-    let assignment = if version == EVENT_VERSION {
-        assignment_from(reader.take()?)
-    } else {
+    let assignment = if version == RECORD_VERSION {
         None
+    } else {
+        assignment_from(reader.take()?)
+    };
+    let chat = if version == GROUP_EVENT_VERSION {
+        ChatId::from_bytes(reader.take()?)
+    } else {
+        ChatId::from(sender)
     };
     let [has_sent_at] = reader.take()?;
     let sent_at = reader.time()?;
@@ -106,6 +123,7 @@ pub(crate) fn event_from(value: &[u8]) -> Result<IncomingEvent, StoreError> {
         id,
         server_id,
         sender,
+        chat,
         approval,
         assignment,
         sent_at: (has_sent_at != 0).then_some(sent_at),
@@ -119,6 +137,7 @@ pub(crate) struct Entry {
     pub(crate) key: Vec<u8>,
     pub(crate) sequence: u64,
     pub(crate) sender: AccountId,
+    pub(crate) chat: ChatId,
     /// Of the text. Zero for one saved before apps existed, which counts only as a place.
     bytes: u32,
     pub(crate) assignment: Option<AssignmentId>,
@@ -128,12 +147,14 @@ pub(crate) struct Entry {
 
 impl Entry {
     fn record(&self) -> Vec<u8> {
+        let group = (self.chat != ChatId::from(self.sender)).then_some(&self.chat);
         [
             self.sequence.to_be_bytes().as_slice(),
             self.sender.bytes(),
             &self.bytes.to_be_bytes(),
             &assignment_bytes(self.assignment),
             self.event.as_ref().map_or(&[][..], |event| event.bytes()),
+            group.map_or(&[][..], |chat| chat.bytes()),
         ]
         .concat()
     }
@@ -144,7 +165,7 @@ impl Entry {
 pub struct WaitingText {
     /// Its place among what waits: a lower one was saved earlier.
     pub sequence: u64,
-    pub chat: AccountId,
+    pub chat: ChatId,
     pub assignment: Option<AssignmentId>,
     pub bytes: u64,
 }
@@ -168,10 +189,16 @@ pub(crate) fn index(
                 let event = EventId::from_bytes(reader.take()?);
                 (bytes, assignment, Some(event))
             };
+            let chat = if reader.0.is_empty() {
+                ChatId::from(sender)
+            } else {
+                ChatId::from_bytes(reader.take()?)
+            };
             Ok(Entry {
                 key,
                 sequence,
                 sender,
+                chat,
                 bytes,
                 assignment,
                 event,
@@ -201,6 +228,7 @@ fn save_event(
         key: link.key(event.server_id.bytes()),
         sequence,
         sender: event.sender,
+        chat: event.chat,
         bytes: u32::try_from(event.text.as_str().len()).map_err(damaged)?,
         assignment: event.assignment,
         event: Some(event.id),
@@ -244,7 +272,7 @@ fn waiting_sizes(
         .into_iter()
         .map(|entry| WaitingText {
             sequence: entry.sequence,
-            chat: entry.sender,
+            chat: entry.chat,
             assignment: entry.assignment,
             bytes: u64::from(entry.bytes),
         })
@@ -613,7 +641,7 @@ impl Store {
         })
     }
 
-    fn withdraw_where(
+    pub(crate) fn withdraw_where(
         &mut self,
         link: LinkNumber,
         now: SystemTime,
@@ -660,7 +688,7 @@ impl Store {
             .into_iter()
             .filter(|entry| entry.assignment.is_none())
             .filter_map(|entry| {
-                let id = routes.assignment_of(entry.sender)?.id;
+                let id = routes.assignment_of(entry.chat)?.id;
                 Some((entry, id))
             })
             .collect();
@@ -691,8 +719,8 @@ impl Store {
         self.read(|transaction| waiting_sizes(transaction, link))
     }
 
-    /// Withdraws whatever waits from someone who is not a contact in good standing, which is what
-    /// a stop between a change of trust and its withdrawal would leave.
+    /// Withdraws whatever waits from someone who may not be heard any more, which is what a stop
+    /// between a change of trust and its withdrawal would leave.
     ///
     /// # Errors
     /// Fails when the data cannot be read or written.
@@ -702,16 +730,28 @@ impl Store {
         ours: AccountId,
         now: SystemTime,
     ) -> Result<(), StoreError> {
-        let mut senders: Vec<AccountId> = self
+        let mut heard: Vec<(AccountId, ChatId)> = self
             .read(|transaction| index(transaction, link))?
             .into_iter()
-            .map(|entry| entry.sender)
+            .map(|entry| (entry.sender, entry.chat))
             .collect();
-        senders.sort_unstable_by_key(|sender| *sender.bytes());
-        senders.dedup();
-        for sender in senders {
-            if self.contact(link, sender)?.is_none() || self.is_suspended(ours, sender)? {
-                self.withdraw(link, sender, now)?;
+        heard.sort_unstable_by_key(|(sender, chat)| (*sender.bytes(), *chat));
+        heard.dedup();
+        let groups = self.groups(link)?;
+        for (sender, chat) in heard {
+            let is_contact = self.contact(link, sender)?.is_some();
+            let may_be_heard = if chat == ChatId::from(sender) {
+                is_contact
+            } else {
+                let is_member = groups.iter().any(|group| {
+                    group.id.chat() == chat && !group.has_left && group.membership.has(sender)
+                });
+                is_member && (is_contact || !self.is_revoked(ours, sender)?)
+            };
+            if !may_be_heard || self.is_suspended(ours, sender)? {
+                self.withdraw_where(link, now, |entry| {
+                    entry.sender == sender && entry.chat == chat
+                })?;
             }
         }
         self.stop_untrusted_sends(link, ours)

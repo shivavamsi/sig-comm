@@ -665,9 +665,10 @@ fn give_work(computer: &Computer) {
         id: UNFINISHED,
         event: EventId::from_bytes([9; 16]),
         approval: APPROVAL,
-        chat: WRITTEN_TO,
+        chat: WRITTEN_TO.into(),
         expires: far_ahead(),
         parts: &texts,
+        members: &[],
     };
     store
         .queue_send(link, &send, SystemTime::UNIX_EPOCH)

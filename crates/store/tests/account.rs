@@ -187,6 +187,7 @@ fn counts_what_a_new_link_would_retire() {
         reason: None,
         confirmed_parts: 1,
         total_parts: 1,
+        members: None,
     };
     put(
         &mut store,
@@ -217,6 +218,7 @@ fn gives_every_unfinished_send_its_result_and_retires_the_rest() {
         reason: None,
         confirmed_parts: 1,
         total_parts: 1,
+        members: None,
     };
     put(
         &mut store,
@@ -254,6 +256,7 @@ fn gives_every_unfinished_send_its_result_and_retires_the_rest() {
             reason: Some(reason),
             confirmed_parts,
             total_parts,
+            members: None,
         };
         assert_eq!(result(&store, send(id)), Some(expected), "send {id}");
     }
@@ -376,6 +379,7 @@ fn retires_more_than_one_change_can_hold() {
         reason: Some(FailureReason::Relinked),
         confirmed_parts: 0,
         total_parts: 150,
+        members: None,
     };
     assert_eq!(result(&store, send(5)), Some(expected));
 }

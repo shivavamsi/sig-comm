@@ -44,22 +44,27 @@ the next message. Earlier texts will never appear in the app.
 
 ### How do I know which ID is Sam's?
 
-`pending` shows the account ID, message count and time since the last message. It cannot
-preview the discarded text or show a profile name, Signal username or phone number.
-You can look for the original message request in Signal on the linked account's **phone**.
-The name shown there is a clue. Here's how to check the match before granting access.
+`pending` shows the account ID, message count and time since the last message. It shows no
+message text or name: the key to a sender's profile is inside their message, and sig-comm does
+not open a stranger's. You can look for the message request in Signal on the linked account's
+**phone**. The name there is a clue, and anyone can choose any name, so check the safety number.
 
 1. Contact Sam in person or call a number you already know. Run `sudo sig-comm pending`,
    ask Sam to send one short text now, then run it again. Look for a new ID or an increased
    count. Timing alone cannot establish who sent it.
-2. Run the `trust contact` command in step 3 above with that ID and `--as sam`. **Pause
-   at the confirmation prompt.** The proposed alias does not come from Signal.
+2. Show the safety number for that ID. This approves nobody.
+
+   ```sh
+   sudo sig-comm pending 5b0c9a52-0000-4000-8000-000000000001
+   ```
+
 3. Ask Sam to open the chat with your dedicated account, tap the chat header and select
    [View Safety Number](https://support.signal.org/hc/en-us/articles/360007060632-What-is-a-safety-number-and-why-do-I-see-that-it-changed).
    Signal may require an accepted message request first. Compare all the digits over
-   the separate call or in person. If the number differs or you cannot check it, cancel.
-4. Once you have a match, type `yes` and check `sudo sig-comm list`. Approving the request
-   on the phone and granting access to a sig-comm app are separate decisions.
+   the separate call or in person.
+4. If every digit matches, approve that ID with the `trust contact` command in step 3 above.
+   If a digit differs or you cannot check, approve nobody. Approving the request on the phone
+   and granting access to a sig-comm app are separate decisions.
 
 ### Can I use a phone number?
 
@@ -126,14 +131,15 @@ removed app keeps its chats, also when the file names them for another app.
 
 `reload` and `untrust` take effect before they return. They say how many waiting messages they discarded, how
 many sends they stopped, and which sends Signal may already have taken. What an app has read and what Signal
-has taken cannot be recalled. Removing a contact does not remove them from a Signal group.
+has taken cannot be recalled. Removing a contact does not remove them from a Signal group. What they write
+there stops reaching apps, and sending to that [group](groups.md) pauses until you confirm its members.
 
 ## What arrives from a contact
 
 sig-comm keeps plain text messages for your apps: up to 64 KiB each, and 20 a minute from each contact.
 Quotes, mentions and link previews are dropped from such a message and the text stays. Everything else is
-dropped and counted, without its sender or content: files, reactions, edits, deletions, group messages,
-disappearing messages and long texts. Signal's apps send a text over 2 KiB as a file, so sig-comm drops it.
+dropped and counted, without its sender or content: files, reactions, edits, deletions, disappearing
+messages and long texts. Messages in a [group](groups.md) you have not approved are dropped too. Signal's apps send a text over 2 KiB as a file, so sig-comm drops it.
 
 The limit of 20 a minute is `sender_messages_per_minute` in the settings file.
 
@@ -149,7 +155,8 @@ for counters and storage warnings.
 Each Signal account has an identity key, and the safety number is made from it. The key changes when the
 person reinstalls Signal or moves to a new phone. It also changes when someone else takes over their account.
 
-sig-comm then suspends the contact and drops what they write. `list` shows the suspension. To resume:
+sig-comm then suspends the contact and drops what they write. `list` shows the suspension. A group member who
+is not a contact is suspended the same way and is verified by account ID, as `list` shows it. To resume:
 
 1. Run `sudo sig-comm verify alex`, replacing `alex` with the suspended contact's alias.
 2. Compare the safety number with the one on your contact's phone, in person or in a call. Do not compare it
@@ -171,7 +178,7 @@ are.
 ## Limits
 
 - 500 contacts.
-- 100 people waiting in `pending`. The one who wrote longest ago makes room.
+- 100 people and groups waiting in `pending`. The one written by longest ago makes room.
 - 60 messages from strangers are looked at in any minute. The rest are dropped without being listed.
 - When storage is full, strangers are dropped without being listed and approvals are refused.
 

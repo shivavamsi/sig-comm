@@ -13,7 +13,7 @@ fn app(name: &str, user_id: u32, account: u8, chats: &[AccountId]) -> Declared {
         name: Name::parse(name).expect("a name"),
         user_id,
         identity: Some(AccountIdentity::from_bytes([account; 16])),
-        chats: chats.iter().copied().map(Some).collect(),
+        chats: chats.iter().map(|&chat| Some(chat.into())).collect(),
     }
 }
 
@@ -36,7 +36,7 @@ fn reloaded(saved: &Routes, declared: &[Declared]) -> Routes {
 }
 
 fn id_of(routes: &Routes, chat: AccountId) -> AssignmentId {
-    routes.assignment_of(chat).expect("assigned").id
+    routes.assignment_of(chat.into()).expect("assigned").id
 }
 
 /// Two apps with one chat each, and the IDs their waiting work is accepted under.
@@ -95,7 +95,7 @@ fn takes_back_the_work_of_a_removed_contact_also_once_approved_again() {
     let (before, alex, sam) = two_apps();
     let mut removed = before;
 
-    removed.keep_chats(|chat| chat != ALEX);
+    removed.keep_chats(|chat| chat != ALEX.into());
     let approved_again = reloaded(
         &removed,
         &[

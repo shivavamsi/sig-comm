@@ -11,8 +11,10 @@ use sig_comm_contract::request::SendRequest;
 use sig_comm_core::assignment::{
     AccountIdentity, AssignmentId, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
 };
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::fair_share::{self, Usage};
+use sig_comm_core::group::Group;
 use sig_comm_core::host::{Account, HostSystem};
 use sig_comm_core::limits::Collection;
 use sig_comm_core::link::{AccountId, LinkNumber};
@@ -63,7 +65,7 @@ pub struct Admitted {
     /// What a new account gets anew, even under the same name and user ID.
     pub identity: AccountIdentity,
     pub scope: ScopeId,
-    pub chats: Vec<(AccountId, AssignmentId)>,
+    pub chats: Vec<(ChatId, AssignmentId)>,
 }
 
 /// What a connection was opened as. It ends once the directory no longer holds it.
@@ -72,7 +74,7 @@ pub struct SessionKey {
     pub app: Name,
     pub scope: ScopeId,
     /// The one chat of a connection that asked for one.
-    pub chat: Option<(AccountId, AssignmentId)>,
+    pub chat: Option<(ChatId, AssignmentId)>,
 }
 
 impl SessionKey {
@@ -198,7 +200,7 @@ fn refusal(refused: RouteRefusal) -> BlockReason {
 }
 
 /// The permanent ID of each chat an app names, where a trusted chat has the name.
-fn declared(app: &App, host: &dyn HostSystem, trusted: &[(Name, AccountId)]) -> Declared {
+fn declared(app: &App, host: &dyn HostSystem, trusted: &[(Name, ChatId)]) -> Declared {
     // An account whose name cannot be had cannot be checked before each request.
     let identity = host
         .account_name(app.user_id())
@@ -210,7 +212,7 @@ fn declared(app: &App, host: &dyn HostSystem, trusted: &[(Name, AccountId)]) -> 
             trusted
                 .iter()
                 .find(|(name, _)| name == chat)
-                .map(|&(_, account)| account)
+                .map(|&(_, chat)| chat)
         })
         .collect();
     Declared {
@@ -219,6 +221,19 @@ fn declared(app: &App, host: &dyn HostSystem, trusted: &[(Name, AccountId)]) -> 
         identity,
         chats,
     }
+}
+
+/// Every chat that is trusted on `link`, under its name.
+fn trusted_chats(store: &Store, link: LinkNumber) -> Result<Vec<(Name, ChatId)>, StoreError> {
+    let contacts = store
+        .contacts(link)?
+        .into_iter()
+        .map(|contact| (contact.name, contact.account.into()));
+    let groups = store
+        .groups(link)?
+        .into_iter()
+        .map(|group| (group.name, group.id.chat()));
+    Ok(contacts.chain(groups).collect())
 }
 
 /// Saves the assignments of `link`: the one step of a change that may still refuse it.
@@ -277,12 +292,7 @@ pub(super) fn plan_routes(
     // Read only when a chat is named: a daemon whose apps have none needs no trust to start.
     let names_a_chat = settings.apps().iter().any(|app| !app.chats().is_empty());
     let trusted = match link {
-        Some(link) if names_a_chat => store
-            .contacts(link.number)
-            .map_err(data)?
-            .into_iter()
-            .map(|contact| (contact.name, contact.account))
-            .collect(),
+        Some(link) if names_a_chat => trusted_chats(store, link.number).map_err(data)?,
         Some(_) | None => Vec::new(),
     };
     let declared: Vec<Declared> = settings
@@ -415,12 +425,12 @@ impl DaemonState {
             return;
         };
         let number = link.number;
-        let Ok(contacts) = store.contacts(number) else {
+        let Ok(trusted) = trusted_chats(store, number) else {
             self.forget_routes();
             return;
         };
         let mut routes = self.routes.clone();
-        routes.keep_chats(|chat| contacts.iter().any(|contact| contact.account == chat));
+        routes.keep_chats(|chat| trusted.iter().any(|&(_, kept)| kept == chat));
         if routes != self.routes {
             // What is not saved is pruned again at the next start.
             let _saved_later = store.save_routes(number, &routes);
@@ -600,7 +610,7 @@ impl DaemonState {
         })
     }
 
-    pub(super) fn chat_of(&self, app: &Admitted, name: &Name) -> Option<(AccountId, AssignmentId)> {
+    pub(super) fn chat_of(&self, app: &Admitted, name: &Name) -> Option<(ChatId, AssignmentId)> {
         let Operation::Running {
             store,
             link: Some(link),
@@ -609,18 +619,17 @@ impl DaemonState {
         else {
             return None;
         };
-        let contacts = store.contacts(link.number).ok()?;
-        let account = contacts
+        let (_, named) = trusted_chats(store, link.number)
+            .ok()?
             .into_iter()
-            .find(|contact| contact.name == *name)?
-            .account;
-        app.chats.iter().copied().find(|&(chat, _)| chat == account)
+            .find(|(trusted, _)| trusted == name)?;
+        app.chats.iter().copied().find(|&(chat, _)| chat == named)
     }
 
     /// The app's chats that nothing can be sent to, by name.
     pub(super) fn blocked_chats(
         &self,
-        is_mine: impl Fn(&Name, AccountId) -> bool,
+        is_mine: impl Fn(&Name, ChatId) -> bool,
     ) -> BTreeMap<String, BlockedReason> {
         let Operation::Running {
             store,
@@ -631,17 +640,18 @@ impl DaemonState {
             return BTreeMap::new();
         };
         let ours = link.credentials.account;
-        let blocked = |chat: AccountId| {
-            if store.is_suspended(ours, chat).unwrap_or(true) {
+        let blocked = |account: AccountId| {
+            if store.is_suspended(ours, account).unwrap_or(true) {
                 return Some(BlockedReason::Suspended);
             }
-            match store.chat_timer(link.number, chat) {
+            match store.chat_timer(link.number, account) {
                 Ok(Some(timer)) if timer.seconds == 0 => None,
                 Ok(Some(_)) => Some(BlockedReason::TimerActive),
                 Ok(None) | Err(_) => Some(BlockedReason::TimerUnknown),
             }
         };
         let contacts = store.contacts(link.number).unwrap_or_default();
+        let groups = store.groups(link.number).unwrap_or_default();
         self.routes
             .assignments
             .iter()
@@ -649,10 +659,35 @@ impl DaemonState {
             .filter_map(|assignment| {
                 let contact = contacts
                     .iter()
-                    .find(|contact| contact.account == assignment.chat)?;
-                Some((contact.name.to_string(), blocked(assignment.chat)?))
+                    .find(|contact| ChatId::from(contact.account) == assignment.chat);
+                if let Some(contact) = contact {
+                    return Some((contact.name.to_string(), blocked(contact.account)?));
+                }
+                let group = groups
+                    .iter()
+                    .find(|group| group.id.chat() == assignment.chat)?;
+                let is_suspended = store.has_suspended_member(ours, group).unwrap_or(true);
+                let blocked = self.blocked_group(group, is_suspended)?;
+                Some((group.name.to_string(), blocked))
             })
             .collect()
+    }
+
+    /// A group's timer comes with its members, so it is known whenever they are.
+    fn blocked_group(&self, group: &Group, is_suspended: bool) -> Option<BlockedReason> {
+        if group.has_left {
+            Some(BlockedReason::LeftGroup)
+        } else if is_suspended {
+            Some(BlockedReason::Suspended)
+        } else if group.membership.timer_seconds > 0 {
+            Some(BlockedReason::TimerActive)
+        } else if group.audience.is_paused {
+            Some(BlockedReason::AudienceChanged)
+        } else if self.memberships.is_unconfirmable(group.id) {
+            Some(BlockedReason::MembershipUnconfirmed)
+        } else {
+            None
+        }
     }
 }
 

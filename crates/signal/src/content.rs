@@ -6,12 +6,14 @@ use prost::Message;
 use sig_comm_core::admission::{DiscardReason, Meaning};
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::formatting::StyleRange;
+use sig_comm_core::group::GroupKey;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::send_state::Quoted;
 use sig_comm_core::text_message::TextMessage;
 
 use crate::proto::{
-    Content, DataMessage, PniSignatureMessage, SyncMessage, content, data_message, sync_message,
+    Content, DataMessage, GroupContextV2, PniSignatureMessage, SyncMessage, content, data_message,
+    sync_message,
 };
 use crate::styles::body_ranges;
 
@@ -33,6 +35,25 @@ pub enum Writer {
     Contact,
     /// Another device of our own account.
     OurDevice,
+}
+
+/// The group a message says it was written in. The writer's word, and nothing more: who is in the
+/// group is asked of Signal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupContext {
+    pub key: GroupKey,
+    /// The revision of the group the writer knew.
+    pub revision: u32,
+}
+
+/// What a decrypted message holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reading {
+    pub meaning: Meaning,
+    /// Set for a message of a group, which must never be taken for one of a direct chat.
+    pub group: Option<GroupContext>,
+    /// What the writer's later messages to groups are read with, to be kept for their device.
+    pub sender_key: Option<Vec<u8>>,
 }
 
 /// Adds the padding that hides how long a message is.
@@ -64,21 +85,30 @@ const fn discard(reason: DiscardReason, timer: Option<ChatTimer>) -> Meaning {
 
 const HOUSEKEEPING: Meaning = Meaning::Control { timer: None };
 
+const fn of_no_group(meaning: Meaning) -> Reading {
+    Reading {
+        meaning,
+        group: None,
+        sender_key: None,
+    }
+}
+
 /// `sent_milliseconds` is the time on the envelope, which a message must repeat.
 #[must_use]
-pub fn read(plaintext: &[u8], sent_milliseconds: Option<u64>, writer: Writer) -> Meaning {
-    let unreadable = discard(DiscardReason::Unreadable, None);
+pub fn read(plaintext: &[u8], sent_milliseconds: Option<u64>, writer: Writer) -> Reading {
+    let unreadable = of_no_group(discard(DiscardReason::Unreadable, None));
     let Some(decoded) = unpad(plaintext).and_then(|bytes| Content::decode(bytes).ok()) else {
         return unreadable;
     };
-    match (decoded.content, writer) {
+    let sender_key = decoded.sender_key_distribution_message;
+    let reading = match (decoded.content, writer) {
         (Some(content::Content::DataMessage(message)), _) => {
             if message.timestamp.is_none() || message.timestamp != sent_milliseconds {
                 return unreadable;
             }
             match writer {
-                Writer::Contact => direct(message),
-                Writer::OurDevice => HOUSEKEEPING,
+                Writer::Contact => written_to_us(message),
+                Writer::OurDevice => of_no_group(HOUSEKEEPING),
             }
         }
         (Some(content::Content::SyncMessage(sync)), Writer::OurDevice) => sent_by_us(sync.content),
@@ -90,8 +120,37 @@ pub fn read(plaintext: &[u8], sent_milliseconds: Option<u64>, writer: Writer) ->
                 | content::Content::StoryMessage(_),
             ),
             Writer::Contact,
-        ) => discard(DiscardReason::Unsupported, None),
-        _ => HOUSEKEEPING,
+        ) => of_no_group(discard(DiscardReason::Unsupported, None)),
+        _ => of_no_group(HOUSEKEEPING),
+    };
+    Reading {
+        sender_key,
+        ..reading
+    }
+}
+
+/// The group a message names, or `Err` when what it names is no group key.
+fn group_of(message: &DataMessage) -> Result<Option<GroupContext>, ()> {
+    let Some(group) = &message.group_v2 else {
+        return Ok(None);
+    };
+    let key = group
+        .master_key
+        .as_deref()
+        .and_then(|bytes| bytes.try_into().ok());
+    Ok(Some(GroupContext {
+        key: GroupKey::from_bytes(key.ok_or(())?),
+        revision: group.revision.unwrap_or(0),
+    }))
+}
+
+fn written_to_us(message: DataMessage) -> Reading {
+    match group_of(&message) {
+        Ok(group) => Reading {
+            group,
+            ..of_no_group(meaning_of(message))
+        },
+        Err(()) => of_no_group(discard(DiscardReason::Unreadable, None)),
     }
 }
 
@@ -143,12 +202,9 @@ fn timer_of(message: &DataMessage) -> Option<ChatTimer> {
     says_something.then_some(timer)
 }
 
-/// A message a contact wrote to this account.
-fn direct(message: DataMessage) -> Meaning {
+/// A message someone else wrote, to this account or to a group it is in.
+fn meaning_of(message: DataMessage) -> Meaning {
     let timer = timer_of(&message);
-    if message.group_v2.is_some() {
-        return discard(DiscardReason::Unsupported, timer);
-    }
     if has_flag(&message, END_SESSION | PROFILE_KEY_UPDATE | TIMER_UPDATE) {
         return Meaning::Control { timer };
     }
@@ -156,7 +212,8 @@ fn direct(message: DataMessage) -> Meaning {
     if !is_content {
         return Meaning::Control { timer };
     }
-    if timer.is_some_and(ChatTimer::is_active) {
+    // A group's timer is not learned from its messages, so `timer` says nothing of it.
+    if message.expire_timer.is_some_and(|seconds| seconds > 0) {
         return discard(DiscardReason::Disappearing, timer);
     }
     let is_long = message
@@ -177,14 +234,21 @@ fn direct(message: DataMessage) -> Meaning {
         })
 }
 
-/// The copy of a message the account's phone sent: only the timer of that chat is learned from it.
-fn sent_by_us(content: Option<sync_message::Content>) -> Meaning {
+/// The copy of a message the account's phone sent: only the timer of that chat, or the group it
+/// was written in, is learned from it.
+fn sent_by_us(content: Option<sync_message::Content>) -> Reading {
     let Some(sync_message::Content::Sent(sent)) = content else {
-        return HOUSEKEEPING;
+        return of_no_group(HOUSEKEEPING);
     };
     let Some(message) = sent.message else {
-        return HOUSEKEEPING;
+        return of_no_group(HOUSEKEEPING);
     };
+    if message.group_v2.is_some() {
+        return Reading {
+            group: group_of(&message).unwrap_or_default(),
+            ..of_no_group(HOUSEKEEPING)
+        };
+    }
     let to = match sent.destination_service_id_binary.as_deref() {
         Some(bytes) if !bytes.is_empty() => ServiceId::parse_from_service_id_binary(bytes),
         _ => sent
@@ -192,13 +256,13 @@ fn sent_by_us(content: Option<sync_message::Content>) -> Meaning {
             .as_deref()
             .and_then(ServiceId::parse_from_service_id_string),
     };
-    match to {
-        Some(id @ ServiceId::Aci(_)) if message.group_v2.is_none() => Meaning::SentByUs {
+    of_no_group(match to {
+        Some(id @ ServiceId::Aci(_)) => Meaning::SentByUs {
             to: AccountId::from_bytes(id.raw_uuid().into_bytes()),
             timer: timer_of(&message),
         },
         _ => HOUSEKEEPING,
-    }
+    })
 }
 
 /// The signature with which the phone number's identity vouches for the account's, so that someone
@@ -249,14 +313,46 @@ pub fn outgoing_text(
     quoted: Option<Quoted>,
     link: Option<&PhoneLink>,
 ) -> Vec<u8> {
+    let message = data_message(text, styles, sent_milliseconds, timer_version, quoted);
+    written(message, link)
+}
+
+/// A message as it is written in `group`, whose timer comes with its members.
+fn group_message(
+    text: &str,
+    styles: &[StyleRange],
+    sent_milliseconds: u64,
+    quoted: Option<Quoted>,
+    group: GroupContext,
+) -> DataMessage {
+    DataMessage {
+        group_v2: Some(GroupContextV2 {
+            master_key: Some(group.key.bytes().to_vec()),
+            revision: Some(group.revision),
+            group_change: None,
+        }),
+        expire_timer_version: None,
+        ..data_message(text, styles, sent_milliseconds, 0, quoted)
+    }
+}
+
+/// What each member of a group is sent, before it is encrypted for them.
+#[must_use]
+pub fn group_text(
+    text: &str,
+    styles: &[StyleRange],
+    sent_milliseconds: u64,
+    quoted: Option<Quoted>,
+    link: Option<&PhoneLink>,
+    group: GroupContext,
+) -> Vec<u8> {
+    let message = group_message(text, styles, sent_milliseconds, quoted, group);
+    written(message, link)
+}
+
+fn written(message: DataMessage, link: Option<&PhoneLink>) -> Vec<u8> {
     let content = Content {
-        content: Some(content::Content::DataMessage(data_message(
-            text,
-            styles,
-            sent_milliseconds,
-            timer_version,
-            quoted,
-        ))),
+        content: Some(content::Content::DataMessage(message)),
         pni_signature_message: link.map(|link| PniSignatureMessage {
             pni: Some(link.phone_number_identity.bytes().to_vec()),
             signature: Some(link.signature.clone()),
@@ -264,6 +360,17 @@ pub fn outgoing_text(
         ..Content::default()
     };
     pad(&content.encode_to_vec())
+}
+
+/// How one account that a sent message reached is named in its copy.
+fn delivered_to(account: AccountId) -> sync_message::sent::UnidentifiedDeliveryStatus {
+    let id = ServiceId::Aci(Aci::from_uuid_bytes(*account.bytes()));
+    sync_message::sent::UnidentifiedDeliveryStatus {
+        destination_service_id: Some(id.service_id_string()),
+        destination_service_id_binary: Some(id.service_id_binary()),
+        unidentified: Some(false),
+        ..sync_message::sent::UnidentifiedDeliveryStatus::default()
+    }
 }
 
 /// What the account's other devices are sent about a text written to `to`, before it is encrypted.
@@ -276,12 +383,10 @@ pub fn sent_copy(
     timer_version: u32,
     quoted: Option<Quoted>,
 ) -> Vec<u8> {
-    let id = ServiceId::Aci(Aci::from_uuid_bytes(*to.bytes()));
-    let written = id.service_id_string();
-    let binary = id.service_id_binary();
-    let sent = sync_message::Sent {
-        destination_service_id: Some(written.clone()),
-        destination_service_id_binary: Some(binary.clone()),
+    let reached = delivered_to(to);
+    copied(sync_message::Sent {
+        destination_service_id: reached.destination_service_id.clone(),
+        destination_service_id_binary: reached.destination_service_id_binary.clone(),
         timestamp: Some(sent_milliseconds),
         message: Some(data_message(
             text,
@@ -290,14 +395,37 @@ pub fn sent_copy(
             timer_version,
             quoted,
         )),
-        unidentified_status: vec![sync_message::sent::UnidentifiedDeliveryStatus {
-            destination_service_id: Some(written),
-            destination_service_id_binary: Some(binary),
-            unidentified: Some(false),
-            ..sync_message::sent::UnidentifiedDeliveryStatus::default()
-        }],
+        unidentified_status: vec![reached],
         ..sync_message::Sent::default()
-    };
+    })
+}
+
+/// What the account's other devices are sent about a text written to a group, naming the members
+/// it reached.
+#[must_use]
+pub fn group_copy(
+    reached: &[AccountId],
+    text: &str,
+    styles: &[StyleRange],
+    sent_milliseconds: u64,
+    quoted: Option<Quoted>,
+    group: GroupContext,
+) -> Vec<u8> {
+    copied(sync_message::Sent {
+        timestamp: Some(sent_milliseconds),
+        message: Some(group_message(
+            text,
+            styles,
+            sent_milliseconds,
+            quoted,
+            group,
+        )),
+        unidentified_status: reached.iter().copied().map(delivered_to).collect(),
+        ..sync_message::Sent::default()
+    })
+}
+
+fn copied(sent: sync_message::Sent) -> Vec<u8> {
     let content = Content {
         content: Some(content::Content::SyncMessage(SyncMessage {
             content: Some(sync_message::Content::Sent(sent)),

@@ -3,7 +3,8 @@ use sig_comm_contract::lines::{LineBuffer, LineTooLong};
 use sig_comm_contract::link::{LinkDetails, LinkResult, Retirement};
 use sig_comm_contract::status::{Facts, Problem, StatusReport};
 use sig_comm_contract::trust::{
-    ContactEntry, ContactList, PendingEntry, PendingList, SafetyCheck, Verified,
+    AudienceCheck, ContactEntry, ContactList, GroupCheck, GroupEntry, MemberEntry, PendingEntry,
+    PendingGroupEntry, PendingList, SafetyCheck, Verified,
 };
 
 #[test]
@@ -185,8 +186,21 @@ fn carries_what_the_trust_commands_show() {
         account_id: "an ID".to_owned(),
         is_suspended: true,
     };
+    let group = GroupEntry {
+        alias: "crew".to_owned(),
+        group_id: "a group ID".to_owned(),
+        member_count: 3,
+        is_paused: true,
+        has_left: false,
+    };
+    assert_eq!(
+        GroupEntry::from_value(group.clone().into_value()),
+        Ok(group.clone())
+    );
     let contacts = ContactList {
         contacts: vec![entry],
+        groups: vec![group],
+        suspended_members: vec!["another ID".to_owned()],
     };
     assert_eq!(
         ContactList::from_value(contacts.clone().into_value()),
@@ -197,6 +211,11 @@ fn carries_what_the_trust_commands_show() {
             account_id: "an ID".to_owned(),
             seconds_since_seen: 5,
             count: 2,
+        }],
+        groups: vec![PendingGroupEntry {
+            group_id: "a group ID".to_owned(),
+            seconds_since_seen: 7,
+            count: 1,
         }],
     };
     assert_eq!(
@@ -221,6 +240,36 @@ fn carries_what_the_trust_commands_show() {
     assert_eq!(
         Verified::from_value(verified.clone().into_value()),
         Ok(verified)
+    );
+    let member = MemberEntry {
+        account_id: "an ID".to_owned(),
+        alias: Some("alex".to_owned()),
+        is_this_account: false,
+        is_administrator: true,
+        is_suspended: false,
+        is_revoked: true,
+    };
+    let check = GroupCheck {
+        alias: "crew".to_owned(),
+        group_id: "a group ID".to_owned(),
+        title: "Crew".to_owned(),
+        members: vec![member.clone()],
+    };
+    assert_eq!(
+        GroupCheck::from_value(check.clone().into_value()),
+        Ok(check)
+    );
+    let check = AudienceCheck {
+        alias: "crew".to_owned(),
+        group_id: "a group ID".to_owned(),
+        members: vec![member],
+        joined: vec!["an ID".to_owned()],
+        left: Vec::new(),
+        has_unexplained_revision: true,
+    };
+    assert_eq!(
+        AudienceCheck::from_value(check.clone().into_value()),
+        Ok(check)
     );
     for details in [serde_json::json!({}), serde_json::json!("alex")] {
         assert!(ContactList::from_value(details.clone()).is_err());

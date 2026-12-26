@@ -11,14 +11,16 @@ use std::time::{Duration, SystemTime};
 use sig_comm_core::account::DeviceId;
 use sig_comm_core::assignment::AppBinding;
 use sig_comm_core::assignment::Routes;
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::formatting::Part;
+use sig_comm_core::group::{Group, GroupId, GroupKey};
 use sig_comm_core::health::Warning;
 use sig_comm_core::host::{Account, HostSystem};
 use sig_comm_core::key_supply::DeviceBundle;
-use sig_comm_core::limits::DEFAULT_SEND_LIFETIME;
-use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::limits::{CONFIRMATION_LIFETIME, DEFAULT_SEND_LIFETIME};
+use sig_comm_core::link::{AccountId, LinkNumber, Moment};
 use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::protocol_error::StepFailure;
 use sig_comm_core::protocol_records::{
@@ -28,15 +30,19 @@ use sig_comm_core::rate_limit::{counted, wait_for_room};
 use sig_comm_core::repair::REPAIRS_PER_CONTACT_EACH_DAY;
 use sig_comm_core::retry::{next_attempt, wait_after};
 use sig_comm_core::send_permission::{
-    ChatState, SendRefusal, reason_to_stop, refusal_to_accept, text_to_send,
+    ChatState, GroupChat, SendRefusal, reason_to_stop, reason_to_stop_group, refusal_to_accept,
+    text_to_send,
 };
 use sig_comm_core::send_state::{FailureReason, PartState, SendId, SendPart, SyncCopy};
+use sig_comm_core::signal_service::{GroupFailure, GroupState};
 use sig_comm_core::submission::{DeviceLookupFailure, DeviceMessage, MessageKind, Submission};
 use sig_comm_core::submission_answer::SubmissionAnswer;
 use sig_comm_core::text_message::EventId;
 use sig_comm_core::trust::{Contact, Identity};
 use sig_comm_platform::random::random_bytes;
-use sig_comm_signal::content::{PhoneLink, outgoing_text, sent_copy};
+use sig_comm_signal::content::{
+    GroupContext, PhoneLink, group_copy, group_text, outgoing_text, sent_copy,
+};
 use sig_comm_signal::identity::{phone_link, public_identity};
 use sig_comm_signal::sessions::{
     Peer, Unwritten, Us, remote_registration_id, set_aside_expired, start_session, write_to_devices,
@@ -71,6 +77,12 @@ pub enum SendCommand {
         link: LinkNumber,
         account: AccountId,
         looked_up: Result<Vec<DeviceBundle>, DeviceLookupFailure>,
+    },
+    /// Who Signal says is in the group of a part that is about to go out.
+    GroupChecked {
+        link: LinkNumber,
+        check: GroupCheck,
+        answer: Result<GroupState, GroupFailure>,
     },
     /// What Signal answered to a submission.
     Answered {
@@ -137,8 +149,45 @@ pub enum SendStep {
     AskAgain(Submission),
     /// The devices of this account are needed first.
     LookUp(AccountId),
+    /// Who is in this group is asked right before an attempt at a part to it.
+    CheckGroup(GroupCheck),
     /// Nothing until this much time has passed or something is queued.
     Wait(Duration),
+}
+
+/// What to ask Signal before an attempt at a part to a group.
+#[derive(Debug, Clone, Copy)]
+pub struct GroupCheck {
+    send: SendId,
+    number: u16,
+    group: GroupId,
+    pub ours: AccountId,
+    pub key: GroupKey,
+}
+
+/// The attempt at a part to a group that is under way.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct GroupAttempt {
+    send: SendId,
+    number: u16,
+    /// When Signal was asked who is in the group.
+    checked: Moment,
+    /// Whether it counts towards the pace already, which it does from its first member on.
+    is_counted: bool,
+}
+
+impl GroupAttempt {
+    fn is_at(&self, part: &SendPart) -> bool {
+        (self.send, self.number) == (part.send.id, part.number)
+    }
+}
+
+/// The message a part to a group is, and whom our copy of it names.
+fn group_context(group: &Group) -> GroupContext {
+    GroupContext {
+        key: group.key,
+        revision: group.membership.version,
+    }
 }
 
 const UNTIL_SOMETHING_CHANGES: SendStep = SendStep::Wait(Duration::MAX);
@@ -229,6 +278,13 @@ pub(super) struct SendingLink {
     phone_identity: AccountId,
 }
 
+impl SendingLink {
+    /// Our own account.
+    pub(super) const fn account(self) -> AccountId {
+        self.us.account
+    }
+}
+
 /// What is known of a chat.
 pub(super) struct Chat {
     pub(super) contact: Option<Contact>,
@@ -271,19 +327,29 @@ fn end_what_may_not_go(
     let mut chats: Vec<(AccountId, Chat)> = Vec::new();
     let mut stopped = Vec::new();
     for part in store.unfinished_parts(from.link)? {
-        let account = part.send.chat;
-        if !chats.iter().any(|(known, _)| *known == account) {
-            chats.push((account, Chat::read(store, from, account)?));
-        }
-        let reason = without_their_account
-            .contains(&part.send.id)
-            .then_some(FailureReason::AccessRemoved)
-            .or_else(|| {
-                chats
-                    .iter()
-                    .find(|(known, _)| *known == account)
-                    .and_then(|(_, chat)| reason_to_stop(&part.send, chat.state(), now))
+        let reason = if without_their_account.contains(&part.send.id) {
+            Some(FailureReason::AccessRemoved)
+        } else if part.members.is_empty() {
+            let account = part.send.chat.contact();
+            if !chats.iter().any(|(known, _)| *known == account) {
+                chats.push((account, Chat::read(store, from, account)?));
+            }
+            chats
+                .iter()
+                .find(|(known, _)| *known == account)
+                .and_then(|(_, chat)| reason_to_stop(&part.send, chat.state(), now))
+        } else {
+            let group = store.group_in_chat(from.link, part.send.chat)?;
+            let is_suspended = match &group {
+                Some(group) => store.has_suspended_member(from.us.account, group)?,
+                None => false,
+            };
+            let chat = group.as_ref().map(|group| GroupChat {
+                group,
+                is_suspended,
             });
+            reason_to_stop_group(&part.send, chat, now)
+        };
         if let Some(reason) = reason {
             stopped.push((part.send.id, reason));
         }
@@ -295,6 +361,14 @@ fn end_what_may_not_go(
     // The chat may have moved while its part was with Signal.
     store.stop_unrouted_sends(from.link, routes)?;
     Ok(())
+}
+
+/// Whether `account` is in an approved group that the account is still in.
+fn is_member(store: &Store, from: SendingLink, account: AccountId) -> Result<bool, StoreError> {
+    Ok(store
+        .groups(from.link)?
+        .iter()
+        .any(|group| !group.has_left && group.membership.has(account)))
 }
 
 /// The parts that come next in their chats and are due, oldest first, or how long until one is.
@@ -352,7 +426,7 @@ fn prepare_submission(
     timer_version: u32,
     now: SystemTime,
 ) -> Result<Submission, Unready> {
-    let chat = part.send.chat;
+    let chat = part.send.chat.contact();
     if !change.hand_over(part.send.id, part.number)? {
         return Err(Unready::Data);
     }
@@ -412,22 +486,88 @@ fn sessions_with(
     Ok(())
 }
 
+/// Marks the member's turn as under way and writes the part in the session with their devices.
+fn prepare_member(
+    change: &mut LinkChange<'_, '_>,
+    from: SendingLink,
+    member: (AccountId, Identity),
+    part: &SendPart,
+    group: &Group,
+    attempt: GroupAttempt,
+    now: SystemTime,
+) -> Result<Submission, Unready> {
+    let (account, identity) = member;
+    let is_new_attempt = !attempt.is_counted;
+    if !change.hand_over_member(part.send.id, part.number, account, is_new_attempt)? {
+        return Err(Unready::Data);
+    }
+    // A part to a group counts as one attempt, however many members it has.
+    if is_new_attempt {
+        change.note_attempt(now)?;
+        change.spend_allowed_attempt()?;
+    }
+    let link = vouching_for(change, from.phone_identity, account)?;
+    let content = group_text(
+        part.text.as_str(),
+        &part.styles,
+        part.sent_milliseconds,
+        change.quoted_by(part.send.id)?,
+        link.as_ref(),
+        group_context(group),
+    );
+    let messages = write_to_devices(change, from.us, account, identity, &content, now)?;
+    Ok(Submission {
+        destination: account,
+        sent_milliseconds: part.sent_milliseconds,
+        messages,
+    })
+}
+
+/// Who has this part, the one just accepted among them.
+fn reached(part: &SendPart) -> Vec<AccountId> {
+    part.members
+        .iter()
+        .filter(|member| matches!(member.state, PartState::Accepted | PartState::Attempting))
+        .map(|member| member.account)
+        .collect()
+}
+
+/// Whether nobody waits for their turn at this part to a group.
+fn is_last_turn(part: &SendPart) -> bool {
+    !part
+        .members
+        .iter()
+        .any(|member| member.state == PartState::Waiting)
+}
+
 /// Saves the copy of an accepted part for our other devices.
 fn keep_copy(
     change: &mut LinkChange<'_, '_>,
     us: Us,
     part: &SendPart,
+    group: Option<(&Group, &[AccountId])>,
     timer_version: u32,
     now: SystemTime,
 ) -> Result<(), Unready> {
-    let content = sent_copy(
-        part.send.chat,
-        part.text.as_str(),
-        &part.styles,
-        part.sent_milliseconds,
-        timer_version,
-        change.quoted_by(part.send.id)?,
-    );
+    let quoted = change.quoted_by(part.send.id)?;
+    let content = match group {
+        Some((group, reached)) => group_copy(
+            reached,
+            part.text.as_str(),
+            &part.styles,
+            part.sent_milliseconds,
+            quoted,
+            group_context(group),
+        ),
+        None => sent_copy(
+            part.send.chat.contact(),
+            part.text.as_str(),
+            &part.styles,
+            part.sent_milliseconds,
+            timer_version,
+            quoted,
+        ),
+    };
     let copy = SyncCopy {
         send: part.send.id,
         number: part.number,
@@ -443,7 +583,8 @@ fn keep_copy(
 }
 
 /// Records that Signal accepted the part, together with its copy. A copy that cannot be made is
-/// counted instead, and the part is recorded all the same.
+/// counted instead, and the part is recorded all the same. A part to a group is copied once, when
+/// its last member has had their turn.
 fn save_accepted(
     store: &mut Store,
     from: SendingLink,
@@ -454,9 +595,23 @@ fn save_accepted(
     let settle = |change: &mut LinkChange<'_, '_>| {
         change.settle(part.send.id, part.number, PartOutcome::Accepted)
     };
+    let group = if part.members.is_empty() {
+        None
+    } else {
+        store.group_in_chat(from.link, part.send.chat)?
+    };
+    if !part.members.is_empty() && (!is_last_turn(part) || group.is_none()) {
+        store.attempt(from.link, |change| -> Result<(), NotSaved> {
+            settle(change)?;
+            Ok(())
+        })??;
+        return Ok(None);
+    }
+    let reached = reached(part);
     let with_copy = store.attempt(from.link, |change| {
         settle(change)?;
-        keep_copy(change, from.us, part, version, now)
+        let group = group.as_ref().map(|group| (group, reached.as_slice()));
+        keep_copy(change, from.us, part, group, version, now)
     });
     let failure = match with_copy {
         Ok(Ok(())) => return Ok(None),
@@ -535,7 +690,7 @@ fn forget_outdated(
 fn put_off(
     store: &mut Store,
     link: LinkNumber,
-    chat: AccountId,
+    chat: ChatId,
     now: SystemTime,
 ) -> Result<(), NotSaved> {
     let parts = store.unfinished_parts(link)?;
@@ -588,7 +743,12 @@ fn save_refusal(
     answer: &SubmissionAnswer,
     now: SystemTime,
 ) -> Result<(), NotSaved> {
-    let chat = part.send.chat;
+    // Of a part to a group, the answer is about the one member it was with.
+    let chat = part
+        .members
+        .iter()
+        .find(|member| member.state == PartState::Attempting)
+        .map_or_else(|| part.send.chat.contact(), |member| member.account);
     let asked = heed(store, link, answer, now)?;
     let outcome = match (answer.part_state(), answer.failure()) {
         (PartState::Waiting, _) => PartOutcome::TryAgain(next_attempt(now, part.attempts, asked)),
@@ -601,7 +761,34 @@ fn save_refusal(
         Ok(())
     })??;
     if outcome == PartOutcome::Refused(FailureReason::AccountNotFound) {
-        store.stop_chat_sends(link, chat, FailureReason::AccountNotFound)?;
+        store.stop_chat_sends(link, chat.into(), FailureReason::AccountNotFound)?;
+    }
+    Ok(())
+}
+
+/// Copies a part to a group that some members have and nobody else will get, so that our other
+/// devices show it too. `part` is as it stood before what ended it.
+fn copy_partly_sent(
+    store: &mut Store,
+    from: SendingLink,
+    part: &SendPart,
+    now: SystemTime,
+) -> Result<(), NotSaved> {
+    let reached: Vec<AccountId> = part
+        .members
+        .iter()
+        .filter(|member| member.state == PartState::Accepted)
+        .map(|member| member.account)
+        .collect();
+    let group = store.group_in_chat(from.link, part.send.chat)?;
+    let Some(group) = group.filter(|_| !reached.is_empty()) else {
+        return Ok(());
+    };
+    let made = store.attempt(from.link, |change| {
+        keep_copy(change, from.us, part, Some((&group, &reached)), 0, now)
+    })?;
+    if made.is_err() {
+        record(LogEvent::SyncFailed);
     }
     Ok(())
 }
@@ -640,6 +827,10 @@ impl DaemonState {
                     Err(SendStep::Copy { send, number, .. }) => {
                         self.take_back_copy(link, send, number)
                     }
+                    Err(SendStep::CheckGroup(check)) => {
+                        self.memberships.forget_asking(check.group);
+                        Ok(())
+                    }
                     _ => Ok(()),
                 }
             }
@@ -648,6 +839,11 @@ impl DaemonState {
                 account,
                 looked_up,
             } => self.looked_up(link, account, looked_up),
+            SendCommand::GroupChecked {
+                link,
+                check,
+                answer,
+            } => self.group_checked(link, &check, &answer),
             SendCommand::Answered {
                 link,
                 send,
@@ -827,11 +1023,12 @@ impl DaemonState {
             id: SendId::from_bytes(random()?),
             event: EventId::from_bytes(random()?),
             approval: contact.approval,
-            chat,
+            chat: chat.into(),
             expires: now
                 .checked_add(DEFAULT_SEND_LIFETIME)
                 .ok_or(SendRefusal::Unavailable)?,
             parts: std::slice::from_ref(&part),
+            members: &[],
         };
         store
             .queue_send(link, &send, now)
@@ -940,19 +1137,42 @@ impl DaemonState {
         let Some((store, _)) = self.current_link(link) else {
             return Ok(UNTIL_SOMETHING_CHANGES);
         };
+        let groups = store.groups(link)?;
         let mut parts = store.unfinished_parts(link)?;
         // Held, not ended: the account is looked up again at the next step.
         parts.retain(|part| !unchecked.contains(&part.send.id));
-        let ready = match due(&parts, now) {
+        let mut ready = match due(&parts, now) {
             Ok(ready) => ready,
             Err(wait) => return Ok(SendStep::Wait(wait)),
+        };
+        // An attempt at a part to a group goes on to its end before anything else.
+        let under_way = self.group_attempt.and_then(|attempt| {
+            let part = ready.iter().find(|part| attempt.is_at(part))?;
+            Some((*part).clone())
+        });
+        if let Some(part) = under_way {
+            return self.prepare(link, &part);
+        }
+        // A part to a group that Signal cannot be asked about now holds back nobody else.
+        let moment = self.moment();
+        ready.retain(|part| {
+            groups
+                .iter()
+                .find(|group| group.id.chat() == part.send.chat)
+                .is_none_or(|group| self.memberships.may_ask_for_send(group.id, moment))
+        });
+        if ready.is_empty() {
+            return Ok(UNTIL_SOMETHING_CHANGES);
+        }
+        let Some((store, _)) = self.current_link(link) else {
+            return Ok(UNTIL_SOMETHING_CHANGES);
         };
         let attempts = counted(&store.send_attempts()?, now);
         if let Some(wait) = wait_for_room(&attempts, now) {
             return Ok(SendStep::Wait(wait));
         }
         let asked_by = store.app_sends(link)?;
-        let waiting: Vec<(Option<ScopeId>, AccountId)> = ready
+        let waiting: Vec<(Option<ScopeId>, ChatId)> = ready
             .iter()
             .map(|part| {
                 let asked = asked_by.iter().find(|(send, _)| *send == part.send.id);
@@ -970,7 +1190,8 @@ impl DaemonState {
             return Ok(UNTIL_SOMETHING_CHANGES);
         };
         let step = self.prepare(link, part)?;
-        if matches!(step, SendStep::Submit { .. }) {
+        // Of a part to a group, asking who is in it takes the turn.
+        if matches!(step, SendStep::Submit { .. } | SendStep::CheckGroup(_)) {
             self.turns.took(app, chat);
         }
         Ok(step)
@@ -1040,7 +1261,10 @@ impl DaemonState {
                 return Ok(None);
             };
             let known = Chat::read(store, from, request.contact)?;
-            if known.contact.is_none() || known.is_suspended {
+            let may_be_asked = known.contact.is_some()
+                || (is_member(store, from, request.contact)?
+                    && !store.is_revoked(from.us.account, request.contact)?);
+            if !may_be_asked || known.is_suspended {
                 continue;
             }
             if self.devices_to_look_up.contains(&request.contact) {
@@ -1088,7 +1312,10 @@ impl DaemonState {
 
     /// Makes a due part ready to submit, or says what is needed first.
     fn prepare(&mut self, link: LinkNumber, part: &SendPart) -> Result<SendStep, NotSaved> {
-        let chat = part.send.chat;
+        if !part.members.is_empty() {
+            return self.prepare_group(link, part);
+        }
+        let chat = part.send.chat.contact();
         let now = self.clock.now();
         self.retire_expired_sessions(link, chat, now)?;
         let knows_our_devices = self.own_devices_known == Some(link);
@@ -1123,20 +1350,157 @@ impl DaemonState {
                 })
             }
             Err(Unready::NoSession) => Ok(SendStep::LookUp(chat)),
-            Err(Unready::Unusable(device)) => {
-                let peer = PeerDevice {
-                    account: chat,
-                    device,
-                };
-                store.attempt(link, |change| {
-                    change.remove(RecordKey::Session(from.us.identity, peer))
-                })??;
-                put_off(store, link, chat, now)?;
-                self.look_up_devices_of(chat);
-                Ok(SendStep::Wait(wait_after(part.attempts.saturating_add(1))))
-            }
+            Err(Unready::Unusable(device)) => self.renew_session(link, part, chat, device),
             Err(Unready::Data) => Err(NotSaved),
         }
+    }
+
+    /// Drops a session that cannot be written in, and puts off the part until there is a new one.
+    fn renew_session(
+        &mut self,
+        link: LinkNumber,
+        part: &SendPart,
+        account: AccountId,
+        device: DeviceId,
+    ) -> Result<SendStep, NotSaved> {
+        let now = self.clock.now();
+        let Some((store, from)) = self.current_link(link) else {
+            return Ok(UNTIL_SOMETHING_CHANGES);
+        };
+        let peer = PeerDevice { account, device };
+        store.attempt(link, |change| {
+            change.remove(RecordKey::Session(from.us.identity, peer))
+        })??;
+        put_off(store, link, part.send.chat, now)?;
+        self.group_attempt = None;
+        self.look_up_devices_of(account);
+        Ok(SendStep::Wait(wait_after(part.attempts.saturating_add(1))))
+    }
+
+    /// Makes the next member's turn at a part to a group ready, once Signal has just said who is
+    /// in the group.
+    fn prepare_group(&mut self, link: LinkNumber, part: &SendPart) -> Result<SendStep, NotSaved> {
+        let moment = self.moment();
+        let attempt = self.group_attempt.filter(|attempt| {
+            attempt.is_at(part) && moment.passed_since(attempt.checked) <= CONFIRMATION_LIFETIME
+        });
+        let Some((store, from)) = self.current_link(link) else {
+            return Ok(UNTIL_SOMETHING_CHANGES);
+        };
+        // What has no approved group was ended before the part was chosen.
+        let Some(group) = store.group_in_chat(link, part.send.chat)? else {
+            return Ok(UNTIL_SOMETHING_CHANGES);
+        };
+        let Some(attempt) = attempt else {
+            let check = GroupCheck {
+                send: part.send.id,
+                number: part.number,
+                group: group.id,
+                ours: from.us.account,
+                key: group.key,
+            };
+            self.memberships.asking_for_send(group.id, moment);
+            return Ok(SendStep::CheckGroup(check));
+        };
+        let recipients: Vec<AccountId> = group
+            .audience
+            .recipients(&group.membership, from.us.account)
+            .collect();
+        store.attempt(link, |change| {
+            change.skip_members(part.send.id, part.number, |account| {
+                recipients.contains(&account)
+            })
+        })??;
+        let next = part.members.iter().find(|member| {
+            member.state == PartState::Waiting && recipients.contains(&member.account)
+        });
+        let Some(member) = next.map(|member| member.account) else {
+            // Everyone left who had not had their turn, which ended the part.
+            self.group_attempt = None;
+            let now = self.clock.now();
+            if let Some((store, from)) = self.current_link(link) {
+                copy_partly_sent(store, from, part, now)?;
+            }
+            return Ok(SendStep::Wait(Duration::ZERO));
+        };
+        self.prepare_turn(link, part, &group, member, attempt)
+    }
+
+    fn prepare_turn(
+        &mut self,
+        link: LinkNumber,
+        part: &SendPart,
+        group: &Group,
+        member: AccountId,
+        attempt: GroupAttempt,
+    ) -> Result<SendStep, NotSaved> {
+        let now = self.clock.now();
+        self.retire_expired_sessions(link, member, now)?;
+        let knows_our_devices = self.own_devices_known == Some(link);
+        let is_to_be_looked_up = self.devices_to_look_up.contains(&member);
+        let Some((store, from)) = self.current_link(link) else {
+            return Ok(UNTIL_SOMETHING_CHANGES);
+        };
+        if !knows_our_devices {
+            return Ok(SendStep::LookUp(from.us.account));
+        }
+        let identity = match store.contact(link, member)? {
+            Some(contact) => Some(contact.identity),
+            None => store.member_identity(from.us.account, member)?,
+        };
+        let Some(identity) = identity.filter(|_| !is_to_be_looked_up) else {
+            return Ok(SendStep::LookUp(member));
+        };
+        let made = store.attempt(link, |change| {
+            prepare_member(change, from, (member, identity), part, group, attempt, now)
+        })?;
+        match made {
+            Ok(submission) => {
+                self.group_attempt = Some(GroupAttempt {
+                    is_counted: true,
+                    ..attempt
+                });
+                self.submitted_timer_version = 0;
+                Ok(SendStep::Submit {
+                    send: part.send.id,
+                    number: part.number,
+                    submission,
+                })
+            }
+            Err(Unready::NoSession) => Ok(SendStep::LookUp(member)),
+            Err(Unready::Unusable(device)) => self.renew_session(link, part, member, device),
+            Err(Unready::Data) => Err(NotSaved),
+        }
+    }
+
+    /// Opens the attempt the check was for, or puts the part off.
+    fn group_checked(
+        &mut self,
+        link: LinkNumber,
+        check: &GroupCheck,
+        answer: &Result<GroupState, GroupFailure>,
+    ) -> Result<(), NotSaved> {
+        self.checked_for_send(link, check.group, check.ours, check.key, answer);
+        let moment = self.moment();
+        if self.memberships.of(check.group).holds(moment) {
+            // The same attempt goes on when the check was only to renew Signal's word.
+            let is_counted = self.group_attempt.is_some_and(|attempt| {
+                (attempt.send, attempt.number) == (check.send, check.number) && attempt.is_counted
+            });
+            self.group_attempt = Some(GroupAttempt {
+                send: check.send,
+                number: check.number,
+                checked: moment,
+                is_counted,
+            });
+            return Ok(());
+        }
+        self.group_attempt = None;
+        let now = self.clock.now();
+        let Some((store, _)) = self.current_link(link) else {
+            return Ok(());
+        };
+        put_off(store, link, check.group.chat(), now)
     }
 
     fn put_back(&mut self, link: LinkNumber, send: SendId, number: u16) -> Result<(), NotSaved> {
@@ -1177,9 +1541,26 @@ impl DaemonState {
         if *answer == SubmissionAnswer::Accepted {
             return self.accepted(link, part, now);
         }
+        let member = part
+            .members
+            .iter()
+            .find(|member| member.state == PartState::Attempting)
+            .map(|member| member.account);
         save_refusal(store, link, part, answer, now)?;
         if answer.lacks_devices() {
-            self.look_up_devices_of(part.send.chat);
+            self.look_up_devices_of(member.unwrap_or_else(|| part.send.chat.contact()));
+        }
+        if member.is_some() {
+            match answer.part_state() {
+                // Whatever is left of the part is tried anew, with Signal asked again.
+                PartState::Waiting => self.group_attempt = None,
+                PartState::Refused if is_last_turn(part) => {
+                    if let Some((store, from)) = self.current_link(link) {
+                        copy_partly_sent(store, from, part, now)?;
+                    }
+                }
+                _ => {}
+            }
         }
         Ok(())
     }
@@ -1272,11 +1653,11 @@ impl DaemonState {
         let outcome = match looked_up {
             Ok(bundles) => self.start_sessions(link, account, &bundles),
             Err(DeviceLookupFailure::NoSuchAccount) => {
-                store.stop_chat_sends(link, account, FailureReason::AccountNotFound)?;
-                Ok(())
+                store.stop_chat_sends(link, account.into(), FailureReason::AccountNotFound)?;
+                self.refuse_member_of_attempt(link, account)
             }
             Err(DeviceLookupFailure::WaitRequested(length)) => hold_for(store, length, now),
-            Err(DeviceLookupFailure::Unavailable) => put_off(store, link, account, now),
+            Err(DeviceLookupFailure::Unavailable) => self.put_off_for(link, account),
         };
         // A request is made once: one that cannot get its sessions is given up.
         if !is_to_wait && self.devices_to_look_up.contains(&account) {
@@ -1284,6 +1665,68 @@ impl DaemonState {
                 .retain(|request| request.contact != account);
         }
         outcome
+    }
+
+    /// The part to a group that the attempt under way is at.
+    fn attempted_part(&mut self, link: LinkNumber) -> Result<Option<SendPart>, NotSaved> {
+        let Some(attempt) = self.group_attempt else {
+            return Ok(None);
+        };
+        let Some((store, _)) = self.current_link(link) else {
+            return Ok(None);
+        };
+        let parts = store.unfinished_parts(link)?;
+        Ok(parts.into_iter().find(|part| attempt.is_at(part)))
+    }
+
+    /// A member Signal has no account for gets nothing of the part being attempted.
+    fn refuse_member_of_attempt(
+        &mut self,
+        link: LinkNumber,
+        account: AccountId,
+    ) -> Result<(), NotSaved> {
+        let now = self.clock.now();
+        let Some(part) = self.attempted_part(link)? else {
+            return Ok(());
+        };
+        let is_their_turn = |state| {
+            part.members
+                .iter()
+                .any(|member| member.account == account && member.state == state)
+        };
+        if !is_their_turn(PartState::Waiting) {
+            return Ok(());
+        }
+        let Some((store, from)) = self.current_link(link) else {
+            return Ok(());
+        };
+        store.attempt(link, |change| {
+            let reason = FailureReason::AccountNotFound;
+            change.refuse_member(part.send.id, part.number, account, reason)
+        })??;
+        let is_last = part
+            .members
+            .iter()
+            .all(|member| member.account == account || member.state != PartState::Waiting);
+        if is_last {
+            copy_partly_sent(store, from, &part, now)?;
+        }
+        Ok(())
+    }
+
+    /// Puts off what waits for the devices of `account`: the part to their chat, or the part to a
+    /// group that is being attempted.
+    fn put_off_for(&mut self, link: LinkNumber, account: AccountId) -> Result<(), NotSaved> {
+        let now = self.clock.now();
+        let chat = self
+            .attempted_part(link)?
+            .filter(|part| part.members.iter().any(|member| member.account == account))
+            .map_or_else(|| account.into(), |part| part.send.chat);
+        self.group_attempt = None;
+        let Some((store, _)) = self.current_link(link) else {
+            return Ok(());
+        };
+        put_off(store, link, chat, now)
     }
 
     /// Starts a session with each other device of ours. A part does not wait for this to succeed.
@@ -1335,19 +1778,31 @@ impl DaemonState {
             return Ok(());
         };
         // Someone removed meanwhile has their sends ended before the next part is chosen.
-        let Some(contact) = store.contact(link, account)? else {
-            return Ok(());
+        let identity = match store.contact(link, account)? {
+            Some(contact) => contact.identity,
+            None if is_member(store, from, account)? => {
+                let kept = store.member_identity(from.us.account, account)?;
+                // A member who is no contact is held to the first identity seen of them.
+                let Some(identity) = kept.or_else(|| bundles.first().map(|one| one.identity))
+                else {
+                    return Ok(());
+                };
+                if kept.is_none() {
+                    store.attempt(link, |change| {
+                        change.save_member_identity(from.us.account, account, identity)
+                    })??;
+                }
+                identity
+            }
+            None => return Ok(()),
         };
-        if let Some(other) = bundles
-            .iter()
-            .find(|bundle| bundle.identity != contact.identity)
-        {
+        if let Some(other) = bundles.iter().find(|bundle| bundle.identity != identity) {
             // Should saving fail, the denial holds and nothing is sent until it is saved.
             self.deny(from.us.account, account, other.identity);
             return Ok(());
         }
         let started = store.attempt(link, |change| {
-            sessions_with(change, from.us, account, contact.identity, bundles, now)?;
+            sessions_with(change, from.us, account, identity, bundles, now)?;
             let devices = change.session_devices(from.us.identity, account)?;
             if devices.is_empty() {
                 return Err(Unready::NoSession);
@@ -1359,7 +1814,7 @@ impl DaemonState {
                 self.devices_to_look_up.retain(|other| *other != account);
                 Ok(())
             }
-            Err(Unready::NoSession | Unready::Unusable(_)) => put_off(store, link, account, now),
+            Err(Unready::NoSession | Unready::Unusable(_)) => self.put_off_for(link, account),
             Err(Unready::Data) => Err(NotSaved),
         }
     }

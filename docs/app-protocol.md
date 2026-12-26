@@ -143,9 +143,11 @@ Every field is always there. `sender_alias`, `sent_at_ms`, `reason`, `accepted_m
 {"jsonrpc":"2.0","method":"replay_end","params":{}}
 ```
 
-- This release handles `direct` chats. The contract reserves `group` and member counts
-  for group support. A direct chat's permanent `chat_id` is the contact's account ID.
-- `sender_id` is the account that Signal authenticated. A name quoted in the text is not the sender.
+- `chat_kind` is `direct` or `group`. The permanent `chat_id` is the contact's account ID, or for a group
+  its ID, 64 lowercase hexadecimal digits.
+- `sender_id` is the account that Signal authenticated. A name quoted in the text is not the sender. In a
+  group, `sender_alias` is `null` for a member who is not a trusted contact. Being heard in a group gives
+  that member no direct chat.
 - The daemon recalculates `delayed` on each delivery. It is true if the sender time is missing,
   either timestamp is in the future or more than five minutes old, or the Mac's clock is
   uncertain. The sender controls `sent_at_ms`. A false flag cannot prove freshness.
@@ -184,7 +186,8 @@ nothing; ask with `health` when you need them.
 Reasons in `blocked_chats` are `suspended`, `timer_active`, `timer_unknown`, `membership_unconfirmed`,
 `audience_changed` and `left_group`. Reasons in `discarded` are `rate_limited`, `text_too_large`,
 `long_text`, `disappearing`, `unsupported`, `unreadable`, `withdrawn`, `internal_fault`,
-`unassigned` and `no_listener`. The latter counts a mapped chat with no matching session in administrator status.
+`unassigned`, `no_listener`, `group_not_approved`, `not_a_member`, `membership_unconfirmed` and
+`not_a_contact`. `no_listener` counts a mapped chat with no matching session in administrator status.
 
 ```jsonl
 {"jsonrpc":"2.0","id":"check-1","method":"health","params":{}}
@@ -215,6 +218,21 @@ Any error before a successful `hello` closes the connection. `denied_chat` is th
 unknown, has no app or belongs to another app, and also for a chat of the app's own that is suspended until
 the administrator checks its identity again. A chat with an active or unknown disappearing-message timer
 refuses `send` at once.
+
+## Groups
+
+`send` to a group is the same request, with the group's alias in `chat`. sig-comm sends the text to each
+member the administrator approved who is still in the group, one after the other. A part counts as one
+of the 30 attempts however many members there are.
+
+- When someone joins, or the group changes in a way sig-comm cannot account for, sending pauses until the
+  administrator confirms the members. What waited ends as `failed` with `audience_changed`, a new `send` is
+  `unavailable` and `blocked_chats` shows `audience_changed`. Messages from the group still arrive.
+- `partly_accepted` means that some members have some or all of the text and Signal refused the rest. Do not
+  send it again: those who have it would get it twice. So too with `unknown`, after which no other member
+  is tried.
+- `membership_unconfirmed` in `blocked_chats` means that Signal has not said who is in the group. Nothing
+  from it is delivered or sent until it has. `left_group` means that the account is no longer in it.
 
 ```jsonl
 {"jsonrpc":"2.0","id":4,"method":"send","params":{"scope_id":"0f3c9a52b1d84e0f9a6c2d7e8b1a4c5d","client_id":"reply-3","chat":"alex","text":"Yes, all checks passed."}}

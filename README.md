@@ -10,9 +10,10 @@ sig-comm discards the text and counts it.
 - **`sig-comm`** is the command you run in Terminal. Use it to set up the service, approve
   contacts, check status and chat. You can use the terminal without writing an app.
 
-This version handles **direct text messages**. Groups, attachments and disappearing messages
-are unsupported. Use it for personal conversations with consenting contacts. Bulk messaging
-and broadcasts are outside the project.
+This version handles **text messages**, in direct chats and in [groups you approve](docs/groups.md).
+Attachments and disappearing messages are unsupported. Group support has only been tried against a
+simulated Signal service. Use sig-comm for personal conversations with consenting contacts. Bulk
+messaging and broadcasts are outside the project.
 
 > **Before linking a phone**, remember that sig-comm is an unofficial client. Signal does not endorse or
 > support it. Read the [account and automation risks](docs/requirements.md#deployment-risks).
@@ -90,6 +91,7 @@ the outcome is uncertain.
 - **Manage contacts** — [approve, rename or remove a contact](docs/contacts.md),
   [verify a changed identity](docs/contacts.md#when-an-identity-changes) or
   [link again](docs/account.md#link-again).
+- **Use a group** — [approve a group, read and reply, and follow its changes](docs/groups.md).
 - **Connect software** — [run the Ruby example](docs/app-guide.md#3-run-the-example), read the
   [JSON protocol](docs/app-protocol.md) or check the [settings reference](specs/006-setup-privileges/contracts/settings-file.md).
 - **Maintain the Mac** — [understand status warnings](specs/019-report-health/contracts/status-format.md#warnings),

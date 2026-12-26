@@ -26,7 +26,7 @@ const PASSWORD_BYTES: usize = 24;
 const LARGEST_REGISTRATION_ID: u32 = 16_383;
 const LARGEST_KEY_ID: u32 = 0x00FF_FFFF;
 /// Waited when Signal asks for a delay without naming one.
-const UNNAMED_DELAY_SECONDS: u64 = 60;
+pub(crate) const UNNAMED_DELAY_SECONDS: u64 = 60;
 
 /// One identity's share of the request, and the records that keep its private halves.
 struct IdentityUpload {

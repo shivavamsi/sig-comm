@@ -4,6 +4,7 @@
 pub mod apps;
 pub mod connection;
 pub mod gateway;
+pub mod groups;
 
 use std::collections::HashMap;
 use std::fs::{self, File};

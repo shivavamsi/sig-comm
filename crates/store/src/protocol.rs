@@ -9,10 +9,10 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::{DeviceId, RecordKind};
 use sig_comm_core::key_supply::{KeyNumbers, UpkeepProgress};
-use sig_comm_core::limits::Collection;
+use sig_comm_core::limits::{Collection, MAXIMUM_GROUPS};
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::protocol_records::{
-    KeyKind, OurIdentity, ProtocolRecords, RecordKey, RecordsFailure,
+    KeyKind, OurIdentity, PeerDevice, ProtocolRecords, RecordKey, RecordsFailure,
 };
 use sig_comm_core::repair::RepairHistory;
 
@@ -80,17 +80,30 @@ pub(crate) fn record_key(link: LinkNumber, key: RecordKey) -> Vec<u8> {
         RecordKey::WritesToPhoneNumber(account) => {
             stored_key(link, RecordKind::WritesToPhoneNumber, account.bytes())
         }
+        RecordKey::SenderKey(peer, distribution) => {
+            let rest = [sender_keys_of(peer).as_slice(), &distribution].concat();
+            stored_key(link, RecordKind::SenderKey, &rest)
+        }
     }
 }
 
-/// Removes every session with `account`, under either of our identities.
+fn sender_keys_of(peer: PeerDevice) -> Vec<u8> {
+    [peer.account.bytes().as_slice(), &[peer.device.number()]].concat()
+}
+
+/// Removes every session with `account`, under either of our identities, and what it writes to
+/// groups with.
 pub(crate) fn forget_sessions(
     transaction: &mut Transaction<'_>,
     link: LinkNumber,
     account: AccountId,
 ) -> Result<(), StoreError> {
-    for identity in OurIdentity::ALL {
-        let prefix = stored_key(link, session_kind(identity), account.bytes());
+    let kinds = OurIdentity::ALL
+        .into_iter()
+        .map(session_kind)
+        .chain([RecordKind::SenderKey]);
+    for kind in kinds {
+        let prefix = stored_key(link, kind, account.bytes());
         for (key, _) in transaction.records_with_prefix(RECORDS, &prefix)? {
             transaction.delete_record(RECORDS, &key)?;
         }
@@ -237,6 +250,21 @@ impl LinkChange<'_, '_> {
         self.noted(self.transaction.record(RECORDS, key))
     }
 
+    /// A device chooses its distribution IDs, so only so many of one device are kept. Past that,
+    /// all of them go: the device is asked again for what it still uses.
+    fn make_room_for_sender_key(&mut self, peer: PeerDevice, new: &[u8]) -> Result<(), StoreError> {
+        let prefix = stored_key(self.link, RecordKind::SenderKey, &sender_keys_of(peer));
+        let held = self.noted(self.transaction.records_with_prefix(RECORDS, &prefix))?;
+        if held.len() < MAXIMUM_GROUPS || held.iter().any(|(key, _)| key == new) {
+            return Ok(());
+        }
+        for (key, _) in held {
+            let outcome = self.transaction.delete_record(RECORDS, &key);
+            self.noted(outcome)?;
+        }
+        Ok(())
+    }
+
     fn put(&mut self, key: &[u8], value: &[u8]) -> Result<(), StoreError> {
         let outcome = self.transaction.put_record(RECORDS, key, value);
         self.noted(outcome)
@@ -301,6 +329,10 @@ impl ProtocolRecords for LinkChange<'_, '_> {
     }
 
     fn save(&mut self, key: RecordKey, content: &[u8]) -> Result<(), RecordsFailure> {
+        if let RecordKey::SenderKey(peer, _) = key {
+            self.make_room_for_sender_key(peer, &record_key(self.link, key))
+                .map_err(|_noted| RecordsFailure)?;
+        }
         self.put(&record_key(self.link, key), content)
             .map_err(|_noted| RecordsFailure)
     }

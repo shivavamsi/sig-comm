@@ -1,6 +1,7 @@
 //! What each command says once the daemon has answered it.
 
 pub mod chat;
+pub mod confirm_group;
 pub mod inbox;
 pub mod install;
 pub mod link;
@@ -21,6 +22,7 @@ use sig_comm_contract::reload::Withdrawal;
 use std::fmt::Write as _;
 
 use sig_comm_contract::control::{Answer, Confirmation, Details, Malformed};
+use sig_comm_contract::trust::MemberEntry;
 use sig_comm_core::safe_text::printable;
 
 use crate::terminal::{Terminal, YES};
@@ -105,6 +107,33 @@ fn needs_a_terminal() -> Outcome {
         "this asks for a decision, so it runs only on a terminal.",
         "Run it directly, without pipes or redirection.",
     )
+}
+
+/// Every member on a line of their own, with what sets them apart.
+fn members_listed(members: &[MemberEntry]) -> String {
+    let mut text = format!("Members ({}):\n", members.len());
+    for member in members {
+        let _written = write!(text, "  {}", printable(&member.account_id));
+        if let Some(alias) = &member.alias {
+            let _written = write!(text, "  {}", printable(alias));
+        }
+        let marks = [
+            (member.is_this_account, "this account"),
+            (member.is_administrator, "administrator"),
+            (member.is_suspended, "suspended"),
+            (member.is_revoked, "removed contact"),
+        ];
+        for (_, mark) in marks.iter().filter(|(applies, _)| *applies) {
+            let _written = write!(text, "  [{mark}]");
+        }
+        text.push('\n');
+    }
+    if members.iter().any(|member| member.is_revoked) {
+        text.push_str(
+            "A removed contact reads what is sent to the group, and still cannot reach an app.\n",
+        );
+    }
+    text
 }
 
 /// Writes the question and reads whether the answer is yes. A terminal that cannot be written

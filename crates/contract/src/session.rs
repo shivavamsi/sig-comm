@@ -1,7 +1,7 @@
 //! The order an app's requests may come in: one introduction, then anything else. A chat named
 //! in the introduction is the only one the connection may use.
 
-use sig_comm_core::link::AccountId;
+use sig_comm_core::chat_id::ChatId;
 
 use crate::rejection::Rejection;
 use crate::request::{Incoming, Refusal, Request, read_request};
@@ -14,7 +14,7 @@ enum State {
     #[default]
     Waiting,
     Open {
-        chat: Option<AccountId>,
+        chat: Option<ChatId>,
     },
     Closed,
 }
@@ -60,7 +60,7 @@ impl Session {
     }
 
     /// The introduction was allowed. `chat` is the permanent ID of the chat it named, if it did.
-    pub fn opened(&mut self, chat: Option<AccountId>) {
+    pub fn opened(&mut self, chat: Option<ChatId>) {
         if matches!(self.state, State::Waiting) {
             self.state = State::Open { chat };
         }
@@ -85,7 +85,7 @@ impl Session {
     }
 
     #[must_use]
-    pub fn may_use(&self, chat: AccountId) -> bool {
+    pub fn may_use(&self, chat: ChatId) -> bool {
         match self.state {
             State::Open { chat: only } => only.is_none_or(|only| only == chat),
             State::Waiting | State::Closed => false,

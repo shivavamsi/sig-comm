@@ -9,21 +9,26 @@ use libsignal_protocol::{
     IdentityKeyStore, InMemIdentityKeyStore, KeyPair, KyberPayload, KyberPreKeyId, PreKeyBundle,
     PreKeyId, PreKeySignalMessage, PrivateKey, ProtocolAddress, PublicKey, SenderCertificate,
     ServerCertificate, SignalMessage, SignedPreKeyId, Timestamp, UnidentifiedSenderMessageContent,
-    kem, message_encrypt, process_prekey_bundle, sealed_sender_encrypt_from_usmc,
+    create_sender_key_distribution_message, group_encrypt, kem, message_encrypt,
+    process_prekey_bundle, sealed_sender_encrypt_from_usmc,
 };
 use prost::Message;
 use rand::{CryptoRng, Rng, TryRngCore as _};
 use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::trust::{IDENTITY_BYTES, Identity};
+use uuid::Uuid;
 
-use super::messages::Written;
+use super::messages::{Written, sender_key};
 use super::{Received, Shared, SimulatedSignal};
+use crate::envelope::Form;
 use crate::proto::{Envelope, envelope};
 use crate::sender::{at_once, identity_of};
 use crate::sessions::{MessageKind, RetryRequest, retry_request};
 
 const MESSAGE_VERSION: u8 = 4;
+/// Names the key a contact writes to groups with. One serves every group here.
+const DISTRIBUTION: Uuid = Uuid::from_bytes([0xd1; 16]);
 /// The device of the daemon's account that the simulation links.
 const OUR_DEVICE: u8 = 2;
 const OUR_REGISTRATION_ID: u32 = 1;
@@ -391,11 +396,11 @@ impl SimulatedContact {
         let delivered = self.shared.server().directory.last_delivered(self.account);
         let (sent, kind, content) = delivered.expect("something was delivered");
         let ours = sig_comm_core::account::DeviceId::new(OUR_DEVICE).expect("a device");
-        let request = retry_request(&content, kind, sent, ours).expect("a request");
+        let request = retry_request(&content, Form::Session(kind), sent, ours).expect("a request");
         self.unsealed(envelope::Type::PlaintextContent, request)
     }
 
-    /// A message to a whole group, which is not read before groups are served.
+    /// A message to a whole group that nobody could read.
     #[must_use]
     pub fn writes_to_a_group(&self) -> Vec<u8> {
         self.seal(
@@ -405,6 +410,58 @@ impl SimulatedContact {
             vec![3; 64],
         )
         .encode_to_vec()
+    }
+
+    /// Gives the daemon the key of what this device writes to groups, in their session.
+    ///
+    /// # Panics
+    /// When no session was started.
+    pub fn gives_its_group_key(&mut self) -> Vec<u8> {
+        let from = self.address();
+        let key = {
+            let mut server = self.shared.server();
+            let store = &mut server.directory.device(self.account, 1).store;
+            at_once(create_sender_key_distribution_message(
+                &from,
+                DISTRIBUTION,
+                &mut store.sender_key_store,
+                &mut random(),
+            ))
+            .expect("at once")
+            .expect("a key")
+        };
+        self.seals(|_| sender_key(key.serialized()))
+    }
+
+    /// A message to a group, encrypted with the key this device gave.
+    ///
+    /// # Panics
+    /// When the key was not given first.
+    #[must_use]
+    pub fn writes_in_group(&mut self, message: &Written) -> Vec<u8> {
+        let from = self.address();
+        let sent = self.milliseconds_now();
+        let content = {
+            let mut server = self.shared.server();
+            let store = &mut server.directory.device(self.account, 1).store;
+            at_once(group_encrypt(
+                &mut store.sender_key_store,
+                &from,
+                DISTRIBUTION,
+                &message.encoded(sent),
+                &mut random(),
+            ))
+            .expect("at once")
+            .expect("encrypted")
+        };
+        let mut envelope = self.seal(
+            &Certificate::Current,
+            our_identity(),
+            CiphertextMessageType::SenderKey,
+            content.serialized().to_vec(),
+        );
+        envelope.client_timestamp = Some(sent);
+        envelope.encode_to_vec()
     }
 
     fn conversation_name(&self) -> String {
@@ -506,7 +563,7 @@ impl SimulatedContact {
         let unread = self.ratchet_message().serialized().to_vec();
         let ours = sig_comm_core::account::DeviceId::new(1).expect("a device");
         let sent = self.milliseconds_now();
-        let request = retry_request(&unread, MessageKind::InSession, sent, ours);
+        let request = retry_request(&unread, Form::Session(MessageKind::InSession), sent, ours);
         self.unsealed(
             envelope::Type::PlaintextContent,
             request.expect("a request"),

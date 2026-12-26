@@ -5,13 +5,15 @@
 
 use std::time::SystemTime;
 
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::formatting::{Part, Style, StyleRange};
+use sig_comm_core::group_result::{member_counts, part_state};
 use sig_comm_core::limits::{Collection, MAXIMUM_PARTS_PER_SEND};
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::rate_limit::counted;
 use sig_comm_core::retry::is_expired;
 use sig_comm_core::send_state::{
-    AcceptedSend, FailureReason, PartState, SendId, SendPart, SendResult,
+    AcceptedSend, FailureReason, MemberAttempt, PartState, SendId, SendPart, SendResult,
 };
 use sig_comm_core::text_message::{EventId, TextMessage};
 use sig_comm_core::trust::ApprovalId;
@@ -30,6 +32,10 @@ const LAST_STAMP: &[u8] = b"stamp";
 const ATTEMPTS: &[u8] = b"attempts";
 /// The version of a part's record that holds styles before the text.
 const STYLED_PART_VERSION: u8 = 2;
+/// The version of a part to a group, which holds its members too.
+const GROUP_PART_VERSION: u8 = 3;
+/// An account and how far a part got with it.
+const MEMBER_BYTES: usize = 17;
 /// A part's record without its text, and its key.
 const PART_OVERHEAD_BYTES: usize = 128;
 /// A result's record and its key.
@@ -41,10 +47,12 @@ pub struct NewSend<'texts> {
     pub id: SendId,
     pub event: EventId,
     pub approval: ApprovalId,
-    pub chat: AccountId,
+    pub chat: ChatId,
     pub expires: SystemTime,
     /// The parts, in order.
     pub parts: &'texts [Part],
+    /// Those a send to a group goes to. Empty for a direct chat.
+    pub members: &'texts [AccountId],
 }
 
 /// How an attempt on a part ended.
@@ -76,17 +84,30 @@ fn part_key(link: LinkNumber, send: SendId, number: u16) -> Vec<u8> {
 /// The state and the event ID stand first, so that a send can be ended without reading the rest.
 /// A part without styles is saved as before there were any.
 fn part_record(part: &SendPart) -> Vec<u8> {
-    let mut styles = Vec::new();
-    let mut version = RECORD_VERSION;
-    if !part.styles.is_empty() {
-        version = STYLED_PART_VERSION;
+    let version = if !part.members.is_empty() {
+        GROUP_PART_VERSION
+    } else if !part.styles.is_empty() {
+        STYLED_PART_VERSION
+    } else {
+        RECORD_VERSION
+    };
+    let mut details = Vec::new();
+    if version != RECORD_VERSION {
         // A part of 2,048 bytes holds far fewer than 65,536.
         let count = u16::try_from(part.styles.len()).unwrap_or(u16::MAX);
-        styles.extend(count.to_be_bytes());
+        details.extend(count.to_be_bytes());
         for range in part.styles.iter().take(usize::from(count)) {
-            styles.push(range.style.code());
-            styles.extend(range.start.to_be_bytes());
-            styles.extend(range.length.to_be_bytes());
+            details.push(range.style.code());
+            details.extend(range.start.to_be_bytes());
+            details.extend(range.length.to_be_bytes());
+        }
+    }
+    if version == GROUP_PART_VERSION {
+        let count = u16::try_from(part.members.len()).unwrap_or(u16::MAX);
+        details.extend(count.to_be_bytes());
+        for member in part.members.iter().take(usize::from(count)) {
+            details.extend(member.account.bytes());
+            details.push(member.state.code());
         }
     }
     [
@@ -100,7 +121,7 @@ fn part_record(part: &SendPart) -> Vec<u8> {
         &part.sent_milliseconds.to_be_bytes(),
         &part.attempts.to_be_bytes(),
         &milliseconds_since_1970(part.next_attempt).to_be_bytes(),
-        &styles,
+        &details,
         part.text.as_str().as_bytes(),
     ]
     .concat()
@@ -109,7 +130,11 @@ fn part_record(part: &SendPart) -> Vec<u8> {
 pub(crate) fn state_and_event(value: &[u8]) -> Option<(PartState, EventId)> {
     let (&[state, version], rest) = value.split_first_chunk()?;
     let (event, _) = rest.split_first_chunk()?;
-    matches!(version, RECORD_VERSION | STYLED_PART_VERSION).then_some(())?;
+    matches!(
+        version,
+        RECORD_VERSION | STYLED_PART_VERSION | GROUP_PART_VERSION
+    )
+    .then_some(())?;
     Some((PartState::from_code(state)?, EventId::from_bytes(*event)))
 }
 
@@ -121,15 +146,16 @@ fn part_from(link: LinkNumber, key: &[u8], value: &[u8]) -> Result<SendPart, Sto
     let (state, event) = state_and_event(value).ok_or(damaged)?;
     let mut reader = Reader(value.get(2 + event.bytes().len()..).ok_or(damaged)?);
     let approval = ApprovalId::from_bytes(reader.take()?);
-    let chat = AccountId::from_bytes(reader.take()?);
+    let chat = ChatId::from_bytes(reader.take()?);
     let queued = reader.time()?;
     let expires = reader.time()?;
     let total_parts = u16::from_be_bytes(reader.take()?);
     let sent_milliseconds = u64::from_be_bytes(reader.take()?);
     let attempts = reader.number()?;
     let next_attempt = reader.time()?;
+    let version = value.get(1).copied().ok_or(damaged)?;
     let mut styles = Vec::new();
-    if value.get(1) == Some(&STYLED_PART_VERSION) {
+    if version != RECORD_VERSION {
         for _ in 0..u16::from_be_bytes(reader.take()?) {
             let [code] = reader.take()?;
             styles.push(StyleRange {
@@ -137,6 +163,15 @@ fn part_from(link: LinkNumber, key: &[u8], value: &[u8]) -> Result<SendPart, Sto
                 start: u32::from_be_bytes(reader.take()?),
                 length: u32::from_be_bytes(reader.take()?),
             });
+        }
+    }
+    let mut members = Vec::new();
+    if version == GROUP_PART_VERSION {
+        for _ in 0..u16::from_be_bytes(reader.take()?) {
+            let account = AccountId::from_bytes(reader.take()?);
+            let [code] = reader.take()?;
+            let state = PartState::from_code(code).ok_or(damaged)?;
+            members.push(MemberAttempt { account, state });
         }
     }
     let text = String::from_utf8(reader.0.to_vec())
@@ -161,6 +196,7 @@ fn part_from(link: LinkNumber, key: &[u8], value: &[u8]) -> Result<SendPart, Sto
         next_attempt,
         text,
         styles,
+        members,
     })
 }
 
@@ -206,12 +242,37 @@ fn finish(
         return Ok(());
     };
     let states: Vec<PartState> = parts.iter().map(|part| part.state).collect();
-    let result = SendResult::ending(&states, reason);
+    let mut result = SendResult::ending(&states, reason);
+    if !first.members.is_empty() {
+        let members: Vec<&[MemberAttempt]> =
+            parts.iter().map(|part| part.members.as_slice()).collect();
+        result.members = Some(member_counts(&members));
+    }
     save_result(transaction, first.send.id.bytes(), first.send.event, result)?;
     parts.iter().try_for_each(|part| {
         let key = part_key(part.send.link, part.send.id, part.number);
         transaction.delete_record(PARTS, &key)
     })
+}
+
+/// Changes a waiting part. False when it is not waiting, or `change` finds nothing to change.
+fn change_part(
+    transaction: &mut Transaction<'_>,
+    link: LinkNumber,
+    send: SendId,
+    number: u16,
+    change: impl FnOnce(&mut SendPart) -> bool,
+) -> Result<bool, StoreError> {
+    let key = part_key(link, send, number);
+    let Some(value) = transaction.record(PARTS, &key)? else {
+        return Ok(false);
+    };
+    let mut part = part_from(link, &key, &value)?;
+    if part.state != PartState::Waiting || !change(&mut part) {
+        return Ok(false);
+    }
+    transaction.put_record(PARTS, &key, &part_record(&part))?;
+    Ok(true)
 }
 
 /// Changes a waiting part, counting a try. False when the part is not waiting.
@@ -222,18 +283,54 @@ fn try_part(
     number: u16,
     change: impl FnOnce(&mut SendPart),
 ) -> Result<bool, StoreError> {
-    let key = part_key(link, send, number);
-    let Some(value) = transaction.record(PARTS, &key)? else {
-        return Ok(false);
+    change_part(transaction, link, send, number, |part| {
+        part.attempts = part.attempts.saturating_add(1);
+        change(part);
+        true
+    })
+}
+
+/// Saves what changed about the part `number` of the send whose parts these all are. A part to a
+/// group gets as far as its members did. The send ends when `reason` or its parts say so.
+fn conclude(
+    transaction: &mut Transaction<'_>,
+    link: LinkNumber,
+    mut parts: Vec<SendPart>,
+    number: u16,
+    mut reason: Option<FailureReason>,
+) -> Result<(), StoreError> {
+    let is_partly_accepted = parts.iter().any(|part| {
+        part.members
+            .iter()
+            .any(|member| member.state == PartState::Accepted)
+    });
+    let Some(part) = parts.iter_mut().find(|part| part.number == number) else {
+        return Ok(());
     };
-    let mut part = part_from(link, &key, &value)?;
-    if part.state != PartState::Waiting {
-        return Ok(false);
+    if !part.members.is_empty() {
+        part.state = part_state(&part.members);
+        reason = match part.state {
+            PartState::Uncertain => Some(FailureReason::Uncertain),
+            PartState::Refused if is_partly_accepted => Some(FailureReason::PartlyAccepted),
+            PartState::Refused => Some(reason.unwrap_or(FailureReason::AccessRemoved)),
+            _ => None,
+        };
     }
-    part.attempts = part.attempts.saturating_add(1);
-    change(&mut part);
-    transaction.put_record(PARTS, &key, &part_record(&part))?;
-    Ok(true)
+    let record = part_record(part);
+    let is_over = reason.is_some() || parts.iter().all(|part| part.state == PartState::Accepted);
+    if is_over {
+        // The reason is not used when every part was accepted.
+        finish(
+            transaction,
+            &parts,
+            reason.unwrap_or(FailureReason::Uncertain),
+        )
+    } else {
+        let send = parts.first().map(|part| part.send.id);
+        send.map_or(Ok(()), |send| {
+            transaction.put_record(PARTS, &part_key(link, send, number), &record)
+        })
+    }
 }
 
 fn settle(
@@ -250,38 +347,46 @@ fn settle(
     else {
         return Ok(false);
     };
-    let reason = match outcome {
-        PartOutcome::Accepted => {
-            part.state = PartState::Accepted;
-            None
-        }
+    let (state, reason) = match outcome {
+        PartOutcome::Accepted => (PartState::Accepted, None),
         PartOutcome::TryAgain(at) => {
-            part.state = PartState::Waiting;
             part.next_attempt = at;
-            None
+            (PartState::Waiting, None)
         }
-        PartOutcome::Refused(reason) => {
-            part.state = PartState::Refused;
-            Some(reason)
-        }
-        PartOutcome::InDoubt => {
-            part.state = PartState::Uncertain;
-            Some(FailureReason::Uncertain)
-        }
+        PartOutcome::Refused(reason) => (PartState::Refused, Some(reason)),
+        PartOutcome::InDoubt => (PartState::Uncertain, Some(FailureReason::Uncertain)),
     };
-    let record = part_record(part);
-    let is_over = reason.is_some() || parts.iter().all(|part| part.state == PartState::Accepted);
-    if is_over {
-        // The reason is not used when every part was accepted.
-        finish(
-            transaction,
-            &parts,
-            reason.unwrap_or(FailureReason::Uncertain),
-        )?;
-    } else {
-        transaction.put_record(PARTS, &part_key(link, send, number), &record)?;
+    part.state = state;
+    // Of a part to a group, the answer is about the one member it was with.
+    if let Some(member) = part
+        .members
+        .iter_mut()
+        .find(|member| member.state == PartState::Attempting)
+    {
+        member.state = state;
     }
+    conclude(transaction, link, parts, number, reason)?;
     Ok(true)
+}
+
+/// Changes members of a waiting part to a group, which may end the send.
+fn change_members(
+    transaction: &mut Transaction<'_>,
+    link: LinkNumber,
+    send: SendId,
+    number: u16,
+    reason: Option<FailureReason>,
+    change: impl Fn(&mut MemberAttempt),
+) -> Result<(), StoreError> {
+    let mut parts = parts_under(transaction, link, send.bytes())?;
+    let Some(part) = parts
+        .iter_mut()
+        .find(|part| part.number == number && part.state == PartState::Waiting)
+    else {
+        return Ok(());
+    };
+    part.members.iter_mut().for_each(change);
+    conclude(transaction, link, parts, number, reason)
 }
 
 impl LinkChange<'_, '_> {
@@ -328,6 +433,80 @@ impl LinkChange<'_, '_> {
         let outcome = try_part(self.transaction, self.link, send, number, |part| {
             part.state = PartState::Attempting;
         });
+        self.noted(outcome)
+    }
+
+    /// Marks one member's turn at a part to a group as being with Signal, which is saved before
+    /// anything is sent. The first member of an attempt counts it. False when the part or the
+    /// member is not waiting.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written.
+    pub fn hand_over_member(
+        &mut self,
+        send: SendId,
+        number: u16,
+        account: AccountId,
+        is_new_attempt: bool,
+    ) -> Result<bool, StoreError> {
+        let outcome = change_part(self.transaction, self.link, send, number, |part| {
+            let waiting = part
+                .members
+                .iter_mut()
+                .find(|member| member.account == account && member.state == PartState::Waiting);
+            let Some(member) = waiting else {
+                return false;
+            };
+            member.state = PartState::Attempting;
+            part.state = PartState::Attempting;
+            part.attempts = part.attempts.saturating_add(u32::from(is_new_attempt));
+            true
+        });
+        self.noted(outcome)
+    }
+
+    /// Leaves out the members who `may_receive` no longer covers and who have not had their turn
+    /// at this part.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written.
+    pub fn skip_members(
+        &mut self,
+        send: SendId,
+        number: u16,
+        may_receive: impl Fn(AccountId) -> bool,
+    ) -> Result<(), StoreError> {
+        let outcome = change_members(self.transaction, self.link, send, number, None, |member| {
+            if member.state == PartState::Waiting && !may_receive(member.account) {
+                member.state = PartState::Skipped;
+            }
+        });
+        self.noted(outcome)
+    }
+
+    /// Takes a member whose turn has not come as one Signal does not take the part for.
+    ///
+    /// # Errors
+    /// Fails when the data cannot be read or written.
+    pub fn refuse_member(
+        &mut self,
+        send: SendId,
+        number: u16,
+        account: AccountId,
+        reason: FailureReason,
+    ) -> Result<(), StoreError> {
+        let outcome = change_members(
+            self.transaction,
+            self.link,
+            send,
+            number,
+            Some(reason),
+            |member| {
+                if member.account == account && member.state == PartState::Waiting {
+                    member.state = PartState::Refused;
+                }
+            },
+        );
         self.noted(outcome)
     }
 
@@ -452,6 +631,14 @@ pub(crate) fn queue(
             next_attempt: now,
             text: wanted.text.clone(),
             styles: wanted.styles.clone(),
+            members: send
+                .members
+                .iter()
+                .map(|&account| MemberAttempt {
+                    account,
+                    state: PartState::Waiting,
+                })
+                .collect(),
         };
         let key = part_key(link, send.id, number);
         transaction.put_record(PARTS, &key, &part_record(&part))?;
@@ -540,7 +727,11 @@ impl Store {
                 };
                 let bytes = send
                     .iter()
-                    .map(|part| PART_OVERHEAD_BYTES + part.text.as_str().len())
+                    .map(|part| {
+                        PART_OVERHEAD_BYTES
+                            + part.text.as_str().len()
+                            + part.members.len() * MEMBER_BYTES
+                    })
                     .sum::<usize>();
                 if !transaction.has_room(send.len() + 1, bytes + RESULT_BYTES) {
                     return Ok(false);
@@ -621,7 +812,7 @@ impl Store {
     pub fn stop_chat_sends(
         &mut self,
         link: LinkNumber,
-        chat: AccountId,
+        chat: ChatId,
         reason: FailureReason,
     ) -> Result<Withdrawn, StoreError> {
         self.end_sends(link, |send| (send.chat == chat).then_some(reason))
@@ -645,13 +836,26 @@ impl Store {
         ours: AccountId,
         send: &AcceptedSend,
     ) -> Result<Option<FailureReason>, StoreError> {
+        let groups = self.groups(send.link)?;
+        if let Some(group) = groups.iter().find(|group| group.id.chat() == send.chat) {
+            return Ok(if group.approval != send.approval || group.has_left {
+                Some(FailureReason::AccessRemoved)
+            } else if self.has_suspended_member(ours, group)? {
+                Some(FailureReason::IdentityChanged)
+            } else {
+                group
+                    .audience
+                    .is_paused
+                    .then_some(FailureReason::AudienceChanged)
+            });
+        }
         let approval = self
-            .contact(send.link, send.chat)?
+            .contact(send.link, send.chat.contact())?
             .map(|contact| contact.approval);
         if approval != Some(send.approval) {
             return Ok(Some(FailureReason::AccessRemoved));
         }
-        let is_suspended = self.is_suspended(ours, send.chat)?;
+        let is_suspended = self.is_suspended(ours, send.chat.contact())?;
         Ok(is_suspended.then_some(FailureReason::IdentityChanged))
     }
 

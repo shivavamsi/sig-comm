@@ -82,6 +82,7 @@ fn event(number: u32, text: &str) -> IncomingEvent {
         id: EventId::from_bytes([u8::try_from(number % 251).expect("small"); 16]),
         server_id: delivery(number),
         sender: ALEX,
+        chat: ALEX.into(),
         approval: ApprovalId::from_bytes([3; 16]),
         assignment: None,
         sent_at: Some(at(1)),

@@ -1,5 +1,5 @@
-//! Verifying a contact's identity: a changed one is trusted again only after the administrator
-//! has compared the safety number some other way.
+//! Verifying an identity, of a contact or of a suspended group member: a changed one is trusted
+//! again only after the administrator has compared the safety number some other way.
 
 use sig_comm_contract::client::{ClientError, ControlClient};
 use sig_comm_contract::control::{Answer, Request};
@@ -13,7 +13,7 @@ fn question(check: &SafetyCheck) -> String {
     format!(
         "{} is suspended, because their identity changed. Someone else may be writing as them.\n\
          Safety number now:\n{}\
-         Compare it with the one on your contact's phone, in person or in a call and not over \
+         Compare it with the one on their phone, in person or in a call and not over \
          Signal.\nType {YES} only if the numbers are the same: ",
         printable(&check.alias),
         grouped(&check.safety_number),

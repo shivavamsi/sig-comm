@@ -296,14 +296,11 @@ release: not approved" report
 
 complete_report > "$temp/report.md"
 expect 0 "release: approved" report
-# Only the case that needs groups can be left out, and only with the reason for it.
-complete_report | sed 's/^| C-9 | something | Passed/| C-9 | something | Excluded/' > "$temp/report.md"
-expect 0 "release: approved" report
+# Nothing can be left out, the group case included.
 refuses 's/| Passed |/| Excluded |/' "NF-1 may not be excluded"
-for id in PF-2 RS-8 NF-3 SL-2 C-3 C-11 Q-7; do
+for id in PF-2 RS-8 NF-3 SL-2 C-3 C-9 C-11 Q-7; do
     refuses "s/^\(| $id | something | \)Passed/\1Excluded/" "$id may not be excluded"
 done
-refuses 's/^\(| C-9 | something | \)Passed\(.*\)\[run\](m3.md)/\1Excluded\2-/' "C-9 has no evidence"
 
 refuses '/^| RS-8 /d' "RS-8 has no entry"
 refuses '/^| C-4 /d' "C-4 has no entry"

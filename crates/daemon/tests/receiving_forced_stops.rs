@@ -431,6 +431,7 @@ fn waiting_event(number: u32, sender: AccountId) -> IncomingEvent {
         id: EventId::from_bytes(id),
         server_id: ServerId::from_bytes(id),
         sender,
+        chat: sender.into(),
         approval: APPROVAL,
         assignment: None,
         sent_at: None,
@@ -692,7 +693,7 @@ async fn makes_no_event_of_anything_but_a_standalone_text() {
         .chain([
             text().with(Carried::RestOfTheText),
             text().timer(60, 2),
-            text().in_a_group(),
+            text().in_group(sig_comm_core::group::GroupKey::from_bytes([7; 32]), 0),
             text().requiring(9),
             Written::empty().flagged(Flag::EndSession),
             Written::empty().flagged(Flag::ProfileKeyUpdate),
@@ -730,7 +731,10 @@ async fn makes_no_event_of_anything_but_a_standalone_text() {
         [
             (DiscardReason::LongText, 1),
             (DiscardReason::Disappearing, 1),
-            (DiscardReason::Unsupported, 23)
+            (DiscardReason::Unsupported, 21),
+            // A group message with a key nobody gave.
+            (DiscardReason::Unreadable, 1),
+            (DiscardReason::GroupNotApproved, 1)
         ]
     );
     let folder = gateway.computer.base.layout().data_folder();

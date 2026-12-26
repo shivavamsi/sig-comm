@@ -29,6 +29,7 @@ use sig_comm_core::protocol_records::{
     KeyKind, OurIdentity, PeerDevice, ProtocolRecords, RecordKey,
 };
 use sig_comm_core::trust::Identity;
+use sig_comm_signal::envelope::Form;
 use sig_comm_signal::key_upload;
 use sig_comm_signal::sessions::{
     self, MessageKind, Peer, Unwritten, Us, read_retry_request, retry_request,
@@ -600,8 +601,13 @@ fn asks_the_sender_to_send_again_with_what_their_app_needs() {
     let (_daemon, mut contact, _first) = talking();
     let unread = contact.write("lost");
 
-    let request =
-        retry_request(&unread.1, unread.0, 1_700_000_000_000, device(1)).expect("a request");
+    let request = retry_request(
+        &unread.1,
+        Form::Session(unread.0),
+        1_700_000_000_000,
+        device(1),
+    )
+    .expect("a request");
 
     let content = PlaintextContent::try_from(request.as_slice()).expect("plaintext");
     let error = extract_decryption_error_message_from_serialized_content(content.body())
@@ -623,7 +629,8 @@ fn asks_the_sender_to_send_again_with_what_their_app_needs() {
 fn starts_anew_when_the_contact_could_not_read_what_the_current_session_wrote() {
     let (mut daemon, mut contact, _first) = talking();
     let unread = daemon.encrypt(&contact, "lost").expect("encrypted");
-    let request = retry_request(&unread.1, unread.0, 1, US.device).expect("a request");
+    let request =
+        retry_request(&unread.1, Form::Session(unread.0), 1, US.device).expect("a request");
     let asked = read_retry_request(&request).expect("a request");
     assert_eq!(asked.device, Some(US.device));
     let ratchet = asked.ratchet_key.expect("a ratchet key");
@@ -917,4 +924,83 @@ fn measure_prekeys() {
             .map(|content| content.len());
         report(&format!("a {kind:?} prekey: {size:?}"));
     }
+}
+
+/// What a contact's phone writes to a group: the key, once, and then each message.
+fn group_writing(contact: &mut Contact, text: &str) -> (Vec<u8>, Vec<u8>) {
+    let phone = address(ALEX, 1);
+    let distribution = uuid::Uuid::from_bytes([3; 16]);
+    let key = at_once(create_sender_key_distribution_message(
+        &phone,
+        distribution,
+        &mut contact.store.sender_key_store,
+        &mut random(),
+    ))
+    .expect("a key");
+    let message = at_once(group_encrypt(
+        &mut contact.store.sender_key_store,
+        &phone,
+        distribution,
+        text.as_bytes(),
+        &mut random(),
+    ))
+    .expect("encrypted");
+    (key.serialized().to_vec(), message.serialized().to_vec())
+}
+
+#[test]
+fn reads_a_group_message_with_the_key_its_sender_gave() {
+    let mut records = MemoryRecords::default();
+    let mut contact = Contact::new();
+    let sender = contact.peer().device;
+    let (key, message) = group_writing(&mut contact, "to the group");
+    let read = |records: &mut MemoryRecords, from| sessions::decrypt_group(records, from, &message);
+    let unheard = Err(StepFailure::Protocol(ProtocolFailure::Repairable));
+    assert_eq!(read(&mut records, sender), unheard);
+
+    sessions::take_sender_key(&mut records, sender, &key).expect("kept");
+
+    // The key is that device's, and no other's.
+    let other = PeerDevice {
+        device: device(2),
+        ..sender
+    };
+    assert_eq!(read(&mut records, other), unheard);
+    assert_eq!(read(&mut records, sender), Ok(b"to the group".to_vec()));
+    assert_eq!(
+        read(&mut records, sender),
+        Err(StepFailure::Protocol(ProtocolFailure::Duplicate))
+    );
+}
+
+#[test]
+fn refuses_a_forged_group_message_and_what_is_no_sender_key() {
+    let mut records = MemoryRecords::default();
+    let mut contact = Contact::new();
+    let sender = contact.peer().device;
+    let (key, mut message) = group_writing(&mut contact, "to the group");
+    sessions::take_sender_key(&mut records, sender, &key).expect("kept");
+    let malformed = Err(StepFailure::Protocol(ProtocolFailure::Malformed));
+
+    // The last byte is of the signature.
+    *message.last_mut().expect("a byte") ^= 1;
+    assert_eq!(
+        sessions::decrypt_group(&mut records, sender, &message).map(|_| ()),
+        malformed
+    );
+    assert_eq!(
+        sessions::take_sender_key(&mut records, sender, &[0; 40]),
+        malformed
+    );
+}
+
+#[test]
+fn asks_for_a_group_message_again_without_naming_a_session() {
+    let mut contact = Contact::new();
+    let (_key, message) = group_writing(&mut contact, "lost");
+
+    let request = retry_request(&message, Form::Group, 1, device(1)).expect("a request");
+
+    let asked = read_retry_request(&request).expect("a request");
+    assert_eq!(asked.ratchet_key, None);
 }

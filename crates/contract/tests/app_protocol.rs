@@ -17,8 +17,8 @@ use sig_comm_contract::response::{
 };
 use sig_comm_contract::session::Session;
 use sig_comm_core::admission::DiscardReason;
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::TextFormat;
-use sig_comm_core::link::AccountId;
 
 fn examples(kind: &str) -> Vec<(PathBuf, Vec<String>)> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -383,6 +383,10 @@ fn a_health_answer_has_every_field_within_four_levels() {
             "internal_fault",
             "unassigned",
             "no_listener",
+            "group_not_approved",
+            "not_a_member",
+            "membership_unconfirmed",
+            "not_a_contact",
         ]
     );
     for connection in [
@@ -472,8 +476,8 @@ fn hello_comes_first_and_only_once() {
 
 #[test]
 fn a_chosen_chat_is_the_only_one_the_session_may_use() {
-    let alex = AccountId::from_bytes([1; 16]);
-    let other = AccountId::from_bytes([2; 16]);
+    let alex = ChatId::from_bytes([1; 16]);
+    let other = ChatId::from_bytes([2; 16]);
     let hello = br#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"app":"agent","version":1,"chat":"alex"}}"#;
 
     let mut restricted = Session::default();

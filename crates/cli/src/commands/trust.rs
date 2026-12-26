@@ -1,14 +1,15 @@
-//! Approving a contact: shows who and which safety number, and asks before anything is saved. A
-//! phone number is only explained, because Signal cannot turn one into an account ID.
+//! Approving a contact or a group: shows who, and asks before anything is saved. A phone number is
+//! only explained, because Signal cannot turn one into an account ID.
 
 use sig_comm_contract::client::{ClientError, ControlClient};
 use sig_comm_contract::control::{Answer, Request};
-use sig_comm_contract::trust::{ContactEntry, SafetyCheck};
+use sig_comm_contract::trust::{ContactEntry, GroupCheck, GroupEntry, SafetyCheck};
+use sig_comm_core::group::GroupId;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::phone_number::PhoneNumber;
 use sig_comm_core::safe_text::printable;
 
-use crate::commands::{Outcome, agreed, confirmation, grouped, needs_a_terminal};
+use crate::commands::{Outcome, agreed, confirmation, grouped, members_listed, needs_a_terminal};
 use crate::terminal::{Terminal, YES};
 
 fn question(check: &SafetyCheck) -> String {
@@ -93,5 +94,57 @@ pub fn contact(
     };
     Ok(Outcome::of(answer, ContactEntry::from_value, |contact| {
         trusted(&contact)
+    }))
+}
+
+fn group_question(check: &GroupCheck) -> String {
+    let alias = printable(&check.alias);
+    format!(
+        "Group ID: {}\nTitle:    {}\nName:     {alias}\n{}\
+         Their messages reach the apps that have {alias}, and those apps may write to all of them.\n\
+         Type {YES} to trust this group: ",
+        printable(&check.group_id),
+        printable(&check.title),
+        members_listed(&check.members),
+    )
+}
+
+/// # Errors
+/// Fails when the daemon gives no usable answer.
+pub fn group(
+    client: &mut ControlClient,
+    terminal: &mut impl Terminal,
+    group_id: &str,
+    alias: &str,
+) -> Result<Outcome, ClientError> {
+    if GroupId::as_written(group_id).is_none() {
+        return Ok(Outcome::refused(
+            "that is not a group ID.",
+            "Copy the group ID from `sudo sig-comm pending`.",
+        ));
+    }
+    if !terminal.is_interactive() {
+        return Ok(needs_a_terminal());
+    }
+    let request = Request::TrustGroup {
+        group_id: group_id.to_owned(),
+        alias: alias.to_owned(),
+    };
+    let answer = match client.request(&request)? {
+        Answer::Confirm { token, details } => {
+            let Ok(check) = GroupCheck::from_value(details) else {
+                return Ok(Outcome::NoUsableAnswer);
+            };
+            let is_accepted = agreed(terminal, &group_question(&check));
+            client.confirm(&confirmation(token, is_accepted))?
+        }
+        answer => answer,
+    };
+    Ok(Outcome::of(answer, GroupEntry::from_value, |group| {
+        format!(
+            "{} is trusted, with {} members.\n",
+            printable(&group.alias),
+            group.member_count,
+        )
     }))
 }

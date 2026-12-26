@@ -66,16 +66,19 @@ pub enum ApprovalRefusal {
     UnknownName,
 }
 
+/// A name belongs to one contact or one group. `groups` are the groups' names.
+///
 /// # Errors
 /// Refuses a sender who has not written, a name that is taken and more contacts than are kept.
 pub fn may_approve(
     contacts: &[Contact],
+    groups: &[Name],
     is_pending: bool,
     name: &Name,
 ) -> Result<(), ApprovalRefusal> {
     if !is_pending {
         Err(ApprovalRefusal::NotPending)
-    } else if contacts.iter().any(|contact| contact.name == *name) {
+    } else if groups.contains(name) || contacts.iter().any(|contact| contact.name == *name) {
         Err(ApprovalRefusal::NameInUse)
     } else if contacts.len() >= Collection::Contacts.limit() {
         Err(ApprovalRefusal::TooManyContacts)
@@ -87,9 +90,10 @@ pub fn may_approve(
 /// The contact who has `name`, when they may be called `new_name` instead.
 ///
 /// # Errors
-/// Refuses a name nobody has, and a new name that a contact has.
+/// Refuses a name no contact has, and a new name that is taken.
 pub fn may_rename<'contacts>(
     contacts: &'contacts [Contact],
+    groups: &[Name],
     name: &Name,
     new_name: &Name,
 ) -> Result<&'contacts Contact, ApprovalRefusal> {
@@ -97,7 +101,7 @@ pub fn may_rename<'contacts>(
         .iter()
         .find(|contact| contact.name == *name)
         .ok_or(ApprovalRefusal::UnknownName)?;
-    if contacts.iter().any(|contact| contact.name == *new_name) {
+    if groups.contains(new_name) || contacts.iter().any(|contact| contact.name == *new_name) {
         return Err(ApprovalRefusal::NameInUse);
     }
     Ok(contact)
