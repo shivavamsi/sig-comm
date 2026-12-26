@@ -6,12 +6,13 @@ use std::time::{Duration, SystemTime};
 use sig_comm_core::limits::Collection;
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::name::Name;
-use sig_comm_core::pending::{PendingSender, noted};
+use sig_comm_core::pending::{PendingSender, Waiting, noted};
 use sig_comm_core::send_state::FailureReason;
 use sig_comm_core::trust::{ApprovalId, Contact, Identity};
 use sig_comm_core::withdrawal::Withdrawn;
 
 use crate::account::milliseconds_since_1970;
+use crate::groups::revoke;
 use crate::incoming::forget_chat;
 use crate::protocol::forget_sessions;
 use crate::transaction::KeyAndValue;
@@ -67,6 +68,31 @@ fn pending_from(account: AccountId, value: &[u8]) -> Option<PendingSender> {
     })
 }
 
+pub(crate) fn senders_waiting(
+    transaction: &Transaction<'_>,
+    link: LinkNumber,
+) -> Result<Vec<PendingSender>, StoreError> {
+    let prefix = link.key(&[]);
+    transaction
+        .records_with_prefix(Collection::PendingSenders, &prefix)?
+        .iter()
+        // Waiting groups share the collection, under keys that end with a group ID.
+        .filter_map(|(key, value)| {
+            let account = key.get(prefix.len()..)?.try_into().ok()?;
+            Some((AccountId::from_bytes(account), value))
+        })
+        .map(|(account, value)| pending_from(account, value).ok_or(StoreError::Unavailable))
+        .collect()
+}
+
+/// Where one entry of the waiting list is kept.
+pub(crate) fn waiting_key(link: LinkNumber, who: Waiting) -> Vec<u8> {
+    match who {
+        Waiting::Sender(account) => link.key(account.bytes()),
+        Waiting::Group(group) => link.key(group.bytes()),
+    }
+}
+
 /// Every record of one link in a collection whose keys end with the account.
 fn of_link<Entry>(
     transaction: &Transaction<'_>,
@@ -109,9 +135,7 @@ impl Store {
     /// # Errors
     /// Fails when the data cannot be read or is not a list of senders.
     pub fn pending_senders(&self, link: LinkNumber) -> Result<Vec<PendingSender>, StoreError> {
-        self.read(|transaction| {
-            of_link(transaction, Collection::PendingSenders, link, pending_from)
-        })
+        self.read(|transaction| senders_waiting(transaction, link))
     }
 
     /// Counts one more message from a sender who is not approved.
@@ -124,19 +148,22 @@ impl Store {
         account: AccountId,
         seen: SystemTime,
     ) -> Result<(), StoreError> {
-        let entries = self.pending_senders(link)?;
-        let change = noted(&entries, account, seen);
+        let senders = self.pending_senders(link)?;
+        let groups = self.pending_groups(link)?;
+        let change = noted(&senders, &groups, Waiting::Sender(account), seen);
+        let entry = PendingSender {
+            account,
+            last_seen: change.last_seen,
+            count: change.count,
+            recency: change.recency,
+        };
         self.write(Purpose::NewWork, |transaction| {
             if let Some(evicted) = change.evicted {
                 transaction
-                    .delete_record(Collection::PendingSenders, &link.key(evicted.bytes()))?;
+                    .delete_record(Collection::PendingSenders, &waiting_key(link, evicted))?;
             }
             let key = link.key(account.bytes());
-            transaction.put_record(
-                Collection::PendingSenders,
-                &key,
-                &pending_record(&change.entry),
-            )
+            transaction.put_record(Collection::PendingSenders, &key, &pending_record(&entry))
         })
     }
 
@@ -153,17 +180,25 @@ impl Store {
     }
 
     /// Removes the contact with all that was kept for the conversation, and then discards what
-    /// still waits from them and stops what waits for them.
+    /// still waits from them and stops what waits for them. No group lets them in afterwards, and
+    /// one that reaches them holds them to the identity they had.
     ///
     /// # Errors
     /// Fails when the data cannot be written.
     pub fn remove_contact(
         &mut self,
         link: LinkNumber,
+        ours: AccountId,
         account: AccountId,
         now: SystemTime,
     ) -> Result<Withdrawn, StoreError> {
+        let identity = self.contact(link, account)?.map(|contact| contact.identity);
         self.write(Purpose::Completion, |transaction| {
+            revoke(transaction, ours, account)?;
+            if let Some(identity) = identity {
+                let key = Self::suspension_key(ours, account);
+                transaction.put_record(Collection::MemberIdentities, &key, identity.bytes())?;
+            }
             forget_sessions(transaction, link, account)?;
             forget_chat(transaction, link, account)?;
             transaction.delete_record(Collection::Contacts, &link.key(account.bytes()))
@@ -172,7 +207,8 @@ impl Store {
             discarded_messages: self.withdraw(link, account, now)?,
             ..Withdrawn::default()
         };
-        withdrawn.add(self.stop_chat_sends(link, account, FailureReason::AccessRemoved)?);
+        withdrawn.add(self.stop_chat_sends(link, account.into(), FailureReason::AccessRemoved)?);
+        withdrawn.add(self.pause_audiences_with(link, account)?);
         Ok(withdrawn)
     }
 
@@ -221,7 +257,8 @@ impl Store {
             transaction.put_record(Collection::Suspensions, &key, seen.bytes())
         })?;
         self.withdraw(link, contact, now)?;
-        self.stop_chat_sends(link, contact, FailureReason::IdentityChanged)?;
+        self.stop_chat_sends(link, contact.into(), FailureReason::IdentityChanged)?;
+        self.stop_sends_to_groups_with(link, contact, FailureReason::IdentityChanged)?;
         Ok(())
     }
 
@@ -240,7 +277,7 @@ impl Store {
         // A failed or interrupted suspension may have left some of it.
         if self.is_suspended(ours, contact.account)? {
             self.withdraw(link, contact.account, now)?;
-            self.stop_chat_sends(link, contact.account, FailureReason::IdentityChanged)?;
+            self.stop_chat_sends(link, contact.account.into(), FailureReason::IdentityChanged)?;
         }
         let key = link.key(contact.account.bytes());
         let suspension = Self::suspension_key(ours, contact.account);

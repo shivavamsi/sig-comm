@@ -109,7 +109,7 @@ impl DaemonState {
         }
     }
 
-    fn moment(&self) -> Moment {
+    pub(super) fn moment(&self) -> Moment {
         Moment {
             now: self.clock.now(),
             awake: self.clock.awake(),

@@ -4,7 +4,7 @@ Your app runs on the same Mac as sig-comm. It can read messages, send texts and 
 the outcome of each send. The service handles the Signal connection and holds the account
 keys. Your app needs a Mac login, an assigned chat and a local connection.
 
-- **Trying it for the first time?** Follow steps 1–3 with the [example client](examples/agent.rb).
+- **Trying it for the first time?** Follow steps 1–3 with the [example client](#3-run-the-example).
 - **Building a client?** Start with [step 4](#4-connect-your-own-code) and the
   [request and response examples](app-protocol.md).
 - **Only want to send a text yourself?** Use [Terminal](terminal.md) without writing code.
@@ -29,7 +29,7 @@ macOS assigns a numeric user ID (UID) to each login. When you start an app, it n
 runs with the UID of the login that launched it. Opening two apps under your own login
 gives them the same UID. Naming one `agent` in sig-comm does not create a new Mac user.
 
-1. **Find the login that runs the app.** For the Ruby example, use the Terminal window
+1. **Find the login that runs the app.** For the example client, use the Terminal window
    where you'll run it. For an app that starts automatically, open Activity Monitor,
    select **View → All Processes** and check the **User** column for that process.
 2. **Look up its UID.** For your current login, run these without `sudo`.
@@ -45,7 +45,7 @@ gives them the same UID. Naming one `agent` in sig-comm does not create a new Ma
    under `[apps.agent]`. Never copy a process ID (PID) from Activity Monitor.
 
 For troubleshooting, code running inside the app can read its effective UID with
-`Process.euid` in Ruby or `os.geteuid()` in Python. It should match `user_id`.
+`geteuid`, for example `os.geteuid()` in Python. It should match `user_id`.
 
 **You set the app UID once** in the service's `settings.toml`. A normal app restart or
 Mac reboot requires no edits. When the client connects, macOS tells sig-comm which login
@@ -97,11 +97,16 @@ run it under that login. Root, `_sigcomm` and other service accounts cannot be a
 
 ## 3. Run the example
 
-Use the configured login, without `sudo`. In Terminal, open the folder you extracted
-from the [Mac preview](install.md#install) or the project folder if you built from source.
-Both contain `docs/examples/agent.rb`. Run `ruby --version`
-to check for Ruby. The example uses Ruby's standard library on macOS. If Ruby is missing,
-you can skip the example and [use your own language](#4-connect-your-own-code).
+Use the configured login, without `sudo`. The [Mac package](install.md#install) holds the
+example as a ready-built program, `examples/agent`. In Terminal, open the folder you extracted.
+You need no Rust or other tools to run it.
+
+If you built sig-comm from source, build the example once in the project folder. Then type
+`./target/release/examples/agent` wherever the commands below say `./examples/agent`.
+
+```sh
+cargo build --release --locked -p sig-comm-cli --example agent
+```
 
 **Use a test chat.** The example acknowledges messages and results as soon as it prints
 them. This removes them from the app's queue. Stop any other instance of `agent` before
@@ -110,18 +115,19 @@ running the example. Do not use it to inspect a production app's waiting message
 ### Listen for Sam
 
 ```sh
-ruby --disable-gems docs/examples/agent.rb --listen sam
+./examples/agent --listen sam
 ```
 
 Wait for `Listening for sam`. To test both listeners, assign Sam to Terminal too and
 run `sig-comm listen` in another window. Ask Sam to send `Is the build done?` with
-disappearing messages off. Both windows should show the text. The Ruby window looks like this.
+disappearing messages off. Both windows should show the text. The example's window looks like this.
 
 ```text
-Connection: connected
 Listening for sam. Press Ctrl-C to stop.
-sam: "Is the build done?"
+[sam] 2026-12-25 09:14:02 sam: Is the build done?
 ```
+
+If nothing arrives, `sudo sig-comm status` shows whether sig-comm is connected.
 
 Press Ctrl-C to stop the example before sending from another instance of `agent`.
 Leave the Terminal listener running if you still want to receive replies there.
@@ -129,7 +135,7 @@ Leave the Terminal listener running if you still want to receive replies there.
 ### Read outstanding items once
 
 ```sh
-ruby --disable-gems docs/examples/agent.rb sam
+./examples/agent sam
 ```
 
 This prints any unacknowledged messages or send results and exits with `Inbox complete.`
@@ -141,20 +147,20 @@ This command sends a real text. Use a harmless test phrase because your shell ca
 in history. Every invocation with text creates a new send.
 
 ```sh
-ruby --disable-gems docs/examples/agent.rb sam "Yes, the build passed."
+./examples/agent sam "Yes, the build passed."
 ```
 
 Look for `queued s-…`. Copy the send ID. After a moment, run the read command again.
 
 ```sh
-ruby --disable-gems docs/examples/agent.rb sam
+./examples/agent sam
 ```
 
 Look for `sent` with the same ID, then check with Sam. If no result is waiting, run only
 the read command again later. If the send command lost its connection, the service may
 have accepted it. Check for a result and ask Sam before sending another copy.
 
-The [example](examples/agent.rb) is a manual test client. It keeps no database and never
+The [example](../crates/cli/examples/agent.rs) is a manual test client. It keeps no database and never
 automatically retries a send. A background application needs the recovery steps below.
 
 ## 4. Connect your own code
@@ -174,7 +180,7 @@ Mac. Pass this entire path, including the space, to your socket library.
    separate from the app UID you configured in step 2.
 3. Connect. Ask macOS for the other end's UID with `getpeereid` or its equivalent.
    If it differs from the service UID or either check fails, close without writing.
-   [The Ruby example](examples/agent.rb) shows both checks.
+   [`connect_to_daemon`](../crates/contract/src/client.rs) does both checks in Rust.
 4. Immediately write and flush one `hello` line. The five-second deadline starts when
    the daemon accepts the socket. It applies only to the first request. It does not
    include app startup, waiting for a message or waiting for Signal. On timeout, close
@@ -276,8 +282,8 @@ finishes only your app’s event. Other listeners have their own event IDs. If t
 can appear again. Acknowledge a saved duplicate without performing the action twice.
 Make downstream operations safe to repeat, for example by passing the event ID as a unique key.
 
-Your app decides what a message is allowed to do. Treat text, quotes and names inside the
-message as untrusted input. Never execute them as shell commands. The sender controls the
+Your app decides what a message is allowed to do. In a group many people share one `chat_id`,
+so decide by `sender_id`. Treat text, quotes and names inside the message as untrusted input. Never execute them as shell commands. The sender controls the
 stated time. Even `delayed: false` cannot prove freshness. For an action that must happen
 only once or within a deadline, require a fresh confirmation that you accept once.
 
@@ -295,7 +301,7 @@ only once or within a deadline, require a fresh confirmation that you accept onc
 | --- | --- |
 | The reply to `send` was lost | Reconnect. Retry the identical request only with the same scope and client ID, less than 24 hours from the first attempt. If you cannot confirm these conditions, stop and investigate. |
 | `sent` | Signal accepted all parts. This does not confirm that Sam read them. |
-| `failed` | Inspect the reason and confirmed part count. Some parts may already have arrived. |
+| `failed` | Inspect the reason and confirmed part count. Some parts may already have arrived, and in a group some members may have them. |
 | `unknown` | Stop. A new send could duplicate the message. Leave that decision to the operator. |
 
 ## When the administrator changes trust or chats

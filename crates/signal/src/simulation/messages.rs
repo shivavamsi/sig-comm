@@ -1,6 +1,7 @@
 //! Messages as Signal's apps write them, for tests.
 
 use prost::Message;
+use sig_comm_core::group::GroupKey;
 use sig_comm_core::link::AccountId;
 
 use crate::content::{LONG_TEXT_TYPE, pad};
@@ -50,7 +51,7 @@ pub struct Written {
     expire_seconds: u32,
     timer_version: Option<u32>,
     flag: Option<Flag>,
-    is_in_group: bool,
+    group: Option<(GroupKey, u32)>,
     required_version: Option<u32>,
 }
 
@@ -92,9 +93,10 @@ impl Written {
         self
     }
 
+    /// Written in the group with this key, as its writer knew it at `revision`.
     #[must_use]
-    pub const fn in_a_group(mut self) -> Self {
-        self.is_in_group = true;
+    pub const fn in_group(mut self, key: GroupKey, revision: u32) -> Self {
+        self.group = Some((key, revision));
         self
     }
 
@@ -111,7 +113,11 @@ impl Written {
             expire_timer: Some(self.expire_seconds).filter(|&seconds| seconds > 0),
             expire_timer_version: self.timer_version,
             flags: self.flag.map(|flag| flag as u32),
-            group_v2: self.is_in_group.then(GroupContextV2::default),
+            group_v2: self.group.map(|(key, revision)| GroupContextV2 {
+                master_key: Some(key.bytes().to_vec()),
+                revision: Some(revision),
+                group_change: None,
+            }),
             required_protocol_version: self.required_version,
             ..DataMessage::default()
         };
@@ -187,6 +193,8 @@ pub enum Other {
     Nothing,
     /// Something one of the account's devices tells the others, other than what it sent.
     SyncedContacts,
+    /// A text of a group that is not named by a key, sent at time zero.
+    GroupWithoutKey,
 }
 
 #[must_use]
@@ -208,6 +216,12 @@ pub fn other(kind: Other) -> Vec<u8> {
             ..Content::default()
         }),
         Other::Nothing => wrapped(&Content::default()),
+        Other::GroupWithoutKey => padded(content::Content::DataMessage(DataMessage {
+            body: Some("to a group".to_owned()),
+            timestamp: Some(0),
+            group_v2: Some(GroupContextV2::default()),
+            ..DataMessage::default()
+        })),
         Other::SyncedContacts => padded(content::Content::SyncMessage(SyncMessage {
             content: Some(sync_message::Content::Contacts(
                 sync_message::Contacts::default(),
@@ -215,6 +229,15 @@ pub fn other(kind: Other) -> Vec<u8> {
             ..SyncMessage::default()
         })),
     }
+}
+
+/// What a device sends before it first writes to a group: the key of those messages.
+#[must_use]
+pub fn sender_key(key: &[u8]) -> Vec<u8> {
+    wrapped(&Content {
+        sender_key_distribution_message: Some(key.to_vec()),
+        ..Content::default()
+    })
 }
 
 /// The copy the account's phone sends its other devices of what it wrote to `to`.

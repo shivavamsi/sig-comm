@@ -12,5 +12,6 @@
 ## Evidence entry
 
 - **Fields**: Requirement, result, date, link
-- **Rules**: Every M3 requirement has one. Only the group case may be excluded, with its reason
+- **Rules**: Every M3 requirement has one and none may be excluded. The group case could be until
+  groups were built
 - **States and lifetime**: Reviewed by the owner

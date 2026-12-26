@@ -25,6 +25,8 @@ pub const MAXIMUM_STATUS_CONNECTIONS: u32 = 16;
 /// Commands that may wait for the state thread before new ones are refused.
 pub const STATE_QUEUE_LENGTH: usize = 64;
 pub const CONTROL_LINE_BYTES: usize = 64 * 1024;
+/// The longest answer to the administrator, whose lists name every contact and group.
+pub const CONTROL_ANSWER_BYTES: usize = 128 * 1024;
 /// The longest line between an app and the daemon, without its newline.
 pub const APP_LINE_BYTES: usize = 1_048_576;
 /// App connections that may be open before they have introduced themselves.
@@ -74,6 +76,23 @@ pub const MAXIMUM_LAST_RESORT_USES: usize = 1_000;
 pub const SIGNAL_REQUEST_TIME_LIMIT: Duration = Duration::from_secs(30);
 /// How long Signal has to give an account's identity.
 pub const IDENTITY_LOOKUP_TIME_LIMIT: Duration = Duration::from_secs(30);
+
+pub const MAXIMUM_GROUPS: usize = 20;
+pub const MAXIMUM_GROUP_MEMBERS: usize = 100;
+/// How long a confirmation of a group's members is relied on.
+pub const CONFIRMATION_LIFETIME: Duration = Duration::from_secs(60);
+/// The shortest time between two questions about one group while a member waits for the answer.
+pub const GROUP_ASKING_PAUSE: Duration = Duration::from_secs(10);
+/// The same for a sender nobody knows, so that strangers cannot cause more work.
+pub const GROUP_ASKING_PAUSE_FOR_STRANGERS: Duration = CONFIRMATION_LIFETIME;
+/// A message waits no longer than this for Signal to confirm its group.
+pub const LONGEST_GROUP_WAIT: Duration = Duration::from_secs(30);
+/// How long Signal has to answer about one group, the credential included.
+pub const GROUP_ANSWER_TIME_LIMIT: Duration = Duration::from_secs(10);
+/// How long a command waits for that answer, which only comes while the daemon is connected.
+pub const GROUP_QUESTION_TIME_LIMIT: Duration = Duration::from_secs(15);
+/// A group's members, invited people and banned people all come in one answer.
+pub const MAXIMUM_GROUP_ANSWER_BYTES: usize = 1_048_576;
 
 /// The longest text one incoming message may carry.
 pub const MAXIMUM_TEXT_BYTES: usize = 65_536;
@@ -168,10 +187,16 @@ pub enum Collection {
     AppSends,
     /// When the daemon started and how each run ended.
     RunHistory,
+    /// The approved groups and their members as Signal last gave them.
+    Groups,
+    /// The identity each member who is no contact was first seen with.
+    MemberIdentities,
+    /// Accounts whose approval was taken back, so that no group lets them in again.
+    Revocations,
 }
 
 impl Collection {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 31] = [
         Self::IncomingMessages,
         Self::OutgoingParts,
         Self::PendingSenders,
@@ -200,6 +225,9 @@ impl Collection {
         Self::ClientIdOrder,
         Self::AppSends,
         Self::RunHistory,
+        Self::Groups,
+        Self::MemberIdentities,
+        Self::Revocations,
     ];
 
     #[must_use]
@@ -219,17 +247,24 @@ impl Collection {
             | Self::DuplicateOrder
             | Self::ClientIdOrder => 50_000,
             // Each reason and the repairs, in all and for each app.
-            Self::DiscardCounters => 200,
+            Self::DiscardCounters => 300,
             Self::Results
             | Self::Suspensions
             | Self::DiscardedDeliveries
             | Self::DiscardedOrder
             | Self::AppResults => 1_000,
-            Self::AcknowledgedIds | Self::ProtocolRecords | Self::AcknowledgedOrder => 10_000,
+            // Revocations are kept for as long as the data is, so their room is generous.
+            Self::AcknowledgedIds
+            | Self::ProtocolRecords
+            | Self::AcknowledgedOrder
+            | Self::Revocations => 10_000,
             Self::ConnectionState | Self::SendState => 4,
             // One record, and room for that of a new link before the old one is retired.
             Self::Routes => 2,
             Self::Account | Self::DataBudget | Self::RunHistory => 1,
+            // The approved ones, and those of an earlier link until they are retired.
+            Self::Groups => 2 * MAXIMUM_GROUPS,
+            Self::MemberIdentities => 2 * MAXIMUM_GROUPS * MAXIMUM_GROUP_MEMBERS,
         }
     }
 
@@ -258,6 +293,7 @@ impl Collection {
                 | Self::ClientIds
                 | Self::ClientIdOrder
                 | Self::AppSends
+                | Self::Groups
         )
     }
 
@@ -273,6 +309,7 @@ impl Collection {
                 | Self::ProtocolRecords
                 | Self::SyncCopies
                 | Self::ClientIds
+                | Self::Groups
         )
     }
 
@@ -308,6 +345,9 @@ impl Collection {
             Self::ClientIdOrder => 26,
             Self::AppSends => 27,
             Self::RunHistory => 28,
+            Self::Groups => 29,
+            Self::MemberIdentities => 30,
+            Self::Revocations => 31,
         }
     }
 }

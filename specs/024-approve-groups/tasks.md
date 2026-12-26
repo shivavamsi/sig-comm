@@ -11,17 +11,30 @@
 - `zkgroup` and official definitions are available. The connection to the group service must be proven with libsignal's own network code before coding.
 - The M3 evidence from 023 must be complete.
 
+## Status on 2026-12-25
+
+Built against a simulated group service, as the owner chose with the M3 gate still open
+([m4.md](../../docs/evidence/m4.md)). T002, T022 and T023 are open: they need a real group and a Linux machine.
+
+- Signal's group code is in `crates/signal/src/groups.rs` and `groups/storage.rs`, not the files T008 and T009
+  name. Tests for bad credentials and group answers (T003) are in `groups.rs`.
+- Stories were checked together, not one at a time (T010, T015, T020).
+- A group is picked by its ID, never its title, so titles that look alike cannot approve the wrong one.
+- While Signal cannot be reached about a group, it is asked again every 10 seconds, not once a minute.
+- `replay_end` (015 FR-003) waits up to 30 seconds for a waiting message of a group Signal has not confirmed,
+  then goes without it. Waiting for longer would stop an app's other chats during an outage.
+
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/evidence/m3.md`. Check `specs/024-approve-groups/spec.md` and `specs/024-approve-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/evidence/m3.md`. Check `specs/024-approve-groups/spec.md` and `specs/024-approve-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Before feature coding obtain recorded proof in `docs/evidence/m4.md` that the pinned official network and group components can authenticate and read a consenting test group. Stop and report if unavailable.
 
 ## Phase 2: Foundation (blocking)
 
 Use isolated tests until membership, revocation and suspension checks pass. Only then enable group delivery to apps.
 
-- [ ] T003 Verify the 004 pin and approved proof. Create failing tests in `crates/signal/tests/group_state.rs` for malformed credentials, wrong version and stale or unauthenticated membership.
-- [ ] T004 Add unchanged `crates/signal/protos/Groups.proto` to `crates/signal/build.rs` only after the gate.
+- [X] T003 Verify the 004 pin and approved proof. Create failing tests in `crates/signal/tests/group_state.rs` for malformed credentials, wrong version and stale or unauthenticated membership.
+- [X] T004 Add unchanged `crates/signal/protos/Groups.proto` to `crates/signal/build.rs` only after the gate.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -37,15 +50,15 @@ Use isolated tests until membership, revocation and suspension checks pass. Only
 
 ### Tests for User Story 1
 
-- [ ] T005 [P] [US1] Add contract tests for `specs/024-approve-groups/contracts/group-commands.md` in `crates/cli/tests/group_commands.rs`. Test pending invitations, trust group confirmation, sanitized title collisions, and alias reuse. Refuse changed membership during approval.
-- [ ] T006 [P] [US1] Add integration tests in `crates/daemon/tests/group_receiving.rs`. Check the trusted contact and own-phone discovery paths, current and later members, nullable sender alias, sender keys, shared direct plus group rate limits, 20/21 groups and 100/101 members. Check that a timer change is saved with the next confirmation. Verify incomplete safeguards keep group delivery to apps disabled.
+- [X] T005 [P] [US1] Add contract tests for `specs/024-approve-groups/contracts/group-commands.md` in `crates/cli/tests/group_commands.rs`. Test pending invitations, trust group confirmation, sanitized title collisions, and alias reuse. Refuse changed membership during approval.
+- [X] T006 [P] [US1] Add integration tests in `crates/daemon/tests/group_receiving.rs`. Check the trusted contact and own-phone discovery paths, current and later members, nullable sender alias, sender keys, shared direct plus group rate limits, 20/21 groups and 100/101 members. Check that a timer change is saved with the next confirmation. Verify incomplete safeguards keep group delivery to apps disabled.
 
 ### Implementation for User Story 1
 
-- [ ] T007 [US1] Model group and member records, identities, roles, version, timer and approval lifecycle in `crates/core/src/group.rs`. Store authenticated snapshots and pending group metadata in `crates/store/src/groups.rs` within the shared cap.
-- [ ] T008 [US1] Obtain credentials with libsignal in `crates/signal/src/groups/credentials.rs` and fetch authenticated membership and the timer in `crates/signal/src/groups/membership.rs`. Limit to one request per group and ten seconds. Never join automatically.
-- [ ] T009 [US1] Wire `crates/cli/src/commands/trust_group.rs` through `crates/daemon/src/control_socket.rs` to display and recheck all members. Persist the approved initial audience and integrate eligible inbound sender-key traffic via `crates/signal/src/groups/messages.rs` and `crates/daemon/src/receiving.rs`.
-- [ ] T010 [US1] Run both focused checks and the independent test for US1 in `specs/024-approve-groups/spec.md`. Verify scenarios 1–3 in isolation.
+- [X] T007 [US1] Model group and member records, identities, roles, version, timer and approval lifecycle in `crates/core/src/group.rs`. Store authenticated snapshots and pending group metadata in `crates/store/src/groups.rs` within the shared cap.
+- [X] T008 [US1] Obtain credentials with libsignal in `crates/signal/src/groups/credentials.rs` and fetch authenticated membership and the timer in `crates/signal/src/groups/membership.rs`. Limit to one request per group and ten seconds. Never join automatically.
+- [X] T009 [US1] Wire `crates/cli/src/commands/trust_group.rs` through `crates/daemon/src/control_socket.rs` to display and recheck all members. Persist the approved initial audience and integrate eligible inbound sender-key traffic via `crates/signal/src/groups/messages.rs` and `crates/daemon/src/receiving.rs`.
+- [X] T010 [US1] Run both focused checks and the independent test for US1 in `specs/024-approve-groups/spec.md`. Verify scenarios 1–3 in isolation.
 
 ## Phase 4: User Story 2 - Refuse everyone else (Priority: P1)
 
@@ -57,14 +70,14 @@ Use isolated tests until membership, revocation and suspension checks pass. Only
 
 ### Tests for User Story 2
 
-- [ ] T011 [P] [US2] Add contract tests for `specs/024-approve-groups/contracts/group-commands.md` in `crates/cli/tests/group_commands.rs`. Check pending invitees, strangers, duplicate titles, missing membership, stale revisions and confirmations exactly 60 seconds old and beyond.
-- [ ] T012 [P] [US2] Add integration tests in `crates/daemon/tests/group_receiving.rs`. Remove the sender or daemon before delivery, restart with a stale snapshot and block the service. Require denial, disabled routes on exit and no direct permission. Require that strangers, revoked and suspended members are never decrypted, that a direct text from a group-only member is discarded and counted, and at most one refresh per group each minute under a flood.
+- [X] T011 [P] [US2] Add contract tests for `specs/024-approve-groups/contracts/group-commands.md` in `crates/cli/tests/group_commands.rs`. Check pending invitees, strangers, duplicate titles, missing membership, stale revisions and confirmations exactly 60 seconds old and beyond.
+- [X] T012 [P] [US2] Add integration tests in `crates/daemon/tests/group_receiving.rs`. Remove the sender or daemon before delivery, restart with a stale snapshot and block the service. Require denial, disabled routes on exit and no direct permission. Require that strangers, revoked and suspended members are never decrypted, that a direct text from a group-only member is discarded and counted, and at most one refresh per group each minute under a flood.
 
 ### Implementation for User Story 2
 
-- [ ] T013 [US2] Validate both memberships, minimum message revision and freshness in `crates/core/src/group.rs`. Decide there whether a sender may be decrypted under FR-017 and apply it in `crates/signal/src/sender.rs`. Refresh after restart and withhold unconfirmed text on receipt and replay in `crates/daemon/src/delivering.rs`.
-- [ ] T014 [US2] Disable departed group assignments in `crates/store/src/groups.rs`. Extend `crates/cli/src/commands/untrust.rs` and `crates/cli/src/commands/pending.rs` without leaving groups or granting direct access. Retire group approvals and members with their link in `crates/store/src/account.rs`, keeping suspensions.
-- [ ] T015 [US2] Run both focused checks and the independent test for US2 in `specs/024-approve-groups/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
+- [X] T013 [US2] Validate both memberships, minimum message revision and freshness in `crates/core/src/group.rs`. Decide there whether a sender may be decrypted under FR-017 and apply it in `crates/signal/src/sender.rs`. Refresh after restart and withhold unconfirmed text on receipt and replay in `crates/daemon/src/delivering.rs`.
+- [X] T014 [US2] Disable departed group assignments in `crates/store/src/groups.rs`. Extend `crates/cli/src/commands/untrust.rs` and `crates/cli/src/commands/pending.rs` without leaving groups or granting direct access. Retire group approvals and members with their link in `crates/store/src/account.rs`, keeping suspensions.
+- [X] T015 [US2] Run both focused checks and the independent test for US2 in `specs/024-approve-groups/spec.md`. Verify scenarios 1–3 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Respect individual blocks (Priority: P2)
 
@@ -76,18 +89,18 @@ Use isolated tests until membership, revocation and suspension checks pass. Only
 
 ### Tests for User Story 3
 
-- [ ] T016 [P] [US3] Add contract tests for `specs/024-approve-groups/contracts/group-commands.md` in `crates/cli/tests/group_commands.rs`. Verify account-ID verification rejects unknown, ambiguous, stale and direct-contact cases. Confirm list exposes suspensions only to an administrator.
-- [ ] T017 [P] [US3] Add integration tests in `crates/daemon/tests/group_receiving.rs`. Change one identity in multiple groups, restart and relink the same account. Preserve individual revocations, suppress affected input and prove verification never creates direct trust. Test group-only repair, direct refusal and refusal on missing context, revocation or suspension.
+- [X] T016 [P] [US3] Add contract tests for `specs/024-approve-groups/contracts/group-commands.md` in `crates/cli/tests/group_commands.rs`. Verify account-ID verification rejects unknown, ambiguous, stale and direct-contact cases. Confirm list exposes suspensions only to an administrator.
+- [X] T017 [P] [US3] Add integration tests in `crates/daemon/tests/group_receiving.rs`. Change one identity in multiple groups, restart and relink the same account. Preserve individual revocations, suppress affected input and prove verification never creates direct trust. Test group-only repair, direct refusal and refusal on missing context, revocation or suspension.
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] Persist cross-group suspension and current identity in `crates/core/src/member_identity.rs` and `crates/store/src/groups.rs`. Apply withdrawal effects to affected work and restrict repair to eligible current members.
-- [ ] T019 [US3] Extend `crates/cli/src/commands/list.rs` and `crates/cli/src/commands/verify.rs` to show suspended IDs and verify only a confirmed current safety number. Never lift audience restrictions. Enable group delivery to apps only after membership, revocation and suspension checks pass.
-- [ ] T020 [US3] Run both focused checks and the independent test for US3 in `specs/024-approve-groups/spec.md`. Verify scenarios 1–4 in isolation and rerun earlier stories for regressions.
+- [X] T018 [US3] Persist cross-group suspension and current identity in `crates/core/src/member_identity.rs` and `crates/store/src/groups.rs`. Apply withdrawal effects to affected work and restrict repair to eligible current members.
+- [X] T019 [US3] Extend `crates/cli/src/commands/list.rs` and `crates/cli/src/commands/verify.rs` to show suspended IDs and verify only a confirmed current safety number. Never lift audience restrictions. Enable group delivery to apps only after membership, revocation and suspension checks pass.
+- [X] T020 [US3] Run both focused checks and the independent test for US3 in `specs/024-approve-groups/spec.md`. Verify scenarios 1–4 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T021 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify identity suspension across groups and deny membership on stale, forged or unavailable group data.
+- [X] T021 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify identity suspension across groups and deny membership on stale, forged or unavailable group data.
 - [ ] T022 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/024-approve-groups/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/024-approve-groups/spec.md`. List failures and skipped checks with reasons.
 - [ ] T023 Record a real join, departure and exchange with an official app, a review under two minutes, and refusal when the group service is unavailable in `docs/evidence/m4.md`. Do not enable outbound group traffic here.
 

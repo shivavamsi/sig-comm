@@ -158,7 +158,7 @@ pub fn fill_waiting(base: &Base, chats: &[(AccountId, u16)]) {
         let assignment = routes
             .assignments
             .iter()
-            .find(|assignment| assignment.chat == chat)
+            .find(|assignment| assignment.chat == chat.into())
             .expect("assigned")
             .id;
         for number in 0..count {
@@ -168,6 +168,7 @@ pub fn fill_waiting(base: &Base, chats: &[(AccountId, u16)]) {
                 id: EventId::from_bytes(id),
                 server_id: ServerId::from_bytes(id),
                 sender: chat,
+                chat: chat.into(),
                 approval: contact.approval,
                 assignment: Some(assignment),
                 sent_at: None,
@@ -203,9 +204,10 @@ pub fn leave_room_for(receiving: &Receiving, free: u16) {
             id: SendId::from_bytes(id),
             event: EventId::from_bytes(id),
             approval: approval.approval,
-            chat: ALEX,
+            chat: ALEX.into(),
             expires: in_a_day,
             parts: &texts,
+            members: &[],
         };
         store
             .queue_send(link, &send, SystemTime::now())
@@ -248,6 +250,11 @@ impl App {
             stream,
             received: LineBuffer::with_limit(APP_LINE_BYTES),
         }
+    }
+
+    /// For an answer that may rightly take longer than most.
+    pub fn waits_up_to(&mut self, limit: Duration) {
+        self.stream.set_read_timeout(Some(limit)).expect("a limit");
     }
 
     /// Whether the daemon still took it.

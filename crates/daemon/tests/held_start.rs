@@ -86,6 +86,10 @@ fn refuses_every_change(daemon: &RunningDaemon) {
         Request::Verify {
             alias: "alex".to_owned(),
         },
+        // Changes nothing, but asks Signal, which a held daemon keeps away from.
+        Request::InspectPending {
+            account_id: "5b0c9a52-0000-4000-8000-000000000001".to_owned(),
+        },
         Request::EnableTraffic {},
     ] {
         let next_step = refusal(daemon, request.clone());

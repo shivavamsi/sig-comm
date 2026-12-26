@@ -13,9 +13,19 @@ pub struct PendingEntry {
     pub count: u64,
 }
 
+/// A group that someone trusted wrote in and that is not approved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingGroupEntry {
+    pub group_id: String,
+    pub seconds_since_seen: u64,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingList {
     pub pending: Vec<PendingEntry>,
+    #[serde(default)]
+    pub groups: Vec<PendingGroupEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,9 +35,67 @@ pub struct ContactEntry {
     pub is_suspended: bool,
 }
 
+/// An approved group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupEntry {
+    pub alias: String,
+    pub group_id: String,
+    pub member_count: u64,
+    /// Nothing is sent to it until `confirm-group`.
+    pub is_paused: bool,
+    /// The account is no member any more.
+    pub has_left: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContactList {
     pub contacts: Vec<ContactEntry>,
+    #[serde(default)]
+    pub groups: Vec<GroupEntry>,
+    /// The account IDs of suspended group members who are no contacts.
+    #[serde(default)]
+    pub suspended_members: Vec<String>,
+}
+
+/// One member of a group, as the administrator is shown them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a separate fact shown about a member"
+)]
+pub struct MemberEntry {
+    pub account_id: String,
+    /// The name of a member who is a contact.
+    pub alias: Option<String>,
+    pub is_this_account: bool,
+    pub is_administrator: bool,
+    pub is_suspended: bool,
+    /// Their approval as a contact was taken back.
+    pub is_revoked: bool,
+}
+
+/// What the administrator is asked to confirm before trusting a group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupCheck {
+    pub alias: String,
+    pub group_id: String,
+    /// Written by the group's members, so it is shown only and grants nothing.
+    pub title: String,
+    pub members: Vec<MemberEntry>,
+}
+
+/// What the administrator is asked to confirm before messages go to a group again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudienceCheck {
+    pub alias: String,
+    pub group_id: String,
+    pub members: Vec<MemberEntry>,
+    /// Account IDs that joined, or joined again, since the last approval.
+    pub joined: Vec<String>,
+    /// Account IDs that left since the last approval.
+    pub left: Vec<String>,
+    /// The group changed more often than these departures and joins explain.
+    pub has_unexplained_revision: bool,
 }
 
 /// What the administrator is asked to confirm before trusting an identity.
@@ -37,6 +105,13 @@ pub struct SafetyCheck {
     pub account_id: String,
     pub safety_number: String,
     pub is_suspended: bool,
+}
+
+/// What helps to tell who a waiting account is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingCheck {
+    pub account_id: String,
+    pub safety_number: String,
 }
 
 /// How `verify` ended.
@@ -74,5 +149,9 @@ carried_as_details!(
     ContactList,
     ContactEntry,
     SafetyCheck,
-    Verified
+    PendingCheck,
+    Verified,
+    GroupCheck,
+    AudienceCheck,
+    GroupEntry
 );

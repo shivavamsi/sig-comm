@@ -1,5 +1,5 @@
-//! The terminal's connection to the daemon, as the app named `terminal`. It is an app like any
-//! other: it keeps nothing, and takes an event over only after it was shown.
+//! A connection to the daemon as one app: the terminal, or the example client. It keeps nothing,
+//! and takes an event over only after it was shown.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -114,6 +114,7 @@ impl Session {
         socket: &Path,
         service_user: u32,
         host: &impl HostSystem,
+        app: &str,
         chat: Option<&Name>,
     ) -> Result<Self, Failure> {
         let stream = connect_to_daemon(socket, service_user, host).map_err(Failure::Unreachable)?;
@@ -129,7 +130,7 @@ impl Session {
             scope_id: String::new(),
             requests: 0,
         };
-        let app = Name::parse(APP_NAME).ok_or(Failure::Closed)?;
+        let app = Name::parse(app).ok_or(Failure::Closed)?;
         let hello = Request::Hello(HelloRequest {
             app,
             version: VERSION,

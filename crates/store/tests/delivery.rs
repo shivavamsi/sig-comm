@@ -57,6 +57,7 @@ fn message(number: u8, sender: AccountId, assignment: AssignmentId) -> IncomingE
         id: EventId::from_bytes([number; 16]),
         server_id: ServerId::from_bytes([number; 16]),
         sender,
+        chat: sender.into(),
         approval: ApprovalId::from_bytes([9; 16]),
         assignment: Some(assignment),
         sent_at: Some(at(1)),
@@ -70,13 +71,14 @@ fn result(number: u8, scope_of: &str, chat: AccountId) -> AppResult {
         event: EventId::from_bytes([number; 16]),
         send: SendId::from_bytes([number; 16]),
         scope: scope(scope_of),
-        chat,
+        chat: chat.into(),
         client_id: ClientId::parse("reply-1").expect("an ID"),
         result: SendResult {
             outcome: SendOutcome::Sent,
             reason: None,
             confirmed_parts: 1,
             total_parts: 1,
+            members: None,
         },
     }
 }
@@ -174,7 +176,7 @@ fn owes_a_connection_for_one_chat_nothing_of_another() {
     let agent = Agent::new();
     let owner = Owner {
         assignments: &[AGENTS_OTHER_CHAT],
-        chat: Some(SAM),
+        chat: Some(SAM.into()),
         ..agent.owner()
     };
 
@@ -380,9 +382,11 @@ fn offers_for_a_quote_only_a_waiting_message_of_that_chat_and_app() {
     save(&mut store, link, &sent(3, Some(at(3))));
     save(&mut store, link, &sent(4, Some(at(3))));
     let agent = Agent::new();
-    let quotable = |store: &Store, chat, number: u8, owner: &Owner<'_>| {
+    let quotable = |store: &Store, chat: AccountId, number: u8, owner: &Owner<'_>| {
         let event = EventId::from_bytes([number; 16]);
-        store.quotable(link, owner, chat, event).expect("read")
+        store
+            .quotable(link, owner, chat.into(), event)
+            .expect("read")
     };
     let first = Quoted {
         author: ALEX,
@@ -425,7 +429,7 @@ fn shared_body_survives_first_ack_and_is_removed_after_last_listener() {
     let agent = Agent::new();
     assert!(
         store
-            .quotable(link, &agent.owner(), ALEX, text.id)
+            .quotable(link, &agent.owner(), ALEX.into(), text.id)
             .expect("quote")
             .is_some()
     );

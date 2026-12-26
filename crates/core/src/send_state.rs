@@ -3,6 +3,7 @@
 use std::fmt;
 use std::time::SystemTime;
 
+use crate::chat_id::ChatId;
 use crate::formatting::StyleRange;
 use crate::link::{AccountId, LinkNumber};
 use crate::submission::DeviceMessage;
@@ -55,7 +56,7 @@ pub struct AcceptedSend {
     pub link: LinkNumber,
     /// The approval of the contact it was accepted for. Another approval does not carry it over.
     pub approval: ApprovalId,
-    pub chat: AccountId,
+    pub chat: ChatId,
     pub queued: SystemTime,
     pub expires: SystemTime,
     pub total_parts: u16,
@@ -73,6 +74,22 @@ pub struct SendPart {
     pub next_attempt: SystemTime,
     pub text: TextMessage,
     pub styles: Vec<StyleRange>,
+    /// Those a part to a group goes to, and how far it got with each. Empty for a direct chat.
+    pub members: Vec<MemberAttempt>,
+}
+
+/// One member's turn at one part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemberAttempt {
+    pub account: AccountId,
+    pub state: PartState,
+}
+
+/// How many members a send to a group was for, and how many Signal accepted all of it for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemberCounts {
+    pub accepted: u16,
+    pub total: u16,
 }
 
 /// The copy of an accepted part for our other devices, as it is kept until it has been tried.
@@ -177,10 +194,14 @@ pub enum FailureReason {
     Relinked,
     /// Some part may or may not have reached Signal.
     Uncertain,
+    /// Someone joined the group, or it changed in a way that may hide that.
+    AudienceChanged,
+    /// Signal took the message for some members of the group and not for others.
+    PartlyAccepted,
 }
 
 impl FailureReason {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Expired,
         Self::AccessRemoved,
         Self::IdentityChanged,
@@ -189,6 +210,8 @@ impl FailureReason {
         Self::AccountNotFound,
         Self::Relinked,
         Self::Uncertain,
+        Self::AudienceChanged,
+        Self::PartlyAccepted,
     ];
 
     /// What apps are told.
@@ -203,6 +226,8 @@ impl FailureReason {
             Self::AccountNotFound => "account_not_found",
             Self::Relinked => "relinked",
             Self::Uncertain => "uncertain",
+            Self::AudienceChanged => "audience_changed",
+            Self::PartlyAccepted => "partly_accepted",
         }
     }
 
@@ -217,6 +242,8 @@ impl FailureReason {
             Self::AccountNotFound => 6,
             Self::Relinked => 7,
             Self::Uncertain => 8,
+            Self::AudienceChanged => 9,
+            Self::PartlyAccepted => 10,
         }
     }
 }
@@ -228,6 +255,8 @@ pub struct SendResult {
     pub reason: Option<FailureReason>,
     pub confirmed_parts: u16,
     pub total_parts: u16,
+    /// Only for a send to a group.
+    pub members: Option<MemberCounts>,
 }
 
 impl SendResult {
@@ -254,35 +283,45 @@ impl SendResult {
             reason,
             confirmed_parts: u16::try_from(confirmed).unwrap_or(u16::MAX),
             total_parts: u16::try_from(parts.len()).unwrap_or(u16::MAX),
+            members: None,
         }
     }
 
     #[must_use]
-    pub fn to_bytes(self) -> [u8; 6] {
-        let [confirmed_high, confirmed_low] = self.confirmed_parts.to_be_bytes();
-        let [total_high, total_low] = self.total_parts.to_be_bytes();
-        [
+    pub fn to_bytes(self) -> Vec<u8> {
+        let mut bytes = vec![
             self.outcome.code(),
             self.reason.map_or(0, FailureReason::code),
-            confirmed_high,
-            confirmed_low,
-            total_high,
-            total_low,
-        ]
+        ];
+        bytes.extend(self.confirmed_parts.to_be_bytes());
+        bytes.extend(self.total_parts.to_be_bytes());
+        if let Some(members) = self.members {
+            bytes.extend(members.accepted.to_be_bytes());
+            bytes.extend(members.total.to_be_bytes());
+        }
+        bytes
     }
 
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let &[
-            outcome,
-            reason,
-            confirmed_high,
-            confirmed_low,
-            total_high,
-            total_low,
-        ] = bytes
-        else {
-            return None;
+        let (
+            &[
+                outcome,
+                reason,
+                confirmed_high,
+                confirmed_low,
+                total_high,
+                total_low,
+            ],
+            rest,
+        ) = bytes.split_first_chunk()?;
+        let members = match *rest {
+            [] => None,
+            [accepted_high, accepted_low, members_high, members_low] => Some(MemberCounts {
+                accepted: u16::from_be_bytes([accepted_high, accepted_low]),
+                total: u16::from_be_bytes([members_high, members_low]),
+            }),
+            _ => return None,
         };
         let outcome = [SendOutcome::Sent, SendOutcome::Failed, SendOutcome::Unknown]
             .into_iter()
@@ -300,6 +339,7 @@ impl SendResult {
             reason,
             confirmed_parts: u16::from_be_bytes([confirmed_high, confirmed_low]),
             total_parts: u16::from_be_bytes([total_high, total_low]),
+            members,
         })
     }
 }

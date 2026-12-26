@@ -73,6 +73,14 @@ pub(crate) async fn send_waiting(
                 contact: submission.destination,
                 answer: requests.submit(submission).await,
             },
+            SendStep::CheckGroup(check) => {
+                let answer = requests.group(check.ours, check.key).await;
+                SendCommand::GroupChecked {
+                    link,
+                    check,
+                    answer,
+                }
+            }
             SendStep::LookUp(account) => SendCommand::Devices {
                 link,
                 account,

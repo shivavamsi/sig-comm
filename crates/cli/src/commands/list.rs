@@ -1,4 +1,4 @@
-//! The approved contacts and whether any of them is suspended.
+//! The approved contacts and groups, and whoever is suspended.
 
 use std::fmt::Write as _;
 
@@ -10,7 +10,7 @@ use sig_comm_core::safe_text::printable;
 use crate::commands::Outcome;
 
 fn table(list: ContactList) -> String {
-    if list.contacts.is_empty() {
+    if list.contacts.is_empty() && list.groups.is_empty() && list.suspended_members.is_empty() {
         return "No contacts are trusted.\n".to_owned();
     }
     let mut text = String::new();
@@ -26,6 +26,29 @@ fn table(list: ContactList) -> String {
             text,
             "{alias}  {}{suspended}",
             printable(&contact.account_id)
+        );
+    }
+    for group in list.groups {
+        let alias = printable(&group.alias);
+        let state = if group.has_left {
+            format!("  left: run `sudo sig-comm untrust {alias}`")
+        } else if group.is_paused {
+            format!("  paused: run `sudo sig-comm confirm-group {alias}`")
+        } else {
+            String::new()
+        };
+        let _written = writeln!(
+            text,
+            "{alias}  group {}  {} members{state}",
+            printable(&group.group_id),
+            group.member_count,
+        );
+    }
+    for account in list.suspended_members {
+        let account = printable(&account);
+        let _written = writeln!(
+            text,
+            "{account}  suspended group member: run `sudo sig-comm verify {account}`"
         );
     }
     text

@@ -1,8 +1,10 @@
-//! Strangers who wrote: only who, when and how often, and never more than are kept.
+//! Strangers who wrote and groups that wait to be approved: only which, when and how often, and
+//! never more than are kept.
 
 use std::collections::VecDeque;
 use std::time::{Duration, SystemTime};
 
+use crate::group::{GroupId, GroupKey};
 use crate::limits::Collection;
 use crate::link::AccountId;
 
@@ -15,30 +17,62 @@ pub struct PendingSender {
     pub recency: u64,
 }
 
-/// What one more message from a stranger changes.
+/// A group that a contact or the account's own phone wrote in, and that is not approved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Noted {
-    pub entry: PendingSender,
-    /// The one who makes room for a new entry.
-    pub evicted: Option<AccountId>,
+pub struct PendingGroup {
+    pub group: GroupId,
+    /// Came with the message, and is what the group is read with once it is approved.
+    pub key: GroupKey,
+    pub last_seen: SystemTime,
+    pub count: u64,
+    pub recency: u64,
 }
 
+/// One entry of the list, of either kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waiting {
+    Sender(AccountId),
+    Group(GroupId),
+}
+
+/// What one more message changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Noted {
+    pub last_seen: SystemTime,
+    pub count: u64,
+    pub recency: u64,
+    /// The one who makes room for a new entry.
+    pub evicted: Option<Waiting>,
+}
+
+/// Both kinds share one limit, and the least recently seen of either makes room.
 #[must_use]
-pub fn noted(entries: &[PendingSender], account: AccountId, now: SystemTime) -> Noted {
-    let previous = entries.iter().find(|entry| entry.account == account);
-    let latest = entries.iter().map(|entry| entry.recency).max().unwrap_or(0);
-    let is_full = entries.len() >= Collection::PendingSenders.limit();
+pub fn noted(
+    senders: &[PendingSender],
+    groups: &[PendingGroup],
+    who: Waiting,
+    now: SystemTime,
+) -> Noted {
+    let entries = || {
+        let senders = senders
+            .iter()
+            .map(|entry| (Waiting::Sender(entry.account), entry.count, entry.recency));
+        let groups = groups
+            .iter()
+            .map(|entry| (Waiting::Group(entry.group), entry.count, entry.recency));
+        senders.chain(groups)
+    };
+    let previous = entries().find(|&(known, ..)| known == who);
+    let latest = entries().map(|(.., recency)| recency).max().unwrap_or(0);
+    let is_full = entries().count() >= Collection::PendingSenders.limit();
     let evicted = (previous.is_none() && is_full)
-        .then(|| entries.iter().min_by_key(|entry| entry.recency))
+        .then(|| entries().min_by_key(|&(.., recency)| recency))
         .flatten()
-        .map(|entry| entry.account);
+        .map(|(oldest, ..)| oldest);
     Noted {
-        entry: PendingSender {
-            account,
-            last_seen: now,
-            count: previous.map_or(1, |entry| entry.count.saturating_add(1)),
-            recency: latest.saturating_add(1),
-        },
+        last_seen: now,
+        count: previous.map_or(1, |(_, count, _)| count.saturating_add(1)),
+        recency: latest.saturating_add(1),
         evicted,
     }
 }

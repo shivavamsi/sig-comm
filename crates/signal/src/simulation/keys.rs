@@ -12,13 +12,14 @@ use libsignal_protocol::{
 use rand::TryRngCore as _;
 use sig_comm_core::account::{ProtocolRecord, RecordKind};
 
+use sig_comm_core::group::GroupKey;
 use sig_comm_core::key_supply::{
     DeviceBundle, KeyCounts, KeyUpload, PublicPreKey, SignedPublicKey,
 };
 use sig_comm_core::limits::{SIGNAL_REQUEST_TIME_LIMIT, SUBMISSION_TIME_LIMIT};
 use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::OurIdentity;
-use sig_comm_core::signal_service::{RequestFailure, SignalRequests};
+use sig_comm_core::signal_service::{GroupFailure, GroupState, RequestFailure, SignalRequests};
 use sig_comm_core::submission::{DeviceLookupFailure, Submission};
 use sig_comm_core::submission_answer::SubmissionAnswer;
 use tokio::time::sleep;
@@ -161,7 +162,7 @@ pub(super) struct HandedOut {
 /// Requests over one simulated connection.
 #[derive(Debug, Clone)]
 pub struct SimulatedRequests {
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
     session: u64,
 }
 
@@ -172,7 +173,7 @@ impl SimulatedRequests {
 
     /// Whether a request reaches the server, waiting as the real adapter would for an answer that
     /// does not come.
-    async fn is_carried(&self) -> bool {
+    pub(super) async fn is_carried(&self) -> bool {
         let is_silent = self.shared.server().silenced_session == Some(self.session);
         if is_silent {
             sleep(SIGNAL_REQUEST_TIME_LIMIT).await;
@@ -240,6 +241,10 @@ impl SignalRequests for SimulatedRequests {
         }
         let made = (self.shared.time)();
         self.shared.server().directory.device_keys(account, made)
+    }
+
+    async fn group(&self, ours: AccountId, key: GroupKey) -> Result<GroupState, GroupFailure> {
+        self.look_up_group(ours, key).await
     }
 
     async fn submit(&self, submission: Submission) -> SubmissionAnswer {

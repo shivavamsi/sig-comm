@@ -8,6 +8,7 @@ pub mod connection;
 pub mod content;
 mod devices;
 pub mod envelope;
+pub mod groups;
 pub mod identity;
 mod intake;
 mod key_requests;
@@ -33,4 +34,9 @@ pub mod transport;
 )]
 mod proto {
     include!(concat!(env!("OUT_DIR"), "/signalservice.rs"));
+
+    /// The definitions of the group service, which have a package of their own.
+    pub mod groups {
+        include!(concat!(env!("OUT_DIR"), "/signal.rs"));
+    }
 }

@@ -61,7 +61,8 @@ impl RepairHistory {
     }
 }
 
-/// `is_trusted` is true only for an approved contact who is not suspended.
+/// `is_trusted` is true only for an approved contact, or a confirmed member of an approved group,
+/// who is not suspended.
 pub fn remedy(
     failure: ProtocolFailure,
     is_trusted: bool,

@@ -113,7 +113,8 @@ pub struct Moment {
 
 impl Moment {
     /// Sleep shows only on the calendar, and a clock set back only on the other.
-    fn passed_since(self, since: Self) -> Duration {
+    #[must_use]
+    pub fn passed_since(self, since: Self) -> Duration {
         let awake = self.awake.saturating_sub(since.awake);
         let calendar = self.now.duration_since(since.now).unwrap_or_default();
         awake.max(calendar)

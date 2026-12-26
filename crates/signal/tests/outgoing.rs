@@ -10,13 +10,14 @@ use memory_records::MemoryRecords;
 use rand::TryRngCore as _;
 use sig_comm_core::account::{Credentials, DeviceId};
 use sig_comm_core::formatting::{Style, StyleRange};
+use sig_comm_core::group::GroupKey;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::{OurIdentity, PeerDevice, ProtocolRecords, RecordKey};
 use sig_comm_core::send_state::Quoted;
 use sig_comm_core::signal_service::{SignalConnection, SignalRequests, SignalService};
 use sig_comm_core::submission::{DeviceMessage, Submission};
 use sig_comm_core::submission_answer::SubmissionAnswer;
-use sig_comm_signal::content::{outgoing_text, sent_copy};
+use sig_comm_signal::content::{GroupContext, group_copy, group_text, outgoing_text, sent_copy};
 use sig_comm_signal::identity::phone_link;
 use sig_comm_signal::sessions::{self, Peer, Unwritten, Us};
 use sig_comm_signal::simulation::{
@@ -120,6 +121,7 @@ fn read_by_first_device(text: &str) -> Received {
         text: text.to_owned(),
         timer_version: Some(3),
         phone_link: None,
+        group: None,
     }
 }
 
@@ -333,4 +335,32 @@ fn has_no_registration_id_without_a_session() {
         sessions::remote_registration_id(&mut records, OurIdentity::Account, device),
         Ok(None)
     );
+}
+
+#[tokio::test]
+async fn writes_a_group_message_to_a_member_and_copies_it_to_the_phone() {
+    let signal = SimulatedSignal::new(SystemTime::now);
+    let alex = signal.contact(ALEX);
+    let phone = signal.own_phone(OURS);
+    let (mut daemon, _connection) = linked(&signal).await;
+    let group = GroupContext {
+        key: GroupKey::from_bytes([7; 32]),
+        revision: 4,
+    };
+
+    daemon
+        .writes(ALEX, &group_text("hello", &[], SENT, None, None, group))
+        .await;
+    daemon
+        .writes(OURS, &group_copy(&[ALEX], "hello", &[], SENT, None, group))
+        .await;
+
+    let in_group = Received {
+        timer_version: None,
+        group: Some((vec![7; 32], 4)),
+        ..read_by_first_device("hello")
+    };
+    assert_eq!(alex.reads(), std::slice::from_ref(&in_group));
+    // A copy to a group names no one account that it was written to.
+    assert_eq!(phone.reads(), [in_group]);
 }

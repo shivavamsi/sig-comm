@@ -62,6 +62,8 @@ pub struct Received {
     /// The phone number's ID and the signature that ties it to the sender, as a first reply to a
     /// number carries them.
     pub phone_link: Option<(Vec<u8>, Vec<u8>)>,
+    /// The master key and revision of the group it says it was written in.
+    pub group: Option<(Vec<u8>, u32)>,
 }
 
 /// The message in `content`, and for a copy of one sent to another whom that was.
@@ -74,12 +76,18 @@ fn message_in(content: content::Content) -> Option<(Option<AccountId>, DataMessa
     let Some(sync_message::Content::Sent(sent)) = sync.content else {
         return None;
     };
-    let id = ServiceId::parse_from_service_id_string(sent.destination_service_id.as_deref()?)?;
     let message = sent.message?;
     // One time for one message.
     (sent.timestamp == message.timestamp).then_some(())?;
-    let to = AccountId::from_bytes(id.raw_uuid().into_bytes());
-    Some((Some(to), message))
+    // A copy to a group names no account that it was written to.
+    let to = if let Some(written) = sent.destination_service_id.as_deref() {
+        let id = ServiceId::parse_from_service_id_string(written)?;
+        Some(AccountId::from_bytes(id.raw_uuid().into_bytes()))
+    } else {
+        message.group_v2.as_ref()?;
+        None
+    };
+    Some((to, message))
 }
 
 /// One device, with its keys and sessions.
@@ -244,6 +252,9 @@ impl Device {
             text: message.body.expect("a text"),
             timer_version: message.expire_timer_version,
             phone_link,
+            group: message
+                .group_v2
+                .and_then(|group| Some((group.master_key?, group.revision?))),
         }
     }
 }

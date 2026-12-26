@@ -12,8 +12,8 @@ use sig_comm_contract::rejection::Rejection;
 use sig_comm_contract::request::{LARGEST_ID, Request, read_request};
 use sig_comm_contract::response::{ServerLine, error_line, read_server_line};
 use sig_comm_contract::session::Session;
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::limits::APP_LINE_BYTES;
-use sig_comm_core::link::AccountId;
 
 const HELLO: &[u8] =
     br#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"app":"agent","version":1}}"#;
@@ -217,7 +217,7 @@ fn a_refused_chat_is_heard_no_further_and_a_chosen_one_cannot_be_left() {
         "no second try on the connection"
     );
 
-    let alex = AccountId::from_bytes([1; 16]);
+    let alex = ChatId::from_bytes([1; 16]);
     let mut session = Session::default();
     assert!(session.accept(chosen).is_ok());
     session.opened(Some(alex));
@@ -225,7 +225,7 @@ fn a_refused_chat_is_heard_no_further_and_a_chosen_one_cannot_be_left() {
         assert!(session.accept(wider).is_err());
     }
     // Another account under the same alias is another chat.
-    assert!(session.may_use(alex) && !session.may_use(AccountId::from_bytes([2; 16])));
+    assert!(session.may_use(alex) && !session.may_use(ChatId::from_bytes([2; 16])));
 }
 
 /// The published examples are the tested ones.

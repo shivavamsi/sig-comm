@@ -2,6 +2,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target/fault-copies}"
+# The copies differ from run to run, so incremental data takes gigabytes and saves little.
+export CARGO_INCREMENTAL=0
 cd "$root"
 
 fail() {

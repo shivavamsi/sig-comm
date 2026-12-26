@@ -9,6 +9,7 @@ mod connection;
 mod copies;
 mod delivery;
 mod duplicates;
+mod groups;
 mod history;
 mod incoming;
 mod outgoing;

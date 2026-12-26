@@ -320,7 +320,9 @@ fn forgets_the_sessions_of_a_contact_who_is_removed_or_verified_anew() {
         &[(alex[0], "a"), (alex[1], "b"), (sam, "c")],
     );
 
-    store.remove_contact(link, ALEX, at(5)).expect("removed");
+    store
+        .remove_contact(link, OURS, ALEX, at(5))
+        .expect("removed");
 
     assert_eq!(read(&mut store, link, alex[0]), None);
     assert_eq!(read(&mut store, link, alex[1]), None);

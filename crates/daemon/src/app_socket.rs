@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use sig_comm_core::host::{Caller, HostSystem};
 use sig_comm_core::limits::{
-    APP_HEALTH_INTERVAL, APP_HELLO_TIME_LIMIT, APP_STALL_TIME_LIMIT, PENDING_APP_CONNECTIONS,
-    STATUS_ANSWER_TIME_LIMIT,
+    APP_HEALTH_INTERVAL, APP_HELLO_TIME_LIMIT, APP_STALL_TIME_LIMIT, LONGEST_GROUP_WAIT,
+    PENDING_APP_CONNECTIONS, STATUS_ANSWER_TIME_LIMIT,
 };
 use sig_comm_core::log_event::LogEvent;
 use tokio::net::UnixListener;
@@ -37,6 +37,8 @@ pub struct AppLimits {
     pub status_time: Duration,
     /// The shortest time between two health notifications to one app.
     pub health_interval: Duration,
+    /// The longest the end of a replay waits for what is held back.
+    pub replay_wait: Duration,
 }
 
 impl Default for AppLimits {
@@ -47,6 +49,7 @@ impl Default for AppLimits {
             stall_time: APP_STALL_TIME_LIMIT,
             status_time: STATUS_ANSWER_TIME_LIMIT,
             health_interval: APP_HEALTH_INTERVAL,
+            replay_wait: LONGEST_GROUP_WAIT,
         }
     }
 }

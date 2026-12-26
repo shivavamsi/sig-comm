@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sig_comm_core::host::{Caller, HostSystem};
-use sig_comm_core::limits::CONTROL_LINE_BYTES;
+use sig_comm_core::limits::CONTROL_ANSWER_BYTES;
 
 use crate::control::{Answer, Confirmation, Request, parse, to_line};
 use crate::lines::LineBuffer;
@@ -87,7 +87,7 @@ impl ControlClient {
             .map_err(|_cause| ClientError::BadAnswer)?;
         Ok(Self {
             stream,
-            received: LineBuffer::with_limit(CONTROL_LINE_BYTES),
+            received: LineBuffer::with_limit(CONTROL_ANSWER_BYTES),
         })
     }
 

@@ -4,6 +4,7 @@ use std::fmt;
 use std::time::SystemTime;
 
 use crate::assignment::AssignmentId;
+use crate::chat_id::ChatId;
 use crate::delivery_identity::ServerId;
 use crate::limits::MAXIMUM_TEXT_BYTES;
 use crate::link::AccountId;
@@ -71,6 +72,8 @@ pub struct IncomingEvent {
     pub id: EventId,
     pub server_id: ServerId,
     pub sender: AccountId,
+    /// The sender's own chat for a direct message, and the group's for a group message.
+    pub chat: ChatId,
     /// The approval under which it was accepted.
     pub approval: ApprovalId,
     /// The route to the one app that may have it. None only for a text saved before apps existed.

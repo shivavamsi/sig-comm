@@ -3,7 +3,9 @@
 pub mod account;
 pub mod admission;
 pub mod assignment;
+pub mod audience;
 pub mod calendar;
+pub mod chat_id;
 pub mod chat_timer;
 pub mod client_request;
 pub mod clock;
@@ -12,6 +14,8 @@ pub mod delivery_identity;
 pub mod fair_share;
 pub mod fair_turns;
 pub mod formatting;
+pub mod group;
+pub mod group_result;
 pub mod health;
 pub mod host;
 pub mod installation;

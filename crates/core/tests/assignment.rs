@@ -5,11 +5,11 @@ use std::time::{Duration, SystemTime};
 use sig_comm_core::assignment::{
     AccountIdentity, AppBinding, Assignment, Declared, Occasion, Plan, RouteRefusal, Routes, plan,
 };
-use sig_comm_core::link::AccountId;
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::name::Name;
 
-const ALEX: AccountId = AccountId::from_bytes([0xa1; 16]);
-const BLAKE: AccountId = AccountId::from_bytes([0xb1; 16]);
+const ALEX: ChatId = ChatId::from_bytes([0xa1; 16]);
+const BLAKE: ChatId = ChatId::from_bytes([0xb1; 16]);
 const FIRST: AccountIdentity = AccountIdentity::from_bytes([1; 16]);
 const REPLACEMENT: AccountIdentity = AccountIdentity::from_bytes([2; 16]);
 const NOW: SystemTime = SystemTime::UNIX_EPOCH;
@@ -18,7 +18,7 @@ fn name(text: &str) -> Name {
     Name::parse(text).expect("a name")
 }
 
-fn app(app_name: &str, identity: Option<AccountIdentity>, chats: &[Option<AccountId>]) -> Declared {
+fn app(app_name: &str, identity: Option<AccountIdentity>, chats: &[Option<ChatId>]) -> Declared {
     Declared {
         name: name(app_name),
         user_id: 502,

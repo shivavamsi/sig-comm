@@ -42,6 +42,8 @@ pub enum RecordKey {
     /// The first messages that used the last resort key with this number.
     SeenBaseKeys(OurIdentity, u32),
     Session(OurIdentity, PeerDevice),
+    /// What a member of an approved group writes to it with, under its distribution ID.
+    SenderKey(PeerDevice, [u8; 16]),
     /// Present while a contact writes to the phone number's identity rather than the account's.
     WritesToPhoneNumber(AccountId),
 }

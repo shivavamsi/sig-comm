@@ -8,10 +8,10 @@ use sig_comm_contract::notification::{BlockedReason, Connection, Health};
 use sig_comm_contract::status::{
     Facts, OwnUse, Problem, QueueUse, ReadinessReport, StatusReport, Storage, Totals,
 };
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::health::{Warning, is_long_disconnected, is_storage_nearly_full};
 use sig_comm_core::host::ROOT_USER;
 use sig_comm_core::limits::DATA_RESERVE_BYTES;
-use sig_comm_core::link::AccountId;
 use sig_comm_core::name::Name;
 use sig_comm_core::readiness::BlockReason;
 use sig_comm_core::run_history::{Exit, Run, RunHistory};
@@ -249,7 +249,7 @@ impl DaemonState {
 
     /// The use of `app`, or of all, narrowed to `chat` for a connection that has only that one.
     /// Nothing when it cannot be read.
-    fn queue_use(&self, app: Option<&Name>, chat: Option<AccountId>) -> Option<QueueUse> {
+    fn queue_use(&self, app: Option<&Name>, chat: Option<ChatId>) -> Option<QueueUse> {
         let Operation::Running {
             store,
             link: Some(link),
@@ -259,7 +259,7 @@ impl DaemonState {
             return None;
         };
         let number = link.number;
-        let is_mine = |owner: &Name, of: AccountId| {
+        let is_mine = |owner: &Name, of: ChatId| {
             app.is_none_or(|app| app == owner) && chat.is_none_or(|only| only == of)
         };
         let mine: BTreeSet<_> = self

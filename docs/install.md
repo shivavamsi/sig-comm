@@ -26,9 +26,12 @@ version you want. Under **Assets**, download the file ending in `-macos-arm64.zi
 `SHA256SUMS`. The **Source code** links contain no ready-to-run programs. If there
 are no releases yet, [build from source](#build-from-source) or wait for the first release.
 
+The package holds ready-built programs, so you need no Rust or developer tools to run them.
+
 A **Pre-release** is for testing only. Current builds have ad hoc signatures, with no
-Apple Developer ID signature or notarization. If macOS blocks them, keep your security
-settings in place and [build from trusted source](#build-from-source) or wait for a signed release.
+Apple Developer ID signature or notarization, so macOS is likely to block them. If it does,
+keep your security settings in place and [build from trusted source](#build-from-source),
+which needs Rust and Apple's tools, or wait for a signed release.
 
 Save the ZIP in Downloads. Keep the original ZIP if your browser extracts it automatically.
 These commands use the example version `0.1.0-preview.1`. Substitute the actual version

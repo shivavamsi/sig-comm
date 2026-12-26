@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::{Credentials, DeviceId, NewLink};
 use sig_comm_core::assignment::{AccountIdentity, AppBinding, Assignment, AssignmentId, Routes};
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::limits::{Collection, DEFAULT_DATA_BUDGET_BYTES};
 use sig_comm_core::link::{AccountId, LinkNumber};
@@ -57,7 +58,7 @@ fn most() -> Routes {
                 let mut chat = [7; 16];
                 chat[..2].copy_from_slice(&number.to_be_bytes());
                 Assignment {
-                    chat: AccountId::from_bytes(chat),
+                    chat: ChatId::from_bytes(chat),
                     app: app(u8::try_from(number % 16).expect("small")),
                     id: AssignmentId::from_bytes(chat),
                     since: (number % 2 == 0).then(|| {
@@ -130,7 +131,7 @@ fn reads_routes_saved_without_when_each_assignment_began() {
     let routes = store.routes(link).expect("read");
 
     let assignment = Assignment {
-        chat: AccountId::from_bytes([7; 16]),
+        chat: ChatId::from_bytes([7; 16]),
         app: name("agent"),
         id: AssignmentId::from_bytes([9; 16]),
         since: None,

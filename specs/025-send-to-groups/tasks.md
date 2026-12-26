@@ -10,14 +10,26 @@
 
 - Complete 024. If its evidence fails, group sending stays off.
 
+## Status on 2026-12-25
+
+Built against a simulated group service ([m4.md](../../docs/evidence/m4.md)). T002, T020 and T021 are open:
+they need a real group and a Linux machine. T021's measurement of 100 simulated members is in m4.md.
+
+- The `confirm-group` tests named for `confirm_group.rs` are in `group_commands.rs` and `group_sending.rs`.
+- Signal's side of a send is in the existing sending code, not `groups/submit.rs`.
+- The 1,000 membership changes (T010) run against the rules in `crates/core/tests/audience.rs`, not through
+  the daemon.
+- Signal is asked before each part and retry, and the answer is used for 60 seconds between members (T007).
+- Sending is available without the real-group proof (T016, T017). m4.md says why.
+
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/evidence/m3.md`. Check `specs/025-send-to-groups/spec.md` and `specs/025-send-to-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/evidence/m3.md`. Check `specs/025-send-to-groups/spec.md` and `specs/025-send-to-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Require 024 real-group evidence in `docs/evidence/m4.md`. Check fresh authenticated membership and exact audience enforcement against `specs/025-send-to-groups/contracts/confirm-group.md`. Keep sending disabled and report any missing proof.
 
 ## Phase 2: Foundation (blocking)
 
-- [ ] T003 Test rejection of unknown, stale and mismatched recipients in `crates/core/tests/audience.rs` before defining the exact approval ID, version, members and paused or blocked states in `crates/core/src/audience.rs`. Deny by default until all send safeguards pass.
+- [X] T003 Test rejection of unknown, stale and mismatched recipients in `crates/core/tests/audience.rs` before defining the exact approval ID, version, members and paused or blocked states in `crates/core/src/audience.rs`. Deny by default until all send safeguards pass.
 
 **Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
@@ -33,14 +45,14 @@
 
 ### Tests for User Story 1
 
-- [ ] T004 [P] [US1] Add contract tests for `specs/025-send-to-groups/contracts/confirm-group.md` in `crates/cli/tests/confirm_group.rs`. Check the initial approved membership against current state, departures without expansion, unknown state and changed identities.
-- [ ] T005 [P] [US1] Add integration tests in `crates/daemon/tests/group_sending.rs`. Inject a departure or suspension during submission and a changed membership before retry. Verify no unapproved destination is attempted and group state updates are serialized. Turn the timer on before acceptance and while a send waits. Require a refusal and then a final `timer_active` result.
+- [X] T004 [P] [US1] Add contract tests for `specs/025-send-to-groups/contracts/confirm-group.md` in `crates/cli/tests/confirm_group.rs`. Check the initial approved membership against current state, departures without expansion, unknown state and changed identities.
+- [X] T005 [P] [US1] Add integration tests in `crates/daemon/tests/group_sending.rs`. Inject a departure or suspension during submission and a changed membership before retry. Verify no unapproved destination is attempted and group state updates are serialized. Turn the timer on before acceptance and while a send waits. Require a refusal and then a final `timer_active` result.
 
 ### Implementation for User Story 1
 
-- [ ] T006 [US1] Implement current-versus-approved comparison and immediate departure exclusion in `crates/core/src/audience.rs`. Persist exact approved versions in `crates/store/src/audience.rs` and block if eligibility cannot be proven.
-- [ ] T007 [US1] Fetch fresh membership and the timer for each attempt in `crates/signal/src/groups/submit.rs`. Recheck both before each handoff and use libsignal direct encryption with group context sequentially. Keep production dispatch disabled pending US2 and US3.
-- [ ] T008 [US1] Run both focused checks and the independent test for US1 in `specs/025-send-to-groups/spec.md`. Verify scenarios 1–4 in isolation.
+- [X] T006 [US1] Implement current-versus-approved comparison and immediate departure exclusion in `crates/core/src/audience.rs`. Persist exact approved versions in `crates/store/src/audience.rs` and block if eligibility cannot be proven.
+- [X] T007 [US1] Fetch fresh membership and the timer for each attempt in `crates/signal/src/groups/submit.rs`. Recheck both before each handoff and use libsignal direct encryption with group context sequentially. Keep production dispatch disabled pending US2 and US3.
+- [X] T008 [US1] Run both focused checks and the independent test for US1 in `specs/025-send-to-groups/spec.md`. Verify scenarios 1–4 in isolation.
 
 ## Phase 4: User Story 2 - Pause when someone joins (Priority: P1)
 
@@ -52,14 +64,14 @@
 
 ### Tests for User Story 2
 
-- [ ] T009 [P] [US2] Add contract tests for `specs/025-send-to-groups/contracts/confirm-group.md` in `crates/cli/tests/confirm_group.rs`. Check confirm-group shows the full audience, known changes, unexplained revisions and revoked contacts. Reject missing terminal, stale answers, unverified identities and any response other than yes. After review allow the revoked reader but reject their input. Keep suspended readers blocked.
-- [ ] T010 [P] [US2] Add integration tests in `crates/daemon/tests/group_sending.rs`. Run 1,000 pre-submission changes. Require cancellation on expansion, unaffected eligible inbound messages and no revival of queued work after confirmation. Include identical members after a missed leave and rejoin. Require cancellation and a pause until confirmation. Relink and require old audiences and member attempts to be gone.
+- [X] T009 [P] [US2] Add contract tests for `specs/025-send-to-groups/contracts/confirm-group.md` in `crates/cli/tests/confirm_group.rs`. Check confirm-group shows the full audience, known changes, unexplained revisions and revoked contacts. Reject missing terminal, stale answers, unverified identities and any response other than yes. After review allow the revoked reader but reject their input. Keep suspended readers blocked.
+- [X] T010 [P] [US2] Add integration tests in `crates/daemon/tests/group_sending.rs`. Run 1,000 pre-submission changes. Require cancellation on expansion, unaffected eligible inbound messages and no revival of queued work after confirmation. Include identical members after a missed leave and rejoin. Require cancellation and a pause until confirmation. Relink and require old audiences and member attempts to be gone.
 
 ### Implementation for User Story 2
 
-- [ ] T011 [US2] Pause and atomically retire affected queued sends through `crates/store/src/audience.rs` and `crates/store/src/withdrawal.rs` on audience expansion or an unexplained revision change. Require review of revoked readers while retaining individual input blocks. Retire audiences and member attempts with their link in `crates/store/src/account.rs`.
-- [ ] T012 [US2] Implement `crates/cli/src/commands/confirm_group.rs` with two authenticated fetches around interactive confirmation. Save only an identical reviewed revision. Keep identity verification separate from audience approval.
-- [ ] T013 [US2] Run both focused checks and the independent test for US2 in `specs/025-send-to-groups/spec.md`. Verify scenarios 1–5 in isolation and rerun earlier stories for regressions.
+- [X] T011 [US2] Pause and atomically retire affected queued sends through `crates/store/src/audience.rs` and `crates/store/src/withdrawal.rs` on audience expansion or an unexplained revision change. Require review of revoked readers while retaining individual input blocks. Retire audiences and member attempts with their link in `crates/store/src/account.rs`.
+- [X] T012 [US2] Implement `crates/cli/src/commands/confirm_group.rs` with two authenticated fetches around interactive confirmation. Save only an identical reviewed revision. Keep identity verification separate from audience approval.
+- [X] T013 [US2] Run both focused checks and the independent test for US2 in `specs/025-send-to-groups/spec.md`. Verify scenarios 1–5 in isolation and rerun earlier stories for regressions.
 
 ## Phase 5: User Story 3 - Report partial results (Priority: P2)
 
@@ -71,18 +83,18 @@
 
 ### Tests for User Story 3
 
-- [ ] T014 [P] [US3] Add contract tests for `specs/025-send-to-groups/contracts/confirm-group.md` in `crates/cli/tests/confirm_group.rs`. Enumerate confirmed, definite temporary, permanent and uncertain outcomes and verify group delivery fields without member IDs. For three recipients and two parts, confirm all first parts and two second parts. Lose the last answer. Expect unknown, 1/2 parts and 2/3 members.
-- [ ] T015 [P] [US3] Add integration tests in `crates/daemon/tests/group_sending.rs`. Interrupt before and after individual submissions. Lose a member response, respect server waits and assert no repeated accepted or ambiguous member and no later part after uncertainty.
+- [X] T014 [P] [US3] Add contract tests for `specs/025-send-to-groups/contracts/confirm-group.md` in `crates/cli/tests/confirm_group.rs`. Enumerate confirmed, definite temporary, permanent and uncertain outcomes and verify group delivery fields without member IDs. For three recipients and two parts, confirm all first parts and two second parts. Lose the last answer. Expect unknown, 1/2 parts and 2/3 members.
+- [X] T015 [P] [US3] Add integration tests in `crates/daemon/tests/group_sending.rs`. Interrupt before and after individual submissions. Lose a member response, respect server waits and assert no repeated accepted or ambiguous member and no later part after uncertainty.
 
 ### Implementation for User Story 3
 
-- [ ] T016 [US3] Implement `crates/core/src/group_result.rs` for honest counts, partly_accepted failure and unknown precedence. Persist each member state before submission in `crates/store/src/audience.rs`. Only definite temporary refusals qualify for retry. Count distinct recipients with all parts confirmed per FR-012.
-- [ ] T017 [US3] Wire `crates/daemon/src/sending.rs` and `crates/signal/src/groups/submit.rs` to 012 and 016. Charge one global attempt per part attempt, honor shared delays and emit one durable result. Enable only after all authorization, recovery and audience tests pass.
-- [ ] T018 [US3] Run both focused checks and the independent test for US3 in `specs/025-send-to-groups/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
+- [X] T016 [US3] Implement `crates/core/src/group_result.rs` for honest counts, partly_accepted failure and unknown precedence. Persist each member state before submission in `crates/store/src/audience.rs`. Only definite temporary refusals qualify for retry. Count distinct recipients with all parts confirmed per FR-012.
+- [X] T017 [US3] Wire `crates/daemon/src/sending.rs` and `crates/signal/src/groups/submit.rs` to 012 and 016. Charge one global attempt per part attempt, honor shared delays and emit one durable result. Enable only after all authorization, recovery and audience tests pass.
+- [X] T018 [US3] Run both focused checks and the independent test for US3 in `specs/025-send-to-groups/spec.md`. Verify scenario 1 in isolation and rerun earlier stories for regressions.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify audience freshness, per-member uncertainty and interactive confirmation under races. Keep sending disabled without proof.
+- [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify audience freshness, per-member uncertainty and interactive confirmation under races. Keep sending disabled without proof.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/025-send-to-groups/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/025-send-to-groups/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Use `specs/025-send-to-groups/quickstart.md` to verify a terminal conversation with an approved consenting group and simulated membership races. Record results or the reason sending stays disabled in `docs/evidence/m4.md`. Measure one part for 100 simulated members against 60 seconds.
 

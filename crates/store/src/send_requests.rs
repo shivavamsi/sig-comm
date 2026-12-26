@@ -5,6 +5,7 @@
 use std::time::SystemTime;
 
 use sig_comm_core::assignment::{AssignmentId, Routes};
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::{ClientId, Kept, ScopeId, TextFormat};
 use sig_comm_core::fair_share::{self, Usage};
 use sig_comm_core::limits::{CLIENT_ID_WINDOW, Collection};
@@ -48,7 +49,7 @@ pub struct AppSend<'request> {
 
 /// Whose a send is, and the message it quotes.
 struct Origin {
-    chat: AccountId,
+    chat: ChatId,
     assignment: AssignmentId,
     scope: ScopeId,
     client_id: ClientId,
@@ -141,7 +142,7 @@ fn origin_from(record: &[u8]) -> Result<Origin, StoreError> {
     if reader.take::<1>()? != [RECORD_VERSION] {
         return Err(StoreError::Unavailable);
     }
-    let chat = AccountId::from_bytes(reader.take()?);
+    let chat = ChatId::from_bytes(reader.take()?);
     let assignment = AssignmentId::from_bytes(reader.take()?);
     let scope = ScopeId::parse(&take_text(&mut reader)?).ok_or(StoreError::Unavailable)?;
     let client_id = ClientId::parse(&take_text(&mut reader)?).ok_or(StoreError::Unavailable)?;

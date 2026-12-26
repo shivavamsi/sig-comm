@@ -3,9 +3,10 @@
 use std::time::{Duration, SystemTime};
 
 use sig_comm_core::assignment::{AccountIdentity, AppBinding, Assignment, AssignmentId, Routes};
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::limits::Collection;
-use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::link::LinkNumber;
 use sig_comm_core::name::Name;
 
 use crate::protocol::Reader;
@@ -91,7 +92,7 @@ fn routes_from(value: &[u8]) -> Result<Routes, StoreError> {
     }
     for _ in 0..u16::from_be_bytes(reader.take()?) {
         routes.assignments.push(Assignment {
-            chat: AccountId::from_bytes(reader.take()?),
+            chat: ChatId::from_bytes(reader.take()?),
             app: name(&mut reader)?,
             id: AssignmentId::from_bytes(reader.take()?),
             since: if version == WITHOUT_STARTS {

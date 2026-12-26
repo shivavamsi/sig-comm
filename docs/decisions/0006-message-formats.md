@@ -10,8 +10,9 @@ stable interface when Signal changes those fields.
 
 ## Decision
 
-Take fixed copies of `SignalService.proto`, `DeviceMessages.proto` and, for M4,
-`Groups.proto` from one compatible Signal Desktop release. Use `prost`, the same Protocol
+Take fixed copies of `SignalService.proto` and `DeviceMessages.proto` from one compatible Signal
+Desktop release, and for M4 of `Groups.proto` from Signal's storage service, which answers about
+groups. Use `prost`, the same Protocol
 Buffers library that libsignal uses, to generate Rust data structures from those files. Keep
 them inside `signal`. Map validated text to the [local
 contract](../../specs/013-define-message-contract/contracts/app-protocol.md).

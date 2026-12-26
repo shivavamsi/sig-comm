@@ -24,10 +24,18 @@ pub enum DiscardReason {
     /// No app has the chat.
     Unassigned,
     NoListener,
+    /// Written in a group the administrator has not approved.
+    GroupNotApproved,
+    /// The sender or our account is not in the group.
+    NotAMember,
+    /// Signal could not be asked in time who is in the group.
+    MembershipUnconfirmed,
+    /// A direct message from someone who is only a member of an approved group.
+    NotAContact,
 }
 
 impl DiscardReason {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 14] = [
         Self::RateLimited,
         Self::TextTooLarge,
         Self::LongText,
@@ -38,6 +46,10 @@ impl DiscardReason {
         Self::InternalFault,
         Self::Unassigned,
         Self::NoListener,
+        Self::GroupNotApproved,
+        Self::NotAMember,
+        Self::MembershipUnconfirmed,
+        Self::NotAContact,
     ];
 
     #[must_use]
@@ -53,6 +65,10 @@ impl DiscardReason {
             Self::InternalFault => "internal_fault",
             Self::Unassigned => "unassigned",
             Self::NoListener => "no_listener",
+            Self::GroupNotApproved => "group_not_approved",
+            Self::NotAMember => "not_a_member",
+            Self::MembershipUnconfirmed => "membership_unconfirmed",
+            Self::NotAContact => "not_a_contact",
         }
     }
 
@@ -70,6 +86,10 @@ impl DiscardReason {
             Self::InternalFault => 8,
             Self::Unassigned => 9,
             Self::NoListener => 10,
+            Self::GroupNotApproved => 11,
+            Self::NotAMember => 12,
+            Self::MembershipUnconfirmed => 13,
+            Self::NotAContact => 14,
         }
     }
 }

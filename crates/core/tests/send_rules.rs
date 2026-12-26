@@ -5,10 +5,10 @@
 
 use std::time::{Duration, SystemTime};
 
+use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::client_request::{Kept, Repeat, TextFormat};
 use sig_comm_core::fair_turns::Turns;
 use sig_comm_core::limits::{CLIENT_ID_WINDOW, SEND_ATTEMPTS_PER_WINDOW, SEND_RATE_WINDOW};
-use sig_comm_core::link::AccountId;
 use sig_comm_core::name::Name;
 use sig_comm_core::rate_limit::{counted, wait_for_room};
 use sig_comm_core::send_request::Asked;
@@ -125,8 +125,8 @@ fn counts_an_attempt_dated_later_than_now_as_made_now() {
     assert_eq!(counted(&kept, at(61)), []);
 }
 
-fn chat(number: u8) -> AccountId {
-    AccountId::from_bytes([number; 16])
+fn chat(number: u8) -> ChatId {
+    ChatId::from_bytes([number; 16])
 }
 
 /// The order in which the parts listed, oldest first, are taken.
@@ -134,7 +134,7 @@ fn taken_in_turn(mut due: Vec<(&str, u8)>) -> Vec<(&str, u8)> {
     let mut turns = Turns::default();
     let mut order = Vec::new();
     while !due.is_empty() {
-        let listed: Vec<(&str, AccountId)> = due
+        let listed: Vec<(&str, ChatId)> = due
             .iter()
             .map(|&(app, number)| (app, chat(number)))
             .collect();

@@ -127,9 +127,10 @@ fn accept_with(
             id: send_id(number),
             event: event_of(number),
             approval: ApprovalId::from_bytes([3; 16]),
-            chat: ALEX,
+            chat: ALEX.into(),
             expires: at(1_000_000),
             parts: &texts,
+            members: &[],
         },
     };
     store.accept_app_send(link, &request, &[agent(), bot()], now, true)
@@ -217,13 +218,14 @@ fn keeps_what_was_asked_until_the_send_has_its_result_and_then_only_the_id() {
         event: event_of(1),
         send: send_id(1),
         scope: agent(),
-        chat: ALEX,
+        chat: ALEX.into(),
         client_id: client("reply-1"),
         result: SendResult {
             outcome: SendOutcome::Sent,
             reason: None,
             confirmed_parts: 1,
             total_parts: 1,
+            members: None,
         },
     };
     assert_eq!(results_owed(&store, link, &agent()), [result]);
@@ -241,9 +243,10 @@ fn keeps_nothing_of_a_send_that_has_no_room_for_its_parts() {
             id: send_id(number),
             event: event_of(number),
             approval: ApprovalId::from_bytes([3; 16]),
-            chat: ALEX,
+            chat: ALEX.into(),
             expires: at(1_000),
             parts: &texts,
+            members: &[],
         };
         store.queue_send(link, &send, at(10)).expect("queued");
     }
@@ -343,13 +346,14 @@ fn leaves_each_app_its_share_of_the_room_for_results() {
             event: event_of(number),
             send: send_id(number),
             scope: agent(),
-            chat: ALEX,
+            chat: ALEX.into(),
             client_id: client("old"),
             result: SendResult {
                 outcome: SendOutcome::Sent,
                 reason: None,
                 confirmed_parts: 1,
                 total_parts: 1,
+                members: None,
             },
         };
         store.save_app_result(link, &result).expect("saved");

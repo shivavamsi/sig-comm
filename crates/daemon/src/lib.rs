@@ -4,6 +4,7 @@ mod app_connection;
 pub mod app_socket;
 pub mod connection_task;
 pub mod control_socket;
+mod group_lookups;
 mod handover;
 pub mod held_start;
 pub mod instance_lock;

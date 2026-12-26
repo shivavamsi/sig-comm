@@ -206,6 +206,7 @@ async fn exchange<Signal: SignalService>(
     let _listener = support::connection::listen(&mut state, APP_USER, "live-exchange");
     let link_changes = state.link_changes();
     let send_changes = state.send_changes();
+    let group_changes = state.group_changes();
     let (queue, state_thread) = StateQueue::start(state).expect("a state thread");
     let (stop, stopped) = watch::channel(false);
     let connection = keep_connected(
@@ -217,6 +218,7 @@ async fn exchange<Signal: SignalService>(
         queue.clone(),
         link_changes,
         send_changes,
+        group_changes,
         stopped,
     );
     let sending = async {

@@ -36,7 +36,7 @@ fn link_of(store: &Store) -> LinkNumber {
 
 fn assignment_of(store: &Store, chat: AccountId) -> AssignmentId {
     let routes = store.routes(link_of(store)).expect("read");
-    routes.assignment_of(chat).expect("assigned").id
+    routes.assignment_of(chat.into()).expect("assigned").id
 }
 
 /// Saves a message of alex's as receiving would have, with the times given.
@@ -46,6 +46,7 @@ fn save_message(base: &Base, number: u8, sent: Option<SystemTime>, received: Sys
         id: EventId::from_bytes([number; 16]),
         server_id: ServerId::from_bytes([number; 16]),
         sender: ALEX,
+        chat: ALEX.into(),
         approval: ApprovalId::from_bytes([ALEX.bytes()[0]; 16]),
         assignment: Some(assignment_of(&store, ALEX)),
         sent_at: sent,
@@ -66,13 +67,14 @@ fn save_result(base: &Base, scope: &str, number: u8) {
         event: EventId::from_bytes([number; 16]),
         send: SendId::from_bytes([number; 16]),
         scope: ScopeId::parse(scope).expect("a scope"),
-        chat: ALEX,
+        chat: ALEX.into(),
         client_id: ClientId::parse("reply-1").expect("an ID"),
         result: SendResult {
             outcome: SendOutcome::Unknown,
             reason: Some(FailureReason::Uncertain),
             confirmed_parts: 1,
             total_parts: 2,
+            members: None,
         },
     };
     store.save_app_result(link, &result).expect("saved");

@@ -3,16 +3,19 @@
 use proptest::prelude::*;
 use sig_comm_core::admission::{DiscardReason, Meaning};
 use sig_comm_core::chat_timer::ChatTimer;
+use sig_comm_core::group::GroupKey;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::text_message::TextMessage;
-use sig_comm_signal::content::{Writer, pad, read, unpad};
+use sig_comm_signal::content::{GroupContext, Writer, pad, read, unpad};
 use sig_comm_signal::simulation::messages::{Carried, Flag, Other, Written, other, sent_by_phone};
 
 const SENT: u64 = 1_798_000_000_000;
 const SAM: AccountId = AccountId::from_bytes([0x5a; 16]);
 
+const FAMILY: GroupKey = GroupKey::from_bytes([7; 32]);
+
 fn meaning(plaintext: &[u8]) -> Meaning {
-    read(plaintext, Some(SENT), Writer::Contact)
+    read(plaintext, Some(SENT), Writer::Contact).meaning
 }
 
 fn written(message: &Written) -> Meaning {
@@ -159,14 +162,50 @@ fn learns_no_timer_from_housekeeping_or_from_a_group() {
     }
     // A message with nothing in it says nothing about the chat.
     assert_eq!(written(&Written::empty()), NOTHING);
-    let in_group = Written::text("to the group").in_a_group();
+}
+
+#[test]
+fn says_which_group_a_message_was_written_in() {
+    let written_in = Written::text("to the group").in_group(FAMILY, 4);
+    let reading = read(&written_in.encoded(SENT), Some(SENT), Writer::Contact);
+    let context = GroupContext {
+        key: FAMILY,
+        revision: 4,
+    };
+
+    assert_eq!(reading.group, Some(context));
+    // A group's timer is Signal's to say, so its messages teach none.
     assert_eq!(
-        written(&in_group.timer(60, 9)),
-        Meaning::Discard {
-            reason: DiscardReason::Unsupported,
+        reading.meaning,
+        Meaning::Text {
+            text: TextMessage::new("to the group".to_owned()).expect("a text"),
             timer: None,
         }
     );
+    let disappearing = written_in.timer(60, 9);
+    assert_eq!(
+        meaning(&disappearing.encoded(SENT)),
+        Meaning::Discard {
+            reason: DiscardReason::Disappearing,
+            timer: None,
+        }
+    );
+    // Without a group key there is no telling which group, and it is no direct message either.
+    let nameless = read(&other(Other::GroupWithoutKey), Some(0), Writer::Contact);
+    assert_eq!((nameless.meaning, nameless.group), (UNREADABLE, None));
+    // A direct message names no group.
+    let direct = Written::text("hi").encoded(SENT);
+    assert_eq!(read(&direct, Some(SENT), Writer::Contact).group, None);
+}
+
+#[test]
+fn hands_over_the_key_a_device_writes_to_groups_with() {
+    let reading = read(&other(Other::SenderKey), Some(SENT), Writer::Contact);
+
+    assert_eq!(reading.sender_key, Some(vec![0; 4]));
+    assert_eq!(reading.meaning, NOTHING);
+    let text = Written::text("hi").encoded(SENT);
+    assert_eq!(read(&text, Some(SENT), Writer::Contact).sender_key, None);
 }
 
 #[test]
@@ -200,7 +239,7 @@ fn takes_receipts_typing_and_protocol_housekeeping_for_control() {
 
 #[test]
 fn learns_only_the_timer_from_what_the_accounts_phone_sent() {
-    let from_phone = |plaintext: &[u8]| read(plaintext, Some(SENT), Writer::OurDevice);
+    let from_phone = |plaintext: &[u8]| read(plaintext, Some(SENT), Writer::OurDevice).meaning;
     let echo = sent_by_phone(SAM, &Written::text("on my way"), SENT);
 
     assert_eq!(
@@ -210,8 +249,10 @@ fn learns_only_the_timer_from_what_the_accounts_phone_sent() {
             timer: Some(timer(0, 1)),
         }
     );
-    let to_group = sent_by_phone(SAM, &Written::text("hi").in_a_group(), SENT);
+    let to_group = sent_by_phone(SAM, &Written::text("hi").in_group(FAMILY, 4), SENT);
     assert_eq!(from_phone(&to_group), NOTHING);
+    let reading = read(&to_group, Some(SENT), Writer::OurDevice);
+    assert_eq!(reading.group.map(|group| group.key), Some(FAMILY));
     assert_eq!(from_phone(&other(Other::SyncedContacts)), NOTHING);
     // A message the account wrote to itself creates nothing either.
     let to_self = Written::text("note").encoded(SENT);
@@ -230,8 +271,11 @@ fn learns_only_the_timer_from_what_the_accounts_phone_sent() {
 fn refuses_a_message_whose_time_differs_from_its_envelopes() {
     let message = Written::text("replayed").encoded(SENT);
 
-    assert_eq!(read(&message, Some(SENT + 1), Writer::Contact), UNREADABLE);
-    assert_eq!(read(&message, None, Writer::Contact), UNREADABLE);
+    assert_eq!(
+        read(&message, Some(SENT + 1), Writer::Contact).meaning,
+        UNREADABLE
+    );
+    assert_eq!(read(&message, None, Writer::Contact).meaning, UNREADABLE);
 }
 
 #[test]

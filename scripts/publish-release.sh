@@ -42,15 +42,16 @@ export CARGO_TARGET_DIR="$work/build" CARGO_PROFILE_RELEASE_STRIP=symbols
 export RUSTFLAGS="--remap-path-prefix=$HOME=/build"
 export CFLAGS="-ffile-prefix-map=$HOME=/build" CXXFLAGS="-ffile-prefix-map=$HOME=/build"
 bash scripts/release.sh "$work/$folder"
+cargo build --release --locked -p sig-comm-cli --example agent
 for program in sig-comm sig-commd; do
     if [[ $("$work/$folder/$program" --version) != "$program $version" ]]; then
         echo "The version of $program does not match $tag." >&2
         exit 1
     fi
 done
-mkdir -p "$work/$folder/docs/examples"
+mkdir -p "$work/$folder/examples"
 cp LICENSE "$work/$folder/"
-cp docs/examples/agent.rb "$work/$folder/docs/examples/"
+cp "$CARGO_TARGET_DIR/release/examples/agent" "$work/$folder/examples/"
 cd "$work"
 zip -qr "$folder.zip" "$folder"
 unzip -tq "$folder.zip"

@@ -10,6 +10,7 @@ Only the owning spec can demonstrate that the control works.
 
 * **Signal servers** carry encrypted traffic, credentials, identifiers and timing.
   Validate transport, sizes and protocol data. A server can delay or withhold traffic.
+  Signal's group service says who is in a group.
 * **Senders** control text, profile fields and claimed times. Authenticate the actual
   sender. **Group members** can read replies and membership can change in flight.
 * **Local apps** control frames, acknowledgements and reading speed. Authenticate
@@ -28,6 +29,7 @@ Only the owning spec can demonstrate that the control works.
 | Entry point | Who can reach it | Threats |
 | --- | --- | --- |
 | Signal connection | Signal servers, senders and group members | T01, T02, T03, T05, T07, T09 |
+| Signal's group service | Signal servers | T03, T07 |
 | Link QR code | Anyone who can see the screen | T14 |
 | `sig-comm.sock` | App accounts | T04, T05, T12 |
 | `control.sock` and the settings file | Root | T02, T11 |
@@ -110,21 +112,22 @@ delivered, once sig-comm acknowledges it. A phone number given to `trust contact
 and shows in the process list while the command runs. The owner has not yet accepted the exposures named in
 this paragraph.
 
-A message is read only from an approved contact or another device of the account, once the sender
-certificate or the session shows who wrote it. The session change, the event or the counted discard and the
+A message is read only from an approved contact, another device of the account or a current member of an
+approved group, once the sender certificate or the session shows who wrote it. The session change, the event or the counted discard and the
 record of the delivery are saved in one change, and only then is Signal told
 ([011 T005](../specs/011-receive-direct-messages/tasks.md)). Only a standalone text becomes an event. A panic
 while one message is taken in is caught, counted and acknowledged; any other panic still ends the process.
 What cannot be saved stays with Signal. Up to 63 such messages wait in memory, after which nothing more is
 taken in for anyone and status says so ([011 T011](../specs/011-receive-direct-messages/tasks.md)). Each
-contact may add 20 texts a minute, or what root set. A text of a chat that no app has is counted and
+contact or group member may add 20 texts a minute, or what root set, counted over direct and group chats. A text of a chat that no app has is counted and
 discarded. So is a text without a listener. Saved texts wait unencrypted until all listeners
 acknowledge them or lose access. A queue of 500 events, or a full
 data budget, pause receiving until an app takes some, a chat loses its app or its contact is removed. A repeated delivery is recognised for 45 days and 50,000 deliveries; after that a repeat is refused
 only while the session still remembers it. A message that cannot be decrypted is counted and dropped. The
 owner has not yet accepted the exposures named in this paragraph.
 
-Only a trusted, unsuspended contact is asked to send such a message again: at most once an hour for each of
+Only a trusted, unsuspended contact, or a confirmed group member who was not removed or suspended, is asked
+to send such a message again: at most once an hour for each of
 their devices and five times a day in all, remembered across restarts, and never a stranger or the account's
 own devices ([010 T012](../specs/010-maintain-sessions/tasks.md)). The request itself is not encrypted to the
 contact, as in Signal's apps, and travels over the authenticated connection. A contact's own request is
@@ -134,8 +137,8 @@ session grow by leaving gaps in what they send, so one over 160 KiB is dropped a
 the keys for messages still on their way ([010 T006](../specs/010-maintain-sessions/tasks.md)). The owner has
 not yet accepted the exposures named in this paragraph.
 
-A text goes only to an approved contact who is not suspended and whose chat's disappearing-message timer is
-known to be off, never to a stranger, a group or the account itself. Trust, timer and expiry are checked in
+A text to one person goes only to an approved contact who is not suspended and whose chat's
+disappearing-message timer is known to be off, never to a stranger or the account itself. Trust, timer and expiry are checked in
 the same change that saves the attempt, and only then is anything sent. A contact removed after that change
 may still receive that one part. An attempt whose answer is lost, or that Signal answers with anything that
 does not prove it took nothing, ends the send as `unknown`
@@ -146,6 +149,34 @@ padded to steps of 80 bytes. Each accepted message is copied, encrypted, to the 
 whoever holds one of them can read what was sent. A copy is tried once and never changes the result. A
 contact who writes to the phone number's identity is sent the signature that ties it to the account's, as
 Signal's apps do. The owner has not yet accepted the exposures named in this paragraph.
+
+A group is trusted by its permanent ID after root has seen every member, and only if a second look after
+`yes` shows the same list. Its key arrives in a message from a contact or from the account's own phone and is
+stored with the group. The daemon asks Signal's group service with a credential that does not name the
+account, over a connection checked against Signal's certificate. It takes an answer only if it is about the
+group whose key it holds and its members and timer can all be read
+([024 T012](../specs/024-approve-groups/tasks.md)). A group message is read only while its sender and the
+account are in a list at most 60 seconds old and at least as new as the message. It waits up to 30 seconds
+for such a list and is then counted and dropped. Membership gives no direct chat, and a person who was
+removed or suspended is not read in any group ([024 T017](../specs/024-approve-groups/tasks.md)). People who
+join later are read without a new approval. A question Signal does not answer ends that reliance at once. An
+approval is refused when Signal has named newer members than those root was shown.
+
+A text goes to a group only for its approved members who are still in it
+([025 T005](../specs/025-send-to-groups/tasks.md)). Signal is asked who is in the group before each part and
+each retry, and the answer is relied on for 60 seconds while the part goes member by member, so someone who
+leaves in between can still receive it. A join, a rejoin or a change that departures do not explain ends what
+waits and pauses the group until root runs `confirm-group`
+([025 T010](../specs/025-send-to-groups/tasks.md)). A suspended member stops sends to every group they are
+in. Removing a contact pauses their groups. After `confirm-group` they still read the replies there, as every
+member does. A lost answer ends the send as `unknown`, and nothing more of it goes out
+([025 T015](../specs/025-send-to-groups/tasks.md)).
+
+A member who is no contact is taken on the identity first seen, which nobody compares. The daemon does not
+check Signal's signed group changes, so a service that lied could hide a departure or add a member. It would
+read what an added account writes, and send it nothing without a new approval. The group request has not been
+tried against Signal's service. The owner has not yet accepted the exposures named in the three paragraphs on
+groups.
 
 The T11 checks judge a file or folder by its owner, group and permissions. They do not read extended
 access lists, which only its owner or an administrator can change. sig-comm sets one itself, on the run

@@ -1,9 +1,10 @@
 use std::time::{Duration, SystemTime};
 
+use sig_comm_core::group::{GroupId, GroupKey};
 use sig_comm_core::limits::Collection;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::name::Name;
-use sig_comm_core::pending::{PendingSender, RollingAllowance, noted};
+use sig_comm_core::pending::{PendingGroup, PendingSender, RollingAllowance, Waiting, noted};
 use sig_comm_core::trust::{
     ApprovalId, ApprovalRefusal, Contact, Identity, Standing, may_approve, may_rename, standing,
 };
@@ -52,13 +53,13 @@ fn an_identity_has_the_length_signal_gives_it() {
 fn approves_only_a_sender_who_is_waiting_under_a_free_name() {
     let contacts = [contact(1, "alex")];
 
-    assert_eq!(may_approve(&contacts, true, &name("sam")), Ok(()));
+    assert_eq!(may_approve(&contacts, &[], true, &name("sam")), Ok(()));
     assert_eq!(
-        may_approve(&contacts, false, &name("sam")),
+        may_approve(&contacts, &[], false, &name("sam")),
         Err(ApprovalRefusal::NotPending)
     );
     assert_eq!(
-        may_approve(&contacts, true, &name("alex")),
+        may_approve(&contacts, &[], true, &name("alex")),
         Err(ApprovalRefusal::NameInUse)
     );
 }
@@ -67,14 +68,14 @@ fn approves_only_a_sender_who_is_waiting_under_a_free_name() {
 fn renames_a_contact_only_to_a_name_that_is_free() {
     let contacts = [contact(1, "alex"), contact(2, "sam")];
 
-    let renamed = may_rename(&contacts, &name("alex"), &name("alexa"));
+    let renamed = may_rename(&contacts, &[], &name("alex"), &name("alexa"));
     assert_eq!(renamed, Ok(&contacts[0]));
     for (from, to, refusal) in [
         ("nobody", "sam", ApprovalRefusal::UnknownName),
         ("alex", "sam", ApprovalRefusal::NameInUse),
         ("alex", "alex", ApprovalRefusal::NameInUse),
     ] {
-        let refused = may_rename(&contacts, &name(from), &name(to));
+        let refused = may_rename(&contacts, &[], &name(from), &name(to));
         assert_eq!(refused, Err(refusal), "{from} {to}");
     }
 }
@@ -86,9 +87,12 @@ fn approves_no_more_contacts_than_are_kept() {
         .map(|number| contact(number, &format!("c{number}")))
         .collect();
 
-    assert_eq!(may_approve(&contacts[1..], true, &name("one-more")), Ok(()));
     assert_eq!(
-        may_approve(&contacts, true, &name("one-more")),
+        may_approve(&contacts[1..], &[], true, &name("one-more")),
+        Ok(())
+    );
+    assert_eq!(
+        may_approve(&contacts, &[], true, &name("one-more")),
         Err(ApprovalRefusal::TooManyContacts)
     );
 }
@@ -121,15 +125,15 @@ fn pending(number: u16, recency: u64) -> PendingSender {
 fn counts_each_message_of_a_waiting_sender() {
     let entries = [pending(1, 1), pending(2, 2)];
 
-    let again = noted(&entries, account(1), at(50));
-    assert_eq!(again.entry.count, 2);
-    assert_eq!(again.entry.last_seen, at(50));
-    assert_eq!(again.entry.recency, 3);
+    let again = noted(&entries, &[], sender(1), at(50));
+    assert_eq!(again.count, 2);
+    assert_eq!(again.last_seen, at(50));
+    assert_eq!(again.recency, 3);
     assert_eq!(again.evicted, None);
 
-    let new = noted(&entries, account(3), at(50));
-    assert_eq!(new.entry.count, 1);
-    assert_eq!(new.entry.recency, 3);
+    let new = noted(&entries, &[], sender(3), at(50));
+    assert_eq!(new.count, 1);
+    assert_eq!(new.recency, 3);
     assert_eq!(new.evicted, None);
 }
 
@@ -141,19 +145,68 @@ fn drops_the_least_recently_seen_of_100_waiting_senders() {
         .map(|number| pending(number, u64::from(number)))
         .collect();
 
-    assert_eq!(noted(&entries[1..], account(900), at(1)).evicted, None);
+    assert_eq!(noted(&entries[1..], &[], sender(900), at(1)).evicted, None);
     assert_eq!(
-        noted(&entries, account(900), at(1)).evicted,
-        Some(account(1))
+        noted(&entries, &[], sender(900), at(1)).evicted,
+        Some(sender(1))
     );
     // Recency decides, not the clock, which can be set back.
     entries[0].recency = 200;
     entries[0].last_seen = at(0);
     assert_eq!(
-        noted(&entries, account(900), at(1)).evicted,
-        Some(account(2))
+        noted(&entries, &[], sender(900), at(1)).evicted,
+        Some(sender(2))
     );
-    assert_eq!(noted(&entries, account(5), at(1)).evicted, None);
+    assert_eq!(noted(&entries, &[], sender(5), at(1)).evicted, None);
+}
+
+#[test]
+fn waiting_groups_and_senders_share_the_100_places() {
+    let group = |number: u8, recency| PendingGroup {
+        group: GroupId::from_bytes([number; 32]),
+        key: GroupKey::from_bytes([number; 32]),
+        last_seen: at(recency),
+        count: 3,
+        recency,
+    };
+    let waiting = Waiting::Group(GroupId::from_bytes([1; 32]));
+    let senders: Vec<_> = (2..=100)
+        .map(|number| pending(number, u64::from(number)))
+        .collect();
+    let groups = [group(1, 1)];
+
+    let again = noted(&senders, &groups, waiting, at(500));
+    assert_eq!((again.count, again.recency, again.evicted), (4, 101, None));
+    // The group is the oldest of the 100, so it makes room for a sender who is new.
+    assert_eq!(
+        noted(&senders, &groups, sender(900), at(500)).evicted,
+        Some(waiting)
+    );
+    let new_group = Waiting::Group(GroupId::from_bytes([2; 32]));
+    let newest = [group(1, 1_000)];
+    assert_eq!(
+        noted(&senders, &newest, new_group, at(500)).evicted,
+        Some(sender(2))
+    );
+}
+
+fn sender(number: u16) -> Waiting {
+    Waiting::Sender(account(number))
+}
+
+#[test]
+fn a_name_belongs_to_one_contact_or_one_group() {
+    let contacts = [contact(1, "alex")];
+    let groups = [name("team")];
+
+    assert_eq!(
+        may_approve(&contacts, &groups, true, &name("team")),
+        Err(ApprovalRefusal::NameInUse)
+    );
+    assert_eq!(
+        may_rename(&contacts, &groups, &name("alex"), &name("team")),
+        Err(ApprovalRefusal::NameInUse)
+    );
 }
 
 #[test]

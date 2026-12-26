@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use sig_comm_cli::commands::{inbox, send};
 use sig_comm_cli::display;
-use sig_comm_cli::messaging_session::{Failure, Session};
+use sig_comm_cli::messaging_session::{APP_NAME, Failure, Session};
 use sig_comm_contract::notification::{Notification, Outcome};
 use sig_comm_core::limits::CLIENT_ID_WINDOW;
 use sig_comm_core::name::Name;
@@ -22,7 +22,7 @@ use support::{Behaviour, Daemon, delivery, message};
 const STANDING_STILL: fn() -> Option<Duration> = || Some(Duration::from_secs(1));
 
 fn session(daemon: &Daemon) -> Result<Session, Failure> {
-    Session::open(&daemon.socket(), effective_user_id(), &Host, None)
+    Session::open(&daemon.socket(), effective_user_id(), &Host, APP_NAME, None)
 }
 
 /// Output that stops taking bytes, or that takes them and cannot flush.

@@ -67,6 +67,8 @@ send. A normal reload, refusal or missing terminal leaves the hold in place.
 | `link` | 008 | Yes |
 | `trust_contact`, `untrust`, `verify`, `pending`, `list` | 009 | All except `pending` and `list` |
 | `enable_traffic` | 022 | Yes |
+| `rename` | 026 | Yes |
+| `inspect_pending` | 027 | No, but refused during an upgrade, because it asks Signal |
 | `trust_group` | 024 | Yes |
 | `confirm_group` | 025 | Yes |
 

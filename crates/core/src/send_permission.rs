@@ -3,6 +3,7 @@
 use std::time::SystemTime;
 
 use crate::chat_timer::ChatTimer;
+use crate::group::Group;
 use crate::limits::MAXIMUM_PART_BYTES;
 use crate::retry::is_expired;
 use crate::send_state::{AcceptedSend, FailureReason};
@@ -78,6 +79,49 @@ pub fn reason_to_stop(
         Some(SendRefusal::Suspended) => Some(FailureReason::IdentityChanged),
         Some(SendRefusal::TimerUnknown) => Some(FailureReason::TimerUnknown),
         Some(SendRefusal::TimerActive) => Some(FailureReason::TimerActive),
+        _ => is_expired(send.expires, now).then_some(FailureReason::Expired),
+    }
+}
+
+/// What is known of the group a send is for.
+#[derive(Debug, Clone, Copy)]
+pub struct GroupChat<'group> {
+    pub group: &'group Group,
+    /// Someone among those approved or in the group has an unresolved identity change.
+    pub is_suspended: bool,
+}
+
+/// A group's timer comes with its members, so it is never unknown for an approved group.
+#[must_use]
+pub const fn refusal_to_accept_group(chat: GroupChat<'_>) -> Option<SendRefusal> {
+    if chat.group.has_left {
+        Some(SendRefusal::DeniedChat)
+    } else if chat.is_suspended {
+        Some(SendRefusal::Suspended)
+    } else if chat.group.membership.timer_seconds > 0 {
+        Some(SendRefusal::TimerActive)
+    } else if chat.group.audience.is_paused {
+        Some(SendRefusal::Unavailable)
+    } else {
+        None
+    }
+}
+
+/// Asked before every attempt for every member, retries included.
+#[must_use]
+pub fn reason_to_stop_group(
+    send: &AcceptedSend,
+    chat: Option<GroupChat<'_>>,
+    now: SystemTime,
+) -> Option<FailureReason> {
+    let Some(chat) = chat.filter(|chat| chat.group.approval == send.approval) else {
+        return Some(FailureReason::AccessRemoved);
+    };
+    match refusal_to_accept_group(chat) {
+        Some(SendRefusal::DeniedChat) => Some(FailureReason::AccessRemoved),
+        Some(SendRefusal::Suspended) => Some(FailureReason::IdentityChanged),
+        Some(SendRefusal::TimerActive) => Some(FailureReason::TimerActive),
+        Some(SendRefusal::Unavailable) => Some(FailureReason::AudienceChanged),
         _ => is_expired(send.expires, now).then_some(FailureReason::Expired),
     }
 }

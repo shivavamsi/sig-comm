@@ -48,6 +48,7 @@ fn sent(confirmed: u16) -> SendResult {
         reason: None,
         confirmed_parts: confirmed,
         total_parts: 1,
+        members: None,
     }
 }
 
@@ -57,6 +58,7 @@ fn failed(reason: FailureReason) -> SendResult {
         reason: Some(reason),
         confirmed_parts: 0,
         total_parts: 1,
+        members: None,
     }
 }
 
@@ -65,6 +67,7 @@ const UNKNOWN: SendResult = SendResult {
     reason: Some(FailureReason::Uncertain),
     confirmed_parts: 0,
     total_parts: 1,
+    members: None,
 };
 
 /// What each of our other devices has been given a copy of since this was last asked.
@@ -164,9 +167,10 @@ async fn skips_the_rest_of_a_send_whose_answer_was_lost_halfway() {
         id: send,
         event: EventId::from_bytes([9; 16]),
         approval: APPROVAL,
-        chat: ALEX,
+        chat: ALEX.into(),
         expires: now + AN_HOUR,
         parts: &texts,
+        members: &[],
     };
     store
         .queue_send(link_of(&store), &new, now)
@@ -1033,9 +1037,10 @@ async fn makes_no_second_copy_when_an_answer_is_told_twice() {
         id: send,
         event: EventId::from_bytes([9; 16]),
         approval: APPROVAL,
-        chat: ALEX,
+        chat: ALEX.into(),
         expires: now + AN_HOUR,
         parts: &texts,
+        members: &[],
     };
     store
         .queue_send(link_of(&store), &new, now)
@@ -1239,6 +1244,8 @@ fn child_sends_until_stopped() {
                 }));
                 report("copied");
             }
+            // Nothing here goes to a group.
+            SendStep::CheckGroup(_) => unreachable!("no group is approved"),
             // There is a session with each device already, so their keys are not needed.
             SendStep::LookUp(account) => {
                 state.handle(StateCommand::Send(SendCommand::Devices {

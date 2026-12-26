@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::account::{Credentials, NewLink};
+use crate::group::{GroupKey, Membership};
 use crate::key_supply::{DeviceBundle, KeyCounts, KeyUpload};
 use crate::link::AccountId;
 use crate::phone_number::PhoneNumber;
@@ -182,6 +183,29 @@ pub enum RequestFailure {
     BadAnswer,
 }
 
+/// What Signal's group service says about one group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupState {
+    /// Written by the group's members, so it is shown as any other text from outside.
+    pub title: String,
+    pub membership: Membership,
+    /// An administrator of the group ended it.
+    pub has_ended: bool,
+}
+
+/// Why Signal did not say who is in a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupFailure {
+    Unreachable,
+    DelayRequested(Duration),
+    /// The account is not in the group.
+    NotAMember,
+    NoSuchGroup,
+    Refused,
+    /// What Signal sent cannot be read, or is not about this group.
+    BadAnswer,
+}
+
 /// Requests made over the daemon's connection. They get no answer once it has ended.
 pub trait SignalRequests: Clone + Send + Sync + 'static {
     /// How many one-time keys of each kind Signal still holds for `identity`.
@@ -202,6 +226,13 @@ pub trait SignalRequests: Clone + Send + Sync + 'static {
         &self,
         account: AccountId,
     ) -> impl Future<Output = Result<Vec<DeviceBundle>, DeviceLookupFailure>> + Send;
+
+    /// Who is in the group of `key` now. `ours` is this account.
+    fn group(
+        &self,
+        ours: AccountId,
+        key: GroupKey,
+    ) -> impl Future<Output = Result<GroupState, GroupFailure>> + Send;
 
     /// Hands Signal one message for each device of its destination, which Signal takes for all of
     /// them or for none.

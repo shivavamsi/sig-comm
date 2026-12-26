@@ -112,6 +112,10 @@ impl Direct {
     pub fn send_changes(&self) -> watch::Receiver<()> {
         self.0.lock().expect("unpoisoned").send_changes()
     }
+
+    pub fn group_changes(&self) -> watch::Receiver<()> {
+        self.0.lock().expect("unpoisoned").group_changes()
+    }
 }
 
 impl Decisions for Direct {
@@ -177,11 +181,13 @@ impl Computer {
         let (stop, stopped) = watch::channel(false);
         let link_changes = state.link_changes();
         let send_changes = state.send_changes();
+        let group_changes = state.group_changes();
         let task = tokio::spawn(keep_connected(
             surroundings,
             state.clone(),
             link_changes,
             send_changes,
+            group_changes,
             stopped,
         ));
         ConnectionDaemon {

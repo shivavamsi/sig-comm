@@ -187,7 +187,8 @@ impl Store {
                 return Ok(None);
             };
             Ok(Some(RetirementSummary {
-                approvals: transaction.count_records(Collection::Contacts)?,
+                approvals: transaction.count_records(Collection::Contacts)?
+                    + transaction.count_records(Collection::Groups)?,
                 waiting_events: transaction.count_records(Collection::IncomingMessages)?,
                 unfinished_sends: unfinished_sends(transaction, link.number)?,
             }))
