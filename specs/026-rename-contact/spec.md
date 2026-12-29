@@ -1,18 +1,16 @@
 # Feature Specification: Rename a Contact
 
-**Feature Branch**: `feature/026-rename-contact` (created by the project owner)
-
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: "Try to accommodate renaming of trusted contact."
 
-**Scope check**: Added after the 25 planned specs, see the [implementation order](../README.md).
+**Scope check**: Added after the 25 planned specs, see the [specification index](../README.md).
 Depends on: [009-setup-trust](../009-setup-trust/spec.md),
 [018-handle-trust-changes](../018-handle-trust-changes/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Give a contact another name (Priority: P1)
 
@@ -41,7 +39,7 @@ the way.
 - The daemon restarts at any step of the documented change: nothing is discarded.
 - An app keeps sending to the old name after the change: refused as `denied_chat`.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -53,7 +51,7 @@ the way.
   one, or cannot be read.
 - **FR-005**: The daemon MUST NOT write the settings file.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: TR-9
 - **Trust boundaries**: Only root reaches the command, as for every change of trust.
@@ -63,7 +61,7 @@ the way.
 - **Data handling**: The log says that a contact was renamed, not who or what the names are.
 - **Tests**: Automated tests for each scenario and refusal.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

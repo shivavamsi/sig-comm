@@ -1,15 +1,13 @@
 # Feature Specification: Contact Trust
 
-**Feature Branch**: `feature/009-setup-trust` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Deny everyone by default and let an administrator approve individual contacts by account ID,
 with protection when a contact's identity changes.
 
-**Scope check**: Part 9 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 9 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [008-link-account](../008-link-account/spec.md). Groups stay denied until 024. Effects on queued
 work belong to 018.
 
@@ -20,7 +18,7 @@ work belong to 018.
 - Q: How should approval work when phone lookup is unavailable? → A: The contact must write first and the administrator must approve the authenticated account ID from `pending`. Official components offer no usable lookup (updated 2026-12-22).
 - Q: How is an identity change handled for a group-only member? → A: Suspend their input and sends to affected groups until verified by account ID. Verification grants no direct access.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Approve a contact (Priority: P1)
 
@@ -108,7 +106,7 @@ The administrator lists trusted contacts and removes one.
 - A person hides their phone number or does not allow others to find them by it.
 - A number is written with `00` instead of `+`, or with letters or digits from another script.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -142,7 +140,7 @@ The administrator lists trusted contacts and removes one.
   untrusted senders.
 - **FR-018**: Terminal control characters MUST be made harmless in all output.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: TR-1, TR-2, TR-5, TR-7, TR-8
 - **Trust boundaries**: Everyone on Signal is untrusted until approved. The administrator's approval is the
@@ -158,13 +156,13 @@ The administrator lists trusted contacts and removes one.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Trusted contact**: An approved account ID, a unique short name, the approved identity and whether it is
   suspended.
 - **Pending sender**: An unknown account ID with an optional name, last seen time and count.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

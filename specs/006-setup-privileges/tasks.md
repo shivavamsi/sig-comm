@@ -1,10 +1,13 @@
 # Tasks: Administrator Control and Safe Startup
 
-**M1 Direct messages** · RS-6, baseline section 3 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/admin-control.md](contracts/admin-control.md), [contracts/settings-file.md](contracts/settings-file.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · RS-6, baseline section 3 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [005](../005-setup-storage/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/admin-control.md](contracts/admin-control.md), [contracts/settings-file.md](contracts/settings-file.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [005](../005-setup-storage/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -15,17 +18,17 @@
 
 - [X] T003 Test queue capacity 64, dropped replies and cancellation in `crates/daemon/tests/state_thread.rs` before implementing `crates/daemon/src/state_thread.rs`. Give it sole store ownership and finish each admitted transaction independently of its waiter. Under a stalled consumer, refuse excess requests immediately, withhold inbound acknowledgement and reserve completion slots before dispatch. Also test in `crates/daemon/tests/panics.rs` that a panic in a spawned task and in a second thread each end a child process with nothing on standard error, then install the abort hook from `docs/decisions/0003-faults.md` in `crates/daemon/src/panic_hook.rs`.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test admin_control`, then repeat with `--test privileges` and `--test panics`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test admin_control`, then repeat with `--test privileges` and `--test panics`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Control the daemon as administrator (Priority: P1) — MVP
+## Phase 3: User Story 1 - Control the daemon as administrator (Priority: P1)
 
-**Goal** — An administrator runs a control command and the daemon verifies who is asking before doing anything.
+**Goal** An administrator runs a control command and the daemon verifies who is asking before doing anything.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-009, FR-010
+**Requirements** FR-001, FR-002, FR-003, FR-009, FR-010
 
-**Independent test** — Run every administrator command as an administrator, an ordinary user and an app account.
+**Independent test** Run every administrator command as an administrator, an ordinary user and an app account.
 
 ### Tests for User Story 1
 
@@ -40,11 +43,11 @@
 
 ## Phase 4: User Story 2 - Understand why it is not working (Priority: P1)
 
-**Goal** — When settings or stored data are unusable, the daemon stays up, stops messaging and says how to recover.
+**Goal** When settings or stored data are unusable, the daemon stays up, stops messaging and says how to recover.
 
-**Requirements** — FR-007, FR-008, FR-009
+**Requirements** FR-007, FR-008, FR-009
 
-**Independent test** — Start with invalid settings and unreadable data, then repair each.
+**Independent test** Start with invalid settings and unreadable data, then repair each.
 
 ### Tests for User Story 2
 
@@ -59,11 +62,11 @@
 
 ## Phase 5: User Story 3 - Change settings safely (Priority: P2)
 
-**Goal** — An administrator reloads changed settings without a restart.
+**Goal** An administrator reloads changed settings without a restart.
 
-**Requirements** — FR-004, FR-005, FR-006
+**Requirements** FR-004, FR-005, FR-006
 
-**Independent test** — Reload one valid and one invalid change.
+**Independent test** Reload one valid and one invalid change.
 
 ### Tests for User Story 3
 
@@ -82,22 +85,8 @@
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/006-setup-privileges/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/006-setup-privileges/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Use `specs/006-setup-privileges/quickstart.md` with separate root, administrator-group and ordinary callers. Measure one-second status, verify 100 interrupted reloads and inspect diagnostics for private fields.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use the root-only connection to request status, then exercise reload against the blocked and ready states. Coordinate shared daemon changes with 007 if they overlap.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `admin_control.rs` | T005 in `privileges.rs` |
-| US2 | T009 in `admin_control.rs` | T010 in `privileges.rs` |
-| US3 | T014 in `admin_control.rs` | T015 in `privileges.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Control the daemon as administrator). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

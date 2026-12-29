@@ -15,7 +15,7 @@ Complete 012 and 015.
 | 3 | Send to another app's chat and to an invented name | Both refusals are identical |
 | 4 | Queue 60 parts from three apps | At most 30 attempts occur in any 60 seconds, and all apps take turns |
 | 5 | Fill the queue | New requests are refused and accepted ones finish |
-| 6 | Use `client_id` handling with a real app for M2 | The result is recorded in `docs/evidence/m2.md` |
+| 6 | Use `client_id` handling with a real app for M2 | The result is recorded in `docs/validation.md` |
 
 ## Report
 

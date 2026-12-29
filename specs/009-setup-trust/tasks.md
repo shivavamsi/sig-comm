@@ -1,10 +1,13 @@
 # Tasks: Contact Trust
 
-**M1 Direct messages** · TR-1, TR-2, TR-5, TR-7, TR-8 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/trust-commands.md](contracts/trust-commands.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · TR-1, TR-2, TR-5, TR-7, TR-8 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [008](../008-link-account/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/trust-commands.md](contracts/trust-commands.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [008](../008-link-account/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -15,17 +18,17 @@
 
 - [X] T003 Add hostile-input properties for aliases, lowercase UUIDs and terminal controls in `crates/core/tests/trust_input.rs` before implementing `crates/core/src/alias.rs` and `crates/core/src/safe_text.rs`. Limit aliases to 1–32 allowed characters across contacts and groups.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test trust_commands` and `cargo test --locked --workspace --test contact_trust`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test trust_commands` and `cargo test --locked --workspace --test contact_trust`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Approve a contact (Priority: P1) — MVP
+## Phase 3: User Story 1 - Approve a contact (Priority: P1)
 
-**Goal** — A contact writes first, the administrator finds the request and approves it under a short name.
+**Goal** A contact writes first, the administrator finds the request and approves it under a short name.
 
-**Requirements** — FR-001, FR-002, FR-009, FR-010, FR-011, FR-014, FR-015, FR-016, FR-017, FR-018
+**Requirements** FR-001, FR-002, FR-009, FR-010, FR-011, FR-014, FR-015, FR-016, FR-017, FR-018
 
-**Independent test** — Write from an unknown account, approve it and write again.
+**Independent test** Write from an unknown account, approve it and write again.
 
 ### Tests for User Story 1
 
@@ -41,11 +44,11 @@
 
 ## Phase 4: User Story 2 - Approve by phone number (Priority: P1)
 
-**Goal** — The administrator enters a contact's number with `+` and country code, is guided to approving the account from `pending`.
+**Goal** The administrator enters a contact's number with `+` and country code, is guided to approving the account from `pending`.
 
-**Requirements** — FR-003, FR-004, FR-005, FR-006, FR-007, FR-008
+**Requirements** FR-003, FR-004, FR-005, FR-006, FR-007, FR-008
 
-**Independent test** — Test a valid number, invalid numbers and approval from `pending`.
+**Independent test** Test a valid number, invalid numbers and approval from `pending`.
 
 ### Tests for User Story 2
 
@@ -59,11 +62,11 @@
 
 ## Phase 5: User Story 3 - Stop when an identity changes (Priority: P1)
 
-**Goal** — A trusted contact's identity changes and the daemon blocks both directions until the administrator verifies it.
+**Goal** A trusted contact's identity changes and the daemon blocks both directions until the administrator verifies it.
 
-**Requirements** — FR-012, FR-013
+**Requirements** FR-012, FR-013
 
-**Independent test** — Change a test contact's identity and try each way of getting around verification.
+**Independent test** Change a test contact's identity and try each way of getting around verification.
 
 ### Tests for User Story 3
 
@@ -78,11 +81,11 @@
 
 ## Phase 6: User Story 4 - Review and remove trust (Priority: P2)
 
-**Goal** — The administrator lists trusted contacts and removes one.
+**Goal** The administrator lists trusted contacts and removes one.
 
-**Requirements** — FR-001, FR-010, FR-013
+**Requirements** FR-001, FR-010, FR-013
 
-**Independent test** — Remove a contact and send in both directions.
+**Independent test** Remove a contact and send in both directions.
 
 ### Tests for User Story 4
 
@@ -105,23 +108,8 @@
 - T024: Linux not run.
 - T025: the approval was not timed with a person.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → US4 → Polish.
 
 Reuse pending IDs for phone input. Test identity changes and removal with separate approved contacts. Neither a number nor an alias can authorize a sender.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `trust_commands.rs` | T005 in `contact_trust.rs` |
-| US2 | T010 in `trust_commands.rs` | T011 in `contact_trust.rs` |
-| US3 | T014 in `trust_commands.rs` | T015 in `contact_trust.rs` |
-| US4 | T019 in `trust_commands.rs` | T020 in `contact_trust.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Approve a contact). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

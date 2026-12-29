@@ -1,35 +1,36 @@
 # Tasks: App Connections and Chat Assignment
 
-**M2 Apps and terminal** · IN-5, IPC-1, IPC-2, IPC-6 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/local-sockets.md](contracts/local-sockets.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · IN-5, IPC-1, IPC-2, IPC-6 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [006](../006-setup-privileges/tasks.md), [009](../009-setup-trust/tasks.md), [013](../013-define-message-contract/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/local-sockets.md](contracts/local-sockets.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [006](../006-setup-privileges/tasks.md), [009](../009-setup-trust/tasks.md), [013](../013-define-message-contract/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 013. Folder access rules are specific to macOS and stay in `platform`.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/014-connect-local-apps/spec.md` and `specs/014-connect-local-apps/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/014-connect-local-apps/spec.md` and `specs/014-connect-local-apps/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Confirm 006, 009 and 013 and compare `specs/014-connect-local-apps/contracts/local-sockets.md` with `specs/002-design-architecture/contracts/component-boundaries.md`. Verify the service user can manage search-only permissions on its run directory before enabling real app access.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Test root, admin, daemon, unknown, shared and ordinary account cases in `crates/platform/tests/local_accounts.rs` before writing `crates/platform/src/local_accounts.rs`. Reuse the 006 OS peer check and the 005 owner lock.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test local_sockets` and `cargo test --locked --workspace --test app_connections`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test local_sockets` and `cargo test --locked --workspace --test app_connections`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Connect as the right app (Priority: P1) — MVP
+## Phase 3: User Story 1 - Connect as the right app (Priority: P1)
 
-**Goal** — A configured app connects from its own computer account and can only be itself.
+**Goal** A configured app connects from its own computer account and can only be itself.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-006
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005, FR-006
 
-**Independent test** — Connect with the correct, wrong, shared and administrator accounts.
+**Independent test** Connect with the correct, wrong, shared and administrator accounts.
 
 ### Tests for User Story 1
 
@@ -44,11 +45,11 @@
 
 ## Phase 4: User Story 2 - Choose which apps receive each chat (Priority: P1)
 
-**Goal** — The administrator assigns trusted chats to apps, and each app sees only its own.
+**Goal** The administrator assigns trusted chats to apps, and each app sees only its own.
 
-**Requirements** — FR-007, FR-008, FR-009, FR-010
+**Requirements** FR-007, FR-008, FR-009, FR-010
 
-**Independent test** — Assign chats to two apps and test access across them.
+**Independent test** Assign chats to two apps and test access across them.
 
 ### Tests for User Story 2
 
@@ -64,11 +65,11 @@
 
 ## Phase 5: User Story 3 - Contain a slow app (Priority: P2)
 
-**Goal** — An app that stops reading is disconnected without affecting others or losing saved messages.
+**Goal** An app that stops reading is disconnected without affecting others or losing saved messages.
 
-**Requirements** — FR-011, FR-012, FR-013, FR-014
+**Requirements** FR-011, FR-012, FR-013, FR-014
 
-**Independent test** — Stop one reader while another receives prepared frames. Verify live replay in 015.
+**Independent test** Stop one reader while another receives prepared frames. Verify live replay in 015.
 
 ### Tests for User Story 3
 
@@ -85,27 +86,13 @@
 
 - [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify no socket replacement, cross-UID access or starvation under stalled clients and verify stale socket cleanup.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/014-connect-local-apps/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/014-connect-local-apps/spec.md`. List failures and skipped checks with reasons.
-- [ ] T021 Exercise `specs/014-connect-local-apps/quickstart.md` with the daemon under its own account and the apps under a real login on macOS, using `nobody` for the refusal. Verify startup after a stale socket, and measure authenticated hello within 100 ms. Record M2 connection evidence in `docs/evidence/m2.md`. Time the first assignment through reload against the two-minute limit. Use prepared frames until 015.
+- [ ] T021 Exercise `specs/014-connect-local-apps/quickstart.md` with the daemon under its own account and the apps under a real login on macOS, using `nobody` for the refusal. Verify startup after a stale socket, and measure authenticated hello within 100 ms. Record M2 connection evidence in `docs/validation.md`. Time the first assignment through reload against the two-minute limit. Use prepared frames until 015.
 - [X] T022 Let apps run under a person's login, an administrator's included, and share it (IPC-2,
   constitution 2.0.0, 2026-12-23). Tests in `crates/core/tests/settings.rs` and
   `crates/daemon/tests/app_connections.rs`. This replaces the account rules in T003, T005 and T011.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use distinct authenticated users before testing assignment. Add a stalled peer alongside a healthy peer for isolation checks.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `local_sockets.rs` | T005 in `app_connections.rs` |
-| US2 | T009 in `local_sockets.rs` | T010 in `app_connections.rs` |
-| US3 | T014 in `local_sockets.rs` | T015 in `app_connections.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Connect as the right app). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

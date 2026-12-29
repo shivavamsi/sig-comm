@@ -45,9 +45,9 @@ the next message. Earlier texts will never appear in the app.
 ### How do I know which ID is Sam's?
 
 `pending` shows the account ID, message count and time since the last message. It shows no
-message text or name: the key to a sender's profile is inside their message, and sig-comm does
-not open a stranger's. You can look for the message request in Signal on the linked account's
-**phone**. The name there is a clue, and anyone can choose any name, so check the safety number.
+message text or name. The key to a sender's profile is inside their message, which sig-comm
+does not open before approval. You can look for the message request in Signal on the linked account's
+**phone**. Anyone can choose that display name. Check the safety number to confirm the sender.
 
 1. Contact Sam in person or call a number you already know. Run `sudo sig-comm pending`,
    ask Sam to send one short text now, then run it again. Look for a new ID or an increased

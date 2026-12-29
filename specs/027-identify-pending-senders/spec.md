@@ -1,10 +1,8 @@
 # Feature Specification: Identify a sender before approval
 
-**Feature Branch**: `feature/027-identify-pending-senders` (created by the project owner)
-
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: An account ID, a count and a time give the administrator too little information
 to decide which pending request belongs to Sam.
@@ -61,26 +59,26 @@ the safety number with Sam over a known channel. Exit without trusting either ac
 
 ### Security and Failure Behavior
 
-- **Requirements covered** — [TR-2, TR-5, TR-7 and TR-8](../../docs/requirements.md#4-functional-requirements).
-- **Trust boundaries** — Only the administrator may list or inspect requests. A sender
+- **Requirements covered** [TR-2, TR-5, TR-7 and TR-8](../../docs/requirements.md#4-functional-requirements).
+- **Trust boundaries** Only the administrator may list or inspect requests. A sender
   controls their display name. Only the authenticated account ID identifies the request.
-- **Denied cases** — Apps and unprivileged users learn nothing. Reject a partial,
+- **Denied cases** Apps and unprivileged users learn nothing. Reject a partial,
   unknown or no longer pending ID. An unavailable check must never imply a match.
-- **Limits** — Keep the 100 most recently seen pending senders. The 101st distinct sender
+- **Limits** Keep the 100 most recently seen pending senders. The 101st distinct sender
   evicts the least recent. Apply the existing approval timeout to a single identity check.
   Keep names on one line, escape unsafe characters and omit names that cannot be shown safely.
-- **Failure and restart** — On timeout, disconnect or restart, leave trust unchanged.
+- **Failure and restart** On timeout, disconnect or restart, leave trust unchanged.
   Check the current request again on retry. Do not save a successful comparison.
-- **Data handling** — Keep only TR-7 fields. Never log names, IDs or safety numbers.
+- **Data handling** Keep only TR-7 fields. Never log names, IDs or safety numbers.
   No pending text reaches an app, even after approval.
-- **Tests** — Automate all scenarios, denials, limits and restart cases. Compare the
+- **Tests** Automate all scenarios, denials, limits and restart cases. Compare the
   displayed number against an official Signal app before claiming interoperability.
 
 ### Key Entities
 
-- **Pending sender** — An authenticated account ID with count, last seen time and optional
+- **Pending sender** An authenticated account ID with count, last seen time and optional
   unverified display name.
-- **Safety number** — The digits both people compare for this pair of Signal accounts.
+- **Safety number** The digits both people compare for this pair of Signal accounts.
 
 ## Success Criteria
 

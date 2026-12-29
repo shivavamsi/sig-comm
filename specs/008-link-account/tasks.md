@@ -1,10 +1,13 @@
 # Tasks: Account Linking
 
-**M1 Direct messages** · AC-1, AC-2, SL-2 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/link-command.md](contracts/link-command.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · AC-1, AC-2, SL-2 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [006](../006-setup-privileges/tasks.md), [007](../007-connect-to-signal/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/link-command.md](contracts/link-command.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [006](../006-setup-privileges/tasks.md), [007](../007-connect-to-signal/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -16,17 +19,17 @@
 - [X] T003 Test one in-memory attempt, expiry, cancellation and invalid stage orders in `crates/core/tests/link_stages.rs`.
 - [X] T004 Model preparation, scan, confirmation and retirement in `crates/core/src/link.rs` with a new generation per activation.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test link_command` and `cargo test --locked --workspace --test linking`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test link_command` and `cargo test --locked --workspace --test linking`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Link the account (Priority: P1) — MVP
+## Phase 3: User Story 1 - Link the account (Priority: P1)
 
-**Goal** — An administrator shows a short-lived QR code, scans it with the dedicated phone and confirms the account.
+**Goal** An administrator shows a short-lived QR code, scans it with the dedicated phone and confirms the account.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-010
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-010
 
-**Independent test** — Link a test account and check the confirmation, then try cancelled, expired and failed attempts.
+**Independent test** Link a test account and check the confirmation, then try cancelled, expired and failed attempts.
 
 ### Tests for User Story 1
 
@@ -42,11 +45,11 @@
 
 ## Phase 4: User Story 2 - Stop when unlinked (Priority: P1)
 
-**Goal** — When the phone removes the device, the daemon stops both directions and waits for the administrator.
+**Goal** When the phone removes the device, the daemon stops both directions and waits for the administrator.
 
-**Requirements** — FR-005
+**Requirements** FR-005
 
-**Independent test** — Unlink from the phone and check the state.
+**Independent test** Unlink from the phone and check the state.
 
 ### Tests for User Story 2
 
@@ -60,11 +63,11 @@
 
 ## Phase 5: User Story 3 - Relink without reviving old work (Priority: P2)
 
-**Goal** — An administrator relinks and starts without old trust, sessions or queued messages.
+**Goal** An administrator relinks and starts without old trust, sessions or queued messages.
 
-**Requirements** — FR-006, FR-007, FR-008, FR-009
+**Requirements** FR-006, FR-007, FR-008, FR-009
 
-**Independent test** — Relink with queued work and trusted contacts, using the same and a different account.
+**Independent test** Relink with queued work and trusted contacts, using the same and a different account.
 
 ### Tests for User Story 3
 
@@ -81,24 +84,10 @@
 
 - [X] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check QR display and durable retirement against stolen, stale and substituted link attempts. Exclude secrets from evidence.
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/008-link-account/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/008-link-account/spec.md`. List failures and skipped checks with reasons.
-- [ ] T022 Record a real link under three minutes, declined confirmation, device removal and relinking in `docs/evidence/m1.md`. Search test files and logs for QR material without recording any secrets.
+- [ ] T022 Record a real link under three minutes, declined confirmation, device removal and relinking in `docs/validation.md`. Search test files and logs for QR material without recording any secrets.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Start unlink tests with an active fixture. Start relink tests with a retired generation and queued work from that generation.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `link_command.rs` | T006 in `linking.rs` |
-| US2 | T011 in `link_command.rs` | T012 in `linking.rs` |
-| US3 | T015 in `link_command.rs` | T016 in `linking.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Link the account). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

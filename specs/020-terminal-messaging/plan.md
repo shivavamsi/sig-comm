@@ -75,7 +75,7 @@ crates/cli/src/
 ├── display.rs                 # Safe text, times and warnings
 └── messaging_session.rs       # Shared connection and acknowledgement
 docs/terminal.md               # Account, history, scrollback and replays
-docs/evidence/m2.md
+docs/validation.md
 ```
 
 **Structure Decision**: Extends `cli`. See the [messaging commands](contracts/messaging-commands.md).
@@ -89,7 +89,7 @@ Each step starts with its failing tests and ends with all checks passing.
 3. **send**: Test argument, standard input, lost answer and refusals
 4. **inbox and listen**: Test empty queues, order and interruption
 5. **chat**: Test `/quit`, end of input, other chats and a changed assignment
-6. **M2 evidence**: Hold a conversation without another app and complete `docs/evidence/m2.md`
+6. **M2 evidence**: Hold a conversation without another app and complete `docs/validation.md`
 
 ## Complexity Tracking
 

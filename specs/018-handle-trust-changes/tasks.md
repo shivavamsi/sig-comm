@@ -1,35 +1,36 @@
 # Tasks: Safe Trust and Assignment Changes
 
-**M2 Apps and terminal** · TR-6 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · TR-6 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [009](../009-setup-trust/tasks.md), [015](../015-deliver-to-apps/tasks.md), [016](../016-accept-app-sends/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [009](../009-setup-trust/tasks.md), [015](../015-deliver-to-apps/tasks.md), [016](../016-accept-app-sends/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 016.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/018-handle-trust-changes/spec.md` and `specs/018-handle-trust-changes/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/018-handle-trust-changes/spec.md` and `specs/018-handle-trust-changes/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [X] T002 Check approval and assignment IDs from 009 and 014 against `specs/018-handle-trust-changes/data-model.md` and `docs/app-guide.md`. Confirm the 015 and 016 tests preserve result ownership and do not rely on aliases.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Create a failing test matrix covering each kind of trust or assignment change in `crates/core/tests/withdrawal.rs` for unacknowledged input, queued parts, active submissions, partial writes and completed results. Use generation IDs and independent controlled clocks.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test withdrawal` and `cargo test --locked --workspace --test handover`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test withdrawal` and `cargo test --locked --workspace --test handover`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Cut off a contact with waiting work (Priority: P1) — MVP
+## Phase 3: User Story 1 - Cut off a contact with waiting work (Priority: P1)
 
-**Goal** — The administrator removes a contact and nothing waiting for them is delivered or sent.
+**Goal** The administrator removes a contact and nothing waiting for them is delivered or sent.
 
-**Requirements** — FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010
+**Requirements** FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010
 
-**Independent test** — Remove a contact with waiting messages in both directions.
+**Independent test** Remove a contact with waiting messages in both directions.
 
 ### Tests for User Story 1
 
@@ -44,11 +45,11 @@
 
 ## Phase 4: User Story 2 - Move a chat to another app (Priority: P1)
 
-**Goal** — The administrator assigns a chat to a new app, which receives only new messages.
+**Goal** The administrator assigns a chat to a new app, which receives only new messages.
 
-**Requirements** — FR-003, FR-004, FR-005, FR-006, FR-007, FR-008
+**Requirements** FR-003, FR-004, FR-005, FR-006, FR-007, FR-008
 
-**Independent test** — Move a chat with waiting work between two apps.
+**Independent test** Move a chat with waiting work between two apps.
 
 ### Tests for User Story 2
 
@@ -62,11 +63,11 @@
 
 ## Phase 5: User Story 3 - Refuse a bad change (Priority: P2)
 
-**Goal** — A change with an error leaves everything as it was.
+**Goal** A change with an error leaves everything as it was.
 
-**Requirements** — FR-001, FR-002, FR-006
+**Requirements** FR-001, FR-002, FR-006
 
-**Independent test** — Apply a change with one error among valid entries.
+**Independent test** Apply a change with one error among valid entries.
 
 ### Tests for User Story 3
 
@@ -84,22 +85,8 @@
 - [ ] T018 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/018-handle-trust-changes/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/018-handle-trust-changes/spec.md`. List failures and skipped checks with reasons.
 - [X] T019 Exercise 1,000 changes under traffic and a full 500-message plus 500-part queue. Verify the two-second bound and no cross-owner transfer using `specs/018-handle-trust-changes/quickstart.md`. Document irretrievable handoffs in `docs/app-guide.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Exercise reassignment with the same withdrawal rules as revocation. Test invalid changes against a fresh snapshot. Coordinate shared files with 017 if they overlap.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `withdrawal.rs` | T005 in `handover.rs` |
-| US2 | T009 in `withdrawal.rs` | T010 in `handover.rs` |
-| US3 | T013 in `withdrawal.rs` | T014 in `handover.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Cut off a contact with waiting work). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

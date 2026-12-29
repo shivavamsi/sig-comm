@@ -14,11 +14,11 @@ Complete 022. Prepare the installed release build, a test account and a consenti
 | 2 | Run `scripts/measure-idle.sh` three times | Memory is at most 30 MB and processor use below 0.5% each time |
 | 3 | Run the latency test three times | The 99th percentile is below 50 ms each time |
 | 4 | Run `scripts/long-run.sh` for seven days | No message is lost and none is sent twice |
-| 5 | Read `docs/evidence/m3.md` | Every M3 requirement has a result. Misses are clearly named |
+| 5 | Read `docs/validation.md` | Every M3 requirement has a result. Misses are clearly named |
 
 ## Report
 
-In `docs/evidence/m3.md` record each case separately with its result and evidence link.
+In `docs/validation.md` record each case separately with its result and evidence link.
 A missing or skipped case blocks release.
 
 | Task | Cases | Required outcome |

@@ -103,7 +103,7 @@ is served ([008 T016](../specs/008-link-account/tasks.md)).
 
 Permission goes to an authenticated account ID and nothing else, so a copied name or a reassigned number
 grants nothing ([009 T005](../specs/009-setup-trust/tasks.md)). A changed identity suspends the contact
-through removal, approval, restart and relink; only a confirmed `verify` of the current identity ends it. If a
+through removal, approval, restart and relink. Only a confirmed `verify` of the current identity ends it. If a
 suspension cannot be saved, no message is handled until it can
 ([009 T015](../specs/009-setup-trust/tasks.md)). Strangers are looked at 60 times a minute and listed 100 at
 a time, so a flood of new accounts can push a real request off the list, and past either limit a request is
@@ -116,13 +116,14 @@ A message is read only from an approved contact, another device of the account o
 approved group, once the sender certificate or the session shows who wrote it. The session change, the event or the counted discard and the
 record of the delivery are saved in one change, and only then is Signal told
 ([011 T005](../specs/011-receive-direct-messages/tasks.md)). Only a standalone text becomes an event. A panic
-while one message is taken in is caught, counted and acknowledged; any other panic still ends the process.
+while one message is taken in is caught, counted and acknowledged. Any other panic ends the process.
 What cannot be saved stays with Signal. Up to 63 such messages wait in memory, after which nothing more is
 taken in for anyone and status says so ([011 T011](../specs/011-receive-direct-messages/tasks.md)). Each
 contact or group member may add 20 texts a minute, or what root set, counted over direct and group chats. A text of a chat that no app has is counted and
 discarded. So is a text without a listener. Saved texts wait unencrypted until all listeners
 acknowledge them or lose access. A queue of 500 events, or a full
-data budget, pause receiving until an app takes some, a chat loses its app or its contact is removed. A repeated delivery is recognised for 45 days and 50,000 deliveries; after that a repeat is refused
+data budget, pauses receiving until an app acknowledges events, a chat loses its app or its contact is
+removed. The daemon recognises repeated deliveries for 45 days and 50,000 deliveries. After that, it refuses a repeat
 only while the session still remembers it. A message that cannot be decrypted is counted and dropped. The
 owner has not yet accepted the exposures named in this paragraph.
 
@@ -143,7 +144,7 @@ the same change that saves the attempt, and only then is anything sent. A contac
 may still receive that one part. An attempt whose answer is lost, or that Signal answers with anything that
 does not prove it took nothing, ends the send as `unknown`
 ([012 T012](../specs/012-send-direct-messages/tasks.md)). The contact's keys are taken only when they hold
-the approved identity; another identity suspends the contact. Sends go over the authenticated connection, so
+the approved identity. Another identity suspends the contact. Sends go over the authenticated connection, so
 Signal's servers see which account writes to which, when, and about how long the message is: its length is
 padded to steps of 80 bytes. Each accepted message is copied, encrypted, to the account's other devices, so
 whoever holds one of them can read what was sent. A copy is tried once and never changes the result. A
@@ -188,8 +189,8 @@ nothing else. An error repeats nothing of it but the ID the app gave it
 ([013 T009](../specs/013-define-message-contract/tasks.md)).
 
 Apps connect to `sig-comm.sock` and status callers to `status.sock`. The access list on the run folder lets
-the accounts of the configured apps and members of `admin` look up a socket there, and nothing else; the
-daemon sets it at each start and reload. The operating system says who each caller is, and anyone else is hung
+the accounts of the configured apps and members of `admin` look up a socket there, with no other access. The
+daemon sets this list at each start and reload. The operating system says who each caller is, and anyone else is hung
 up on before anything is read ([014 T004](../specs/014-connect-local-apps/tasks.md)). An app is bound to its
 user ID and macOS account ID. The account's name and ID are checked before each request and each line written
 to the app, so a connection of an account removed and made anew under the same name and user ID is closed
@@ -233,9 +234,9 @@ wait Signal named with it has passed ([016 T015](../specs/016-accept-app-sends/t
 devices are not counted in the rate. The daemon does not judge what an app sends, so a compromised app can say
 anything in its own chats. The owner has not yet accepted the exposures named in this paragraph.
 
-An app's text is only data. At most 65,536 bytes of it are read, once, for five kinds of marks; no link,
-file or command in it is followed. A send is saved with all its parts or with none, and once one part is
-uncertain no later one is sent ([017 T005](../specs/017-format-messages/tasks.md)). The time to format grows
+The daemon reads at most 65,536 bytes of an app's text once to parse five kinds of formatting marks.
+It never follows a link, opens a file or runs a command from that text. A send is saved with all its
+parts or with none. Once one part is uncertain, no later part is sent ([017 T005](../specs/017-format-messages/tasks.md)). The time to format grows
 with the size of the text.
 
 A change of trust or chats takes effect before the command returns. What no app took over is deleted and
@@ -257,7 +258,7 @@ control and direction-changing characters as codes, later lines are indented, an
 read as a command ([020 T007](../specs/020-terminal-messaging/tasks.md)). Look-alike and other invisible
 characters are shown as they are, and a long line that the window wraps can look like a new one. An event is
 acknowledged only after it was written and flushed, so failed output loses nothing and a stop in between shows
-it twice. The program writes no file; shell history, scrollback and whatever reads its output are outside its
+it twice. The program writes no file. Shell history, scrollback and programs that read its output are outside its
 control. For local time it runs `/bin/date` with a number and nothing received. A lost answer to a send is
 asked for once more under the same client ID and scope, and otherwise reported as unknown. The owner has not
 yet accepted the exposures named in this paragraph.

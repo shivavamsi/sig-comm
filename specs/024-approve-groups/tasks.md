@@ -1,12 +1,13 @@
 # Tasks: Group Approval and Receiving
 
-**M4 Groups** · TR-3 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/group-commands.md](contracts/group-commands.md), [quickstart.md](quickstart.md)
+**M4 Groups** · TR-3 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [020](../020-terminal-messaging/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/group-commands.md](contracts/group-commands.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [020](../020-terminal-messaging/tasks.md). Paths in tasks are relative to the repository root.
 
 - `zkgroup` and official definitions are available. The connection to the group service must be proven with libsignal's own network code before coding.
 - The M3 evidence from 023 must be complete.
@@ -14,7 +15,7 @@
 ## Status on 2026-12-25
 
 Built against a simulated group service, as the owner chose with the M3 gate still open
-([m4.md](../../docs/evidence/m4.md)). T002, T022 and T023 are open: they need a real group and a Linux machine.
+([validation.md](../../docs/validation.md)). T002, T022 and T023 are open: they need a real group and a Linux machine.
 
 - Signal's group code is in `crates/signal/src/groups.rs` and `groups/storage.rs`, not the files T008 and T009
   name. Tests for bad credentials and group answers (T003) are in `groups.rs`.
@@ -26,8 +27,8 @@ Built against a simulated group service, as the owner chose with the M3 gate sti
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/evidence/m3.md`. Check `specs/024-approve-groups/spec.md` and `specs/024-approve-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Before feature coding obtain recorded proof in `docs/evidence/m4.md` that the pinned official network and group components can authenticate and read a consenting test group. Stop and report if unavailable.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/validation.md`. Check `specs/024-approve-groups/spec.md` and `specs/024-approve-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [ ] T002 Before feature coding obtain recorded proof in `docs/validation.md` that the pinned official network and group components can authenticate and read a consenting test group. Stop and report if unavailable.
 
 ## Phase 2: Foundation (blocking)
 
@@ -36,17 +37,17 @@ Use isolated tests until membership, revocation and suspension checks pass. Only
 - [X] T003 Verify the 004 pin and approved proof. Create failing tests in `crates/signal/tests/group_state.rs` for malformed credentials, wrong version and stale or unauthenticated membership.
 - [X] T004 Add unchanged `crates/signal/protos/Groups.proto` to `crates/signal/build.rs` only after the gate.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test group_commands` and `cargo test --locked --workspace --test group_receiving`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test group_commands` and `cargo test --locked --workspace --test group_receiving`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Approve a group (Priority: P1) — MVP
+## Phase 3: User Story 1 - Approve a group (Priority: P1)
 
-**Goal** — The administrator reviews a group's members and approves it under a short name.
+**Goal** The administrator reviews a group's members and approves it under a short name.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-012, FR-013, FR-016
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-012, FR-013, FR-016
 
-**Independent test** — Approve a test group and send from several members.
+**Independent test** Approve a test group and send from several members.
 
 ### Tests for User Story 1
 
@@ -62,11 +63,11 @@ Use isolated tests until membership, revocation and suspension checks pass. Only
 
 ## Phase 4: User Story 2 - Refuse everyone else (Priority: P1)
 
-**Goal** — Former members, invited people and strangers cannot reach the app through the group.
+**Goal** Former members, invited people and strangers cannot reach the app through the group.
 
-**Requirements** — FR-003, FR-005, FR-007, FR-009, FR-010, FR-011, FR-017
+**Requirements** FR-003, FR-005, FR-007, FR-009, FR-010, FR-011, FR-017
 
-**Independent test** — Send from every kind of non-member.
+**Independent test** Send from every kind of non-member.
 
 ### Tests for User Story 2
 
@@ -81,11 +82,11 @@ Use isolated tests until membership, revocation and suspension checks pass. Only
 
 ## Phase 5: User Story 3 - Respect individual blocks (Priority: P2)
 
-**Goal** — A person who was removed or suspended stays blocked inside an approved group.
+**Goal** A person who was removed or suspended stays blocked inside an approved group.
 
-**Requirements** — FR-007, FR-008, FR-014, FR-015
+**Requirements** FR-007, FR-008, FR-014, FR-015
 
-**Independent test** — Change the identities of a trusted contact and a group-only member separately. Try stale verification, then verify each current identity and test both direct and group access.
+**Independent test** Change the identities of a trusted contact and a group-only member separately. Try stale verification, then verify each current identity and test both direct and group access.
 
 ### Tests for User Story 3
 
@@ -102,24 +103,10 @@ Use isolated tests until membership, revocation and suspension checks pass. Only
 
 - [X] T021 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify identity suspension across groups and deny membership on stale, forged or unavailable group data.
 - [ ] T022 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/024-approve-groups/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/024-approve-groups/spec.md`. List failures and skipped checks with reasons.
-- [ ] T023 Record a real join, departure and exchange with an official app, a review under two minutes, and refusal when the group service is unavailable in `docs/evidence/m4.md`. Do not enable outbound group traffic here.
+- [ ] T023 Record a real join, departure and exchange with an official app, a review under two minutes, and refusal when the group service is unavailable in `docs/validation.md`. Do not enable outbound group traffic here.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Start with authenticated snapshots. Test membership loss and individual blocks separately before enabling inbound group delivery.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `group_commands.rs` | T006 in `group_receiving.rs` |
-| US2 | T011 in `group_commands.rs` | T012 in `group_receiving.rs` |
-| US3 | T016 in `group_commands.rs` | T017 in `group_receiving.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Approve a group). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

@@ -14,7 +14,7 @@ Complete 009 and 010. The last step needs the test account and a consenting cont
 | 2 | Deliver one message ten times, with restarts between | One event with one ID exists |
 | 3 | Send 25 messages from one contact and one from another | 20 plus 1 are accepted and 5 are counted as discarded |
 | 4 | Send every unsupported kind from an official app | No event is created and nothing is answered |
-| 5 | Withhold acknowledgements on a real connection | `docs/evidence/m1.md` records what is delivered again and when |
+| 5 | Withhold acknowledgements on a real connection | `docs/validation.md` records what is delivered again and when |
 
 ## Report
 

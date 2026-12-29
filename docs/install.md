@@ -80,8 +80,8 @@ On a fresh install, expect the first lines to look like this.
 
 ```text
 sig-comm is blocked.
-- Not linked.
-  Next: run `sudo sig-comm link`.
+- The daemon is not linked to a Signal account.
+  Next: Link the daemon with `sudo sig-comm link`.
 ```
 
 This means the service is running and waiting for a phone. A test daemon's link does not
@@ -115,7 +115,7 @@ Open the project folder in Terminal. You can type `cd` followed by a space, drag
 from Finder into Terminal, then press Return. Run `ls Cargo.toml rust-toolchain.toml`.
 Both filenames should appear. Stay in this folder for the build.
 
-If you're missing tools, follow just the macOS instructions in [developer setup](setup.md)
+If you're missing tools, follow the macOS instructions in [developer setup](setup.md)
 for [Apple's command line tools](setup.md#step-2-c-compiler-libclang-and-make),
 [Rust](setup.md#step-3-rust) and [CMake and protoc](setup.md#step-5-cmake-and-protoc).
 Return to the project folder if you opened a new window. You can skip the audit tools and

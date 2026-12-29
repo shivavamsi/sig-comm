@@ -1,10 +1,13 @@
 # Tasks: Rename a Contact
 
-**After M3** · TR-9 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md)
+**After M3** · TR-9 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [009](../009-setup-trust/tasks.md), [018](../018-handle-trust-changes/tasks.md).
+**Inputs** [spec.md](spec.md), [plan.md](plan.md)
+
+**Prerequisites** [009](../009-setup-trust/tasks.md), [018](../018-handle-trust-changes/tasks.md).
 
 ## Tasks
 

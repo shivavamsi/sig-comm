@@ -1,18 +1,19 @@
 # Tasks: Terminal Messaging
 
-**M2 Apps and terminal** · CLI-1, CLI-2, CLI-3, CLI-4 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/messaging-commands.md](contracts/messaging-commands.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · CLI-1, CLI-2, CLI-3, CLI-4 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [017](../017-format-messages/tasks.md), [019](../019-report-health/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/messaging-commands.md](contracts/messaging-commands.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [017](../017-format-messages/tasks.md), [019](../019-report-health/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 017 and 019. It completes the M2 evidence.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/020-terminal-messaging/spec.md` and `specs/020-terminal-messaging/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/020-terminal-messaging/spec.md` and `specs/020-terminal-messaging/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Require completion of 017 and 019 in `specs/020-terminal-messaging/plan.md`. Use the configured terminal UID with an explicit test route and compare `specs/020-terminal-messaging/contracts/messaging-commands.md` with the app contract.
 
 ## Phase 2: Foundation (blocking)
@@ -20,17 +21,17 @@
 - [X] T003 Create a failing simulated daemon and interrupted-output harness in `crates/cli/tests/terminal_session.rs`.
 - [X] T004 Implement verified terminal hello, one session and common error exits in `crates/cli/src/messaging_session.rs`. Never open private storage. Include the hello scope_id on every send, including chat.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test messaging_commands` and `cargo test --locked --workspace --test terminal_session`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test messaging_commands` and `cargo test --locked --workspace --test terminal_session`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Chat from the terminal (Priority: P1) — MVP
+## Phase 3: User Story 1 - Chat from the terminal (Priority: P1)
 
-**Goal** — The operator opens one conversation, sees waiting and new messages and types replies.
+**Goal** The operator opens one conversation, sees waiting and new messages and types replies.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013
 
-**Independent test** — Hold a two-way conversation with a trusted contact without another app.
+**Independent test** Hold a two-way conversation with a trusted contact without another app.
 
 ### Tests for User Story 1
 
@@ -45,11 +46,11 @@
 
 ## Phase 4: User Story 2 - Read messages without losing any (Priority: P1)
 
-**Goal** — The operator checks the inbox or listens, and a message counts as read only after it was shown.
+**Goal** The operator checks the inbox or listens, and a message counts as read only after it was shown.
 
-**Requirements** — FR-001, FR-002, FR-004, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013
+**Requirements** FR-001, FR-002, FR-004, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013
 
-**Independent test** — Interrupt output while messages are being printed.
+**Independent test** Interrupt output while messages are being printed.
 
 ### Tests for User Story 2
 
@@ -63,11 +64,11 @@
 
 ## Phase 5: User Story 3 - Send one message (Priority: P2)
 
-**Goal** — The operator or a script sends one text and sees that it was queued.
+**Goal** The operator or a script sends one text and sees that it was queued.
 
-**Requirements** — FR-001, FR-004, FR-005, FR-006, FR-007, FR-011, FR-012
+**Requirements** FR-001, FR-004, FR-005, FR-006, FR-007, FR-011, FR-012
 
-**Independent test** — Send text given directly and through standard input.
+**Independent test** Send text given directly and through standard input.
 
 ### Tests for User Story 3
 
@@ -83,24 +84,10 @@
 
 - [X] T018 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check terminal escaping, shell-history guidance and failure between displaying and acknowledging a message.
 - [ ] T019 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/020-terminal-messaging/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/020-terminal-messaging/spec.md`. List failures and skipped checks with reasons.
-- [ ] T020 Complete `docs/evidence/m2.md` using `specs/020-terminal-messaging/quickstart.md`. Include all four commands, a conversation under five minutes, startup below 200 ms, mixed routing, contract fixtures, refusals, saturation, replay, client ID retention and the disappearing-message exclusion before M3.
+- [ ] T020 Complete `docs/validation.md` using `specs/020-terminal-messaging/quickstart.md`. Include all four commands, a conversation under five minutes, startup below 200 ms, mixed routing, contract fixtures, refusals, saturation, replay, client ID retention and the disappearing-message exclusion before M3.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Reuse the verified session and display logic for inbox and listen. Test one-shot send against a separate simulated session.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `messaging_commands.rs` | T006 in `terminal_session.rs` |
-| US2 | T010 in `messaging_commands.rs` | T011 in `terminal_session.rs` |
-| US3 | T014 in `messaging_commands.rs` | T015 in `terminal_session.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Chat from the terminal). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

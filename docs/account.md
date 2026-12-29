@@ -9,7 +9,7 @@ on its phone, and the phone decides which devices are linked.
   whoever controls the daemon's computer can read what that account receives.
 - Update Signal on the phone.
 - [Install the service](install.md#install) and run `sudo sig-comm status`. Continue if it
-  says `Not linked.` If the Mac is already linked, [read what relinking changes](#link-again)
+  says `The daemon is not linked to a Signal account.` If the Mac is already linked, [read what relinking changes](#link-again)
   before you run `link` again.
 
 ## Link

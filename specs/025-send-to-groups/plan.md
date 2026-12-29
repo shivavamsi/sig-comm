@@ -76,7 +76,7 @@ crates/core/src/
 crates/signal/src/groups/submit.rs
 crates/store/src/audience.rs
 crates/cli/src/commands/confirm_group.rs
-docs/evidence/m4.md
+docs/validation.md
 ```
 
 **Structure Decision**: Extends the send path from 012 and 016. See

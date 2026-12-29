@@ -1,35 +1,36 @@
 # Tasks: Message Input and Output Contract
 
-**M2 Apps and terminal** · IN-1, IPC-3, IPC-4 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/app-protocol.md](contracts/app-protocol.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · IN-1, IPC-3, IPC-4 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [012](../012-send-direct-messages/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/app-protocol.md](contracts/app-protocol.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [012](../012-send-direct-messages/tasks.md). Paths in tasks are relative to the repository root.
 
 - The M1 evidence from 012 must be complete before coding.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/013-define-message-contract/spec.md` and `specs/013-define-message-contract/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/013-define-message-contract/spec.md` and `specs/013-define-message-contract/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [X] T002 Compare the exact request, notification and rejection shapes in `specs/013-define-message-contract/contracts/app-protocol.md` with `specs/013-define-message-contract/data-model.md` and 019 status fields.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Create synthetic positive and negative JSON lines in `crates/contract/examples/valid/hello.jsonl` and `crates/contract/examples/invalid/unknown-method.jsonl`. Test byte-preserving round trips and invalid shapes before extending the control line reader. Keep each exchange in its own file.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test app_protocol` and `cargo test --locked --workspace --test malformed_input`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test app_protocol` and `cargo test --locked --workspace --test malformed_input`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Build an app from the contract (Priority: P1) — MVP
+## Phase 3: User Story 1 - Build an app from the contract (Priority: P1)
 
-**Goal** — An app developer reads the contract and exchanges correct messages without reading sig-comm's code.
+**Goal** An app developer reads the contract and exchanges correct messages without reading sig-comm's code.
 
-**Requirements** — FR-001, FR-006, FR-007, FR-008, FR-011
+**Requirements** FR-001, FR-006, FR-007, FR-008, FR-011
 
-**Independent test** — Give the contract and examples to a developer and check their app against the shared examples.
+**Independent test** Give the contract and examples to a developer and check their app against the shared examples.
 
 ### Tests for User Story 1
 
@@ -44,11 +45,11 @@
 
 ## Phase 4: User Story 2 - Refuse malformed input (Priority: P1)
 
-**Goal** — Damaged or misleading input is refused before it has any effect.
+**Goal** Damaged or misleading input is refused before it has any effect.
 
-**Requirements** — FR-002, FR-003, FR-004, FR-005, FR-009, FR-010, FR-011
+**Requirements** FR-002, FR-003, FR-004, FR-005, FR-009, FR-010, FR-011
 
-**Independent test** — Send every shared invalid example and confirm that nothing changes.
+**Independent test** Send every shared invalid example and confirm that nothing changes.
 
 ### Tests for User Story 2
 
@@ -63,11 +64,11 @@
 
 ## Phase 5: User Story 3 - Agree on a version (Priority: P2)
 
-**Goal** — An app and the daemon agree on version 1 before exchanging anything else.
+**Goal** An app and the daemon agree on version 1 before exchanging anything else.
 
-**Requirements** — FR-005, FR-012
+**Requirements** FR-005, FR-012
 
-**Independent test** — Connect with a supported, unsupported and missing version.
+**Independent test** Connect with a supported, unsupported and missing version.
 
 ### Tests for User Story 3
 
@@ -85,22 +86,8 @@
 - [ ] T019 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/013-define-message-contract/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/013-define-message-contract/spec.md`. List failures and skipped checks with reasons.
 - [ ] T020 Run the one-hour malformed-input exercise and time maximum-size frames against 5 ms in `specs/013-define-message-contract/quickstart.md`. Publish tested examples in `docs/app-protocol.md` and have an app author exercise them.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Derive malformed and unsupported-version examples from a valid exchange. Reject unknown input from the first parser change.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `app_protocol.rs` | T005 in `malformed_input.rs` |
-| US2 | T009 in `app_protocol.rs` | T010 in `malformed_input.rs` |
-| US3 | T014 in `app_protocol.rs` | T015 in `malformed_input.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Build an app from the contract). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

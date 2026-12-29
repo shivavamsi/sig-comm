@@ -84,7 +84,7 @@ crates/store/src/
 ├── incoming.rs
 └── duplicates.rs
 crates/daemon/src/receiving.rs # Commit, then acknowledge
-docs/evidence/m1.md            # Observed redelivery and duplicate window
+docs/validation.md            # Observed redelivery and duplicate window
 ```
 
 **Structure Decision**: Connects the receive path from

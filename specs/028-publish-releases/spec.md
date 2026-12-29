@@ -1,10 +1,8 @@
 # Feature Specification: Publish downloadable GitHub Releases
 
-**Feature Branch**: `feature/028-publish-releases` (created by the project owner)
-
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: The owner wants one command to create a release and attach ready-to-use packages.
 
@@ -18,9 +16,9 @@ Linux compatibility is planned for later releases. Windows is deferred.
 
 I want to download both Mac programs together without cloning or compiling the project.
 
-**Why this priority** — A source archive alone leaves a new user without a program to run.
+**Why this priority** A source archive alone leaves a new user without a program to run.
 
-**Independent Test** — Start with a reviewed commit and an unused version.
+**Independent Test** Start with a reviewed commit and an unused version.
 Run the owner command against a simulated publisher. Inspect the assets as a user would.
 
 **Acceptance Scenarios**
@@ -58,21 +56,21 @@ Run the owner command against a simulated publisher. Inspect the assets as a use
 
 ### Security and Failure Behavior
 
-- **Requirements covered** — PF-1, RS-1 and RS-8 in the [baseline](../../docs/requirements.md).
-- **Trust boundaries** — The owner reviews the source and authenticates to GitHub.
+- **Requirements covered** PF-1, RS-1 and RS-8 in the [baseline](../../docs/requirements.md).
+- **Trust boundaries** The owner reviews the source and authenticates to GitHub.
   Never print credentials. Only run trusted source from the project repository.
-- **Denied cases** — Refuse malformed versions, wrong hardware, missing access and tag changes.
-- **Limits** — One version, one supported platform and one upload attempt per invocation.
-- **Failure and restart** — Never report success on partial upload. Check GitHub before retrying
+- **Denied cases** Refuse malformed versions, wrong hardware, missing access and tag changes.
+- **Limits** One version, one supported platform and one upload attempt per invocation.
+- **Failure and restart** Never report success on partial upload. Check GitHub before retrying
   an interrupted operation. Clean up local staging files on ordinary failures.
-- **Data handling** — Package only listed files. Keep release assets out of source history.
-- **Tests** — Use a simulated publisher for success, refusals and interruptions.
+- **Data handling** Package only listed files. Keep release assets out of source history.
+- **Tests** Use a simulated publisher for success, refusals and interruptions.
   Exercise the package on a supported Mac before claiming installation success.
 
 ### Key Entities
 
-- **Release** — A version tag, release notes, a built package and checksums.
-- **Preview** — A test release with a visible warning about incomplete verification.
+- **Release** A version tag, release notes, a built package and checksums.
+- **Preview** A test release with a visible warning about incomplete verification.
 
 ## Success Criteria
 

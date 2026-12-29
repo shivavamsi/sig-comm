@@ -1,19 +1,17 @@
 # Feature Specification: Message Delivery to Apps
 
-**Feature Branch**: `feature/015-deliver-to-apps` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Deliver incoming messages to all authorized online listeners. Retain only
 events accepted for those listeners. Discard and count a message if nobody listens.
 
-**Scope check**: Part 15 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 15 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [011-receive-direct-messages](../011-receive-direct-messages/spec.md),
 [014-connect-local-apps](../014-connect-local-apps/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Resume interrupted deliveries (Priority: P1)
 
@@ -79,7 +77,7 @@ An app can see that a message was delayed and decide whether to act on it.
 - New messages arrive during a replay.
 - 500 messages are waiting.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -105,7 +103,7 @@ An app can see that a message was delayed and decide whether to act on it.
 - **FR-013**: App documentation MUST require apps to recognize repeated event IDs before acting and to treat
   `delayed` as insufficient proof of freshness.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: IN-2, IPC-5
 - **Trust boundaries**: An app may read and acknowledge only events assigned to it. Sender times are
@@ -121,7 +119,7 @@ An app can see that a message was delayed and decide whether to act on it.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

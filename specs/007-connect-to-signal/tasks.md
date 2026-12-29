@@ -1,10 +1,13 @@
 # Tasks: Signal Connection
 
-**M1 Direct messages** · RS-2, SL-1, NF-4 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · RS-2, SL-1, NF-4 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [005](../005-setup-storage/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [005](../005-setup-storage/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -16,17 +19,17 @@
 - [X] T003 Test delayed, dropped, reordered and failed operations and lost replies in `crates/signal/tests/simulation.rs`.
 - [X] T004 Define `crates/core/src/signal_service.rs` and implement the test-only `crates/signal/src/simulation.rs` with controllable time and no live credentials. Put it behind a Cargo feature named `simulation` in `crates/signal/Cargo.toml` and enable that feature only from test dependencies in `crates/daemon/Cargo.toml`. Make `scripts/check.sh` fail if a normal `sig-commd` build includes the feature.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test connection`, then repeat with `--test restorations` and `--test stopping`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test connection`, then repeat with `--test restorations` and `--test stopping`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Stay connected (Priority: P1) — MVP
+## Phase 3: User Story 1 - Stay connected (Priority: P1)
 
-**Goal** — The operator starts the daemon and it connects without attention, and connects again after an interruption.
+**Goal** The operator starts the daemon and it connects without attention, and connects again after an interruption.
 
-**Requirements** — FR-001, FR-003, FR-004, FR-005, FR-010
+**Requirements** FR-001, FR-003, FR-004, FR-005, FR-010
 
-**Independent test** — Interrupt and restore the network repeatedly and measure the time to reconnect.
+**Independent test** Interrupt and restore the network repeatedly and measure the time to reconnect.
 
 ### Tests for User Story 1
 
@@ -41,11 +44,11 @@
 
 ## Phase 4: User Story 2 - Wait safely when conditions are wrong (Priority: P1)
 
-**Goal** — With no network or a wrong clock, the daemon keeps running and never weakens its security checks.
+**Goal** With no network or a wrong clock, the daemon keeps running and never weakens its security checks.
 
-**Requirements** — FR-002, FR-006, FR-007, FR-008
+**Requirements** FR-002, FR-006, FR-007, FR-008
 
-**Independent test** — Test with no network, a wrong clock and an invalid server certificate.
+**Independent test** Test with no network, a wrong clock and an invalid server certificate.
 
 ### Tests for User Story 2
 
@@ -60,11 +63,11 @@
 
 ## Phase 5: User Story 3 - Stop cleanly (Priority: P2)
 
-**Goal** — The operator stops the daemon and it finishes quickly without losing saved work.
+**Goal** The operator stops the daemon and it finishes quickly without losing saved work.
 
-**Requirements** — FR-009
+**Requirements** FR-009
 
-**Independent test** — Stop the daemon while connecting, connected, idle and waiting.
+**Independent test** Stop the daemon while connecting, connected, idle and waiting.
 
 ### Tests for User Story 3
 
@@ -82,22 +85,8 @@
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/007-connect-to-signal/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/007-connect-to-signal/spec.md`. List failures and skipped checks with reasons.
 - [X] T021 Use `specs/007-connect-to-signal/quickstart.md` to measure all 200 restorations, idle CPU during a one-hour outage and shutdown in every state. Reserve real linked-account evidence for 008.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Drive the connection through the simulated service for timing and stop tests. Coordinate shared daemon changes with 006 if they overlap.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `connection.rs` | T006 in `restorations.rs` |
-| US2 | T010 in `connection.rs` | T011 in `restorations.rs` |
-| US3 | T015 in `stopping.rs` | T016 in `restorations.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Stay connected). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

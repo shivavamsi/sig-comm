@@ -212,54 +212,68 @@ for stopped in queued collected; do
     expect 3 "discarded: more than a day without an accepted send or a successful collection" reconcile
 done
 
-# The run itself, against a stand-in for the command.
+# The run itself, against a stand-in for the command. As with sig-comm, a text reaches only what is
+# connected when it arrives, so `inbox` never has one.
 cat > "$temp/sig-comm" <<'STUB'
 #!/usr/bin/env bash
 case $1 in
-    send)
-        if [[ -n ${LONG_RUN_STUB_SEND-} && $3 != "test 1" ]]; then
-            echo "$LONG_RUN_STUB_SEND" >&2
-            exit 1
+    chat)
+        if [[ -n ${LONG_RUN_STUB_DOWN-} ]]; then
+            echo "sig-comm: sig-comm cannot be reached" >&2
+            exit 3
         fi
-        echo "queued s-${3#test }"
-        ;;
-    inbox)
-        [[ -z ${LONG_RUN_STUB_EMPTY-} ]] || exit 0
-        number=$(cat "$LONG_RUN_STUB/count" 2>/dev/null || echo 0)
-        number=$((number + 1))
-        echo "$number" > "$LONG_RUN_STUB/count"
-        echo "sent s-$number (1 of 1 parts)"
-        echo "[alex] 2027-01-01 10:00:00 alex: test $number"
-        echo "[alex] 2027-01-01 10:00:00 alex: private words"
+        while IFS= read -r line; do
+            [[ -n $line ]] || continue
+            number=${line#test }
+            if [[ -n ${LONG_RUN_STUB_ANSWER-} && $number == 2 ]]; then
+                echo "$LONG_RUN_STUB_ANSWER" >&2
+                [[ $LONG_RUN_STUB_ANSWER == "Not sent: "* ]] && continue
+                exit 1
+            fi
+            echo "queued s-$number"
+            [[ -z ${LONG_RUN_STUB_EMPTY-} ]] || continue
+            echo "sent s-$number (1 of 1 parts)"
+            echo "[alex] 2027-01-01 10:00:00 alex: test $number"
+            echo "[alex] 2027-01-01 10:00:00 alex: private words"
+        done
         ;;
 esac
 STUB
 chmod 755 "$temp/sig-comm"
+# A run of the script against it, for so many seconds, into the folder of that name.
+ran() {
+    SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=$2 LONG_RUN_EVERY=1 \
+        bash scripts/long-run.sh run "$temp/$1" alex > /dev/null 2> "$temp/$1.said"
+}
+logged() {
+    grep -q " $2\$" "$temp/$1/log" || fail "no '$2' in: $(cat "$temp/$1/log")"
+}
 rm -rf "$temp/run"
-LONG_RUN_STUB=$temp SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=3 LONG_RUN_EVERY=1 \
-    bash scripts/long-run.sh run "$temp/run" alex > /dev/null
+ran run 5
 for entry in "queued 1 s-1" "result 1 sent" "received 1" "queued 2 s-2"; do
-    grep -q " $entry\$" "$temp/run/log" || fail "no '$entry' in: $(cat "$temp/run/log")"
+    logged run "$entry"
 done
 ! grep -q "private\|alex" "$temp/run/log" || fail "the log keeps what it must not"
-# The end of a run is on record even when the last look finds nothing.
-LONG_RUN_STUB=$temp LONG_RUN_STUB_EMPTY=1 SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=3 \
-    LONG_RUN_EVERY=1 bash scripts/long-run.sh run "$temp/quiet" alex > /dev/null
+# The end of a run is on record even when nothing was ever shown.
+LONG_RUN_STUB_EMPTY=1 ran quiet 5
 [ "$(tail -n 1 "$temp/quiet/log" | cut -d' ' -f2-)" = "completed -" ] ||
     fail "the end is not on record: $(cat "$temp/quiet/log")"
-awk 'NR == 1 { first = $1 } END { exit !($1 - first >= 3) }' "$temp/quiet/log" ||
+awk 'NR == 1 { first = $1 } END { exit !($1 - first >= 5) }' "$temp/quiet/log" ||
     fail "the log ends early: $(cat "$temp/quiet/log")"
-grep -q " collected -$" "$temp/quiet/log" || fail "an empty inbox is not on record"
-# A refusal stays one even when its reason has the word of a lost answer.
-answered() {
-    rm -rf "$temp/answered"
-    LONG_RUN_STUB=$temp LONG_RUN_STUB_SEND=$1 SIG_COMM=$temp/sig-comm LONG_RUN_SECONDS=3 \
-        LONG_RUN_EVERY=1 bash scripts/long-run.sh run "$temp/answered" alex > /dev/null
-    grep -q " $2\$" "$temp/answered/log" || fail "no '$2' in: $(cat "$temp/answered/log")"
-}
-answered "sig-comm: the answer was lost, so the outcome is unknown. It may have been sent." \
-    "send-unknown 2 -"
-answered "sig-comm: refused: unknown_method" "refused 2 -"
+# A refused text is on record, and the chat goes on.
+LONG_RUN_STUB_ANSWER="Not sent: unknown_method" ran refused 6
+logged refused "refused 2 -"
+logged refused "queued 3 s-3"
+# After a lost answer the chat is opened again. The number that may have been sent is not reused.
+LONG_RUN_STUB_ANSWER="sig-comm: the answer was lost, so the outcome is unknown." ran lost 9
+logged lost "typed 2 -"
+logged lost "unreachable -"
+logged lost "queued 3 s-3"
+! grep -q " \(queued\|refused\) 2 " "$temp/lost/log" || fail "a lost answer counts as an answer"
+grep -q "outcome is unknown" "$temp/lost.said" || fail "why the chat ended is not said"
+# A chat that cannot be opened takes no number.
+LONG_RUN_STUB_DOWN=1 ran down 4
+! grep -q " typed " "$temp/down/log" || fail "a number went to no chat: $(cat "$temp/down/log")"
 bash scripts/long-run.sh note "$temp/run" "lid closed for an hour"
 grep -q " note - lid closed for an hour$" "$temp/run/log" || fail "the note is not there"
 
@@ -276,23 +290,16 @@ steps=$(awk '/^## Report/ { on = 1 } on && /^\|/ { rows++ } END { print rows - 2
 complete_report() {
     echo "| Case | What | Result | Date | Owner | Evidence |"
     echo "| --- | --- | --- | --- | --- | --- |"
-    for id in $requirements $(seq -f 'C-%g' 1 "$cases") $(seq -f 'Q-%g' 1 "$steps"); do
+    for id in $requirements $(seq -f 'C-%g' 1 "$cases") $(seq -f 'Q-%g' 1 "$steps") \
+        G-1 G-2 G-3 G-4 G-5; do
         echo "| $id | something | Passed | 2027-01-05 | the owner | [run](m3.md) |"
     done
     echo
     echo "Owner review: accepted by the owner on 2027-01-06"
 }
 
-groups_report() {
-    echo "| Case | What | Result | Date | Owner | Evidence |"
-    echo "| --- | --- | --- | --- | --- | --- |"
-    for id in G-1 G-2 G-3 G-4 G-5; do
-        echo "| $id | something | Passed | 2027-01-05 | the owner | [run](m4.md) |"
-    done
-}
-
 report() {
-    bash scripts/check-evidence.sh "$temp/report.md" "$temp/groups.md"
+    bash scripts/check-evidence.sh "$temp/report.md"
 }
 
 # Changes the complete report with a `sed` script and expects the release refused.
@@ -303,16 +310,11 @@ release: not approved" report
 }
 
 complete_report > "$temp/report.md"
-groups_report > "$temp/groups.md"
 expect 0 "release: approved" report
-# The M3 record alone approves nothing while a proof with a real group is missing.
-for change in '/^| G-5 /d:G-5 has no entry' 's/^\(| G-5 | something | \)Passed/\1Not run/:G-5 is not run' \
-    's/^\(| G-2 | something | \)Passed/\1Excluded/:G-2 may not be excluded'; do
-    groups_report | sed "${change%:*}" > "$temp/groups.md"
-    expect 1 "${change##*:}
-release: not approved" report
-done
-groups_report > "$temp/groups.md"
+# Each proof with a real group is needed as much as any other row.
+refuses '/^| G-5 /d' "G-5 has no entry"
+refuses 's/^\(| G-5 | something | \)Passed/\1Not run/' "G-5 is not run"
+refuses 's/^\(| G-2 | something | \)Passed/\1Excluded/' "G-2 may not be excluded"
 # Nothing can be left out, the group case included.
 refuses 's/| Passed |/| Excluded |/' "NF-1 may not be excluded"
 for id in PF-2 RS-8 NF-3 SL-2 C-3 C-9 C-11 Q-7; do

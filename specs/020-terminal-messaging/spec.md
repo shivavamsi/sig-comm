@@ -1,19 +1,17 @@
 # Feature Specification: Terminal Messaging
 
-**Feature Branch**: `feature/020-terminal-messaging` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Let the operator read and send Signal messages from the terminal without installing another app.
 
-**Scope check**: Part 20 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 20 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [017-format-messages](../017-format-messages/spec.md),
 [019-report-health](../019-report-health/spec.md). Completes M2 by exercising trust, delivery, sending and
 health together.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Chat from the terminal (Priority: P1)
 
@@ -74,7 +72,7 @@ The operator or a script sends one text and sees that it was queued.
 - The chat is assigned to another app that is offline.
 - Standard input is empty or too large.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -98,7 +96,7 @@ The operator or a script sends one text and sees that it was queued.
 - **FR-013**: Documentation MUST explain running under the assigned account, shell history, terminal
   scrollback and possible replays.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: CLI-1, CLI-2, CLI-3, CLI-4
 - **Trust boundaries**: The terminal is an app like any other. Received text and names are untrusted.
@@ -112,7 +110,7 @@ The operator or a script sends one text and sees that it was queued.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

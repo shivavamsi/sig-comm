@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
-# Refuses a release whose evidence index or group record has a missing, missed, simulated, unrun or
-# excluded case, or holds what evidence must not hold. Ends with 0 only when the release may be
-# approved.
-# usage: scripts/check-evidence.sh [report [group-record]]
+# Refuses a release whose record has a missing, missed, simulated, unrun or excluded case, or holds
+# what evidence must not hold. Ends with 0 only when the release may be approved.
+# usage: scripts/check-evidence.sh [record]
 set -eu
-report=${1:-}
-groups=${2:-}
-case $report in /* | "") ;; *) report=$PWD/$report ;; esac
-case $groups in /* | "") ;; *) groups=$PWD/$groups ;; esac
+record=${1:-}
+case $record in /* | "") ;; *) record=$PWD/$record ;; esac
 cd "$(dirname "$0")/.."
-report=${report:-docs/evidence/m3.md}
-groups=${groups:-docs/evidence/m4.md}
+record=${record:-docs/validation.md}
 
 requirements="PF-2 RS-1 RS-2 RS-3 RS-4 RS-5 RS-6 RS-7 RS-8 RS-9 NF-1 NF-2 NF-3 NF-4 NF-5 NF-6 NF-7 \
 NF-8 SL-1 SL-2"
@@ -21,7 +17,7 @@ steps=$(awk '/^## Report/ { on = 1 } on && /^\|/ { rows++ } END { print rows - 2
     specs/023-verify-service-release/quickstart.md)
 for number in $(seq 1 "$cases"); do requirements+=" C-$number"; done
 for number in $(seq 1 "$steps"); do requirements+=" Q-$number"; done
-# What only a real group can prove, kept in the group record.
+# What only a real group can prove.
 requirements+=" G-1 G-2 G-3 G-4 G-5"
 
 awk -F '|' -v requirements="$requirements" '
@@ -65,4 +61,4 @@ END {
     if (!reviewed) problem("there is no owner review")
     print "release: " (problems ? "not approved (" problems " problems)" : "approved")
     exit problems > 0
-}' "$report" "$groups"
+}' "$record"

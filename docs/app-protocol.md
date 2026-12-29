@@ -183,7 +183,7 @@ message follows when Signal answers. [The app guide](app-guide.md) says what an 
 `hello` answers with the health. After that sig-comm sends a `health` notification when `ready`, the
 connection, `blocked_chats` or the warnings change, at most once every five seconds. It compares with what it last told you,
 so changes in between are combined and one that is undone in between is not told. Changed counts alone send
-nothing; ask with `health` when you need them.
+nothing. Request `health` when you need them.
 
 Reasons in `blocked_chats` are `suspended`, `timer_active`, `timer_unknown`, `membership_unconfirmed`,
 `audience_changed` and `left_group`. Reasons in `discarded` are `rate_limited`, `text_too_large`,

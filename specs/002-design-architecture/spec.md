@@ -1,18 +1,16 @@
 # Feature Specification: Architecture and Threat Model
 
-**Feature Branch**: `feature/002-design-architecture` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Design documented. Linux validation pending.
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Agree how sig-comm is divided, who may trust whom, and which threats each part must stop, before
 code exists.
 
-**Scope check**: Part 2 of 25 in the [implementation order](../README.md). Milestone: Foundation. Depends
+**Scope check**: Part 2 of 25 in the [specification index](../README.md). Milestone: Foundation. Depends
 on: none. Produces documents and validation scripts only.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Know which part owns what (Priority: P1)
 
@@ -69,7 +67,7 @@ consequences.
 - A mitigation depends on the operating system and differs on Linux.
 - An official Signal component cannot support a planned boundary.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -89,7 +87,7 @@ consequences.
   fault, the administrator path and message format handling.
 - **FR-010**: Each decision record MUST include the options rejected and why.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: PF-1, baseline sections 3 and 6
 - **Trust boundaries**: Signal's servers, message senders, group members, local apps, ordinary computer
@@ -104,7 +102,7 @@ consequences.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

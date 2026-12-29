@@ -1,10 +1,13 @@
 # Tasks: Build-Ready Empty Project
 
-**Foundation** · PF-2 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [quickstart.md](quickstart.md)
+**Foundation** · PF-2 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [001](../001-setup-dev-env/tasks.md), [002](../002-design-architecture/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [001](../001-setup-dev-env/tasks.md), [002](../002-design-architecture/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -16,17 +19,17 @@
 - [X] T003 Write release overflow and forbidden unsafe probes in `scripts/tests/check-test.sh` using disposable copies.
 - [X] T004 After observing failure set up `Cargo.toml` with edition 2024, rust-version 1.100.1, shared lints, unwind and overflow checks.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `bash scripts/tests/check-test.sh` and `bash scripts/tests/workspace-test.sh`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `bash scripts/tests/check-test.sh` and `bash scripts/tests/workspace-test.sh`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Build and test a fresh copy (Priority: P1) — MVP
+## Phase 3: User Story 1 - Build and test a fresh copy (Priority: P1)
 
-**Goal** — A contributor builds the project and runs its tests from a fresh copy without extra steps.
+**Goal** A contributor builds the project and runs its tests from a fresh copy without extra steps.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-007, FR-011
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-007, FR-011
 
-**Independent test** — Copy the project to a clean folder on each platform, build it and run the tests.
+**Independent test** Copy the project to a clean folder on each platform, build it and run the tests.
 
 ### Tests for User Story 1
 
@@ -41,11 +44,11 @@
 
 ## Phase 4: User Story 2 - Run every check with one command (Priority: P1)
 
-**Goal** — A contributor runs one command and sees which checks passed, failed or were skipped.
+**Goal** A contributor runs one command and sees which checks passed, failed or were skipped.
 
-**Requirements** — FR-005, FR-006, FR-012
+**Requirements** FR-005, FR-006, FR-012
 
-**Independent test** — Introduce one formatting, lint, test and dependency problem in turn. Each must fail the command.
+**Independent test** Introduce one formatting, lint, test and dependency problem in turn. Each must fail the command.
 
 ### Tests for User Story 2
 
@@ -61,11 +64,11 @@
 
 ## Phase 5: User Story 3 - Have every change checked automatically (Priority: P2)
 
-**Goal** — Each proposed change is checked on macOS and Linux without anyone remembering to do it.
+**Goal** Each proposed change is checked on macOS and Linux without anyone remembering to do it.
 
-**Requirements** — FR-008, FR-009, FR-010
+**Requirements** FR-008, FR-009, FR-010
 
-**Independent test** — Propose a change that fails on one platform and confirm that it is reported. The owner handles any proposed change on the hosting service. Use a local fault fixture for agent-run checks.
+**Independent test** Propose a change that fails on one platform and confirm that it is reported. The owner handles any proposed change on the hosting service. Use a local fault fixture for agent-run checks.
 
 ### Tests for User Story 3
 
@@ -83,22 +86,8 @@
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/003-build-empty-project/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/003-build-empty-project/spec.md`. List failures and skipped checks with reasons.
 - [ ] T022 Time `scripts/check.sh` on a ready clean copy on both platforms. Require under ten minutes, a stable lockfile and evidence that every injected fault is detected.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use the locked build as the input to the combined check and run that same check in CI.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `check-test.sh` | T006 in `workspace-test.sh` |
-| US2 | T010 in `check-test.sh` | T011 in `workspace-test.sh` |
-| US3 | T016 in `check-test.sh` | T017 in `workspace-test.sh` |
-
-## Implementation Strategy
-
-Start with US1 (Build and test a fresh copy). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

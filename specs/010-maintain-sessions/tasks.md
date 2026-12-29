@@ -1,10 +1,13 @@
 # Tasks: Encryption Session Maintenance
 
-**M1 Direct messages** · SP-1, SP-3, SP-4 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · SP-1, SP-3, SP-4 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [009](../009-setup-trust/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [009](../009-setup-trust/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -16,17 +19,17 @@
 - [X] T003 Test rollback on a failed record write and a dropped reply in `crates/store/tests/protocol.rs`.
 - [X] T004 Define `crates/core/src/protocol_records.rs` and implement opaque link and device scoped operations in `crates/store/src/protocol.rs` inside the current state transaction.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test maintenance` and `cargo test --locked --workspace --test mixed_operations`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test maintenance` and `cargo test --locked --workspace --test mixed_operations`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Keep working over time (Priority: P1) — MVP
+## Phase 3: User Story 1 - Keep working over time (Priority: P1)
 
-**Goal** — The daemon supplies and renews its keys and the operator notices nothing.
+**Goal** The daemon supplies and renews its keys and the operator notices nothing.
 
-**Requirements** — FR-001, FR-002, FR-007, FR-008, FR-009
+**Requirements** FR-001, FR-002, FR-007, FR-008, FR-009
 
-**Independent test** — Use up one-time keys and move time forward, then confirm that they are refilled and renewed.
+**Independent test** Use up one-time keys and move time forward, then confirm that they are refilled and renewed.
 
 ### Tests for User Story 1
 
@@ -41,11 +44,11 @@
 
 ## Phase 4: User Story 2 - Recover from a broken session (Priority: P1)
 
-**Goal** — A trusted contact's message cannot be read, and the daemon attempts a limited repair without affecting others.
+**Goal** A trusted contact's message cannot be read, and the daemon attempts a limited repair without affecting others.
 
-**Requirements** — FR-003, FR-004, FR-005, FR-006
+**Requirements** FR-003, FR-004, FR-005, FR-006
 
-**Independent test** — Break one session and send from several contacts.
+**Independent test** Break one session and send from several contacts.
 
 ### Tests for User Story 2
 
@@ -60,11 +63,11 @@
 
 ## Phase 5: User Story 3 - Follow device changes (Priority: P2)
 
-**Goal** — A contact adds or removes a device and messages continue correctly.
+**Goal** A contact adds or removes a device and messages continue correctly.
 
-**Requirements** — FR-010, FR-011
+**Requirements** FR-010, FR-011
 
-**Independent test** — Add and remove devices on a test contact.
+**Independent test** Add and remove devices on a test contact.
 
 ### Tests for User Story 3
 
@@ -81,7 +84,7 @@
 
 - [X] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Ensure hostile input cannot trigger unbounded repair, lose uploaded keys or mutate shared records concurrently.
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/010-maintain-sessions/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/010-maintain-sessions/spec.md`. List failures and skipped checks with reasons.
-- [X] T022 Benchmark 10,000 mixed operations under `specs/010-maintain-sessions/quickstart.md` and record the key schedule, session retention and protocol time excluding disk against the 10 ms target in `docs/evidence/m1.md`. Measure session, sender key and prekey record sizes with the pinned libsignal, update R7 in `specs/005-setup-storage/research.md` and report to the project owner, before 024 starts, how much of the 50 MB remains at the contact and group limits.
+- [X] T022 Benchmark 10,000 mixed operations under `specs/010-maintain-sessions/quickstart.md` and record the key schedule, session retention and protocol time excluding disk against the 10 ms target in `docs/validation.md`. Measure session, sender key and prekey record sizes with the pinned libsignal, update R7 in `specs/005-setup-storage/research.md` and report to the project owner, before 024 starts, how much of the 50 MB remains at the contact and group limits.
 
 ## Still open
 
@@ -94,22 +97,8 @@
 - T016: libsignal keeps the current session and three older ones, not four. A session over 160 KiB is
   dropped ([005 research R7](../005-setup-storage/research.md#r7-estimate-at-the-limits)).
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Seed maintenance records for recovery and device-change tests. Keep repair and device sync subject to the same trust checks.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `maintenance.rs` | T006 in `mixed_operations.rs` |
-| US2 | T010 in `maintenance.rs` | T011 in `mixed_operations.rs` |
-| US3 | T015 in `maintenance.rs` | T016 in `mixed_operations.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Keep working over time). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

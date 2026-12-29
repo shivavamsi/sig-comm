@@ -72,8 +72,8 @@ Dedicated phone and linked devices
 
 ## Crates and dependencies
 
-A **crate** is a unit of Rust code that the compiler builds separately. Think
-of the seven crates as project components. Five supply libraries. The other two,
+A **crate** is a unit of Rust code that the compiler builds separately. The
+project has seven crates. Five supply libraries. The other two,
 `daemon` and `cli`, build the programs described above. A library runs inside the
 program that uses it and needs no separate installation or network connection.
 
@@ -96,8 +96,8 @@ also applies to tests, apart from test tools.
 | `cli` | Terminal and administrator commands. Builds `sig-comm` | `core`, `contract`, `platform`, `clap`, `qrcode`, `sha2` |
 
 Separate crates let the build reject forbidden connections. With modules inside
-one crate, reviewers would have to catch those mistakes. This matters when an
-administrator runs the CLI as **root**, the most privileged local account.
+one crate, reviewers would have to catch those mistakes. An administrator runs the
+CLI as **root**, the most privileged local account.
 The CLI contains neither SQLite nor Signal's encryption library, `libsignal`.
 It asks the daemon to perform operations without opening the account database.
 
@@ -129,7 +129,7 @@ data once.
 ## Requirement owners
 
 Each [requirement](requirements.md) has one component responsible for enforcing
-it. The [implementation order](../specs/README.md) identifies the spec that
+it. The [specification index](../specs/README.md) identifies the spec that
 delivers it. For example, SP-2 requires the encryption session and message to
 be saved together. The `signal` component supplies the updated session and
 `daemon` acknowledges receipt, but `store` ensures both changes succeed or

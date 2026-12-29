@@ -1,18 +1,19 @@
 # Tasks: Accept Sends from Apps
 
-**M2 Apps and terminal** · OUT-1, OUT-2, OUT-3, OUT-4, OUT-7 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · OUT-1, OUT-2, OUT-3, OUT-4, OUT-7 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [012](../012-send-direct-messages/tasks.md), [015](../015-deliver-to-apps/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [012](../012-send-direct-messages/tasks.md), [015](../015-deliver-to-apps/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 015. M2 confirms the 24-hour period with an app.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/016-accept-app-sends/spec.md` and `specs/016-accept-app-sends/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/016-accept-app-sends/spec.md` and `specs/016-accept-app-sends/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [X] T002 Check the 012 submission states and 015 result ownership against `specs/013-define-message-contract/contracts/app-protocol.md`. Keep one 2,048-byte part until 017.
 
 ## Phase 2: Foundation (blocking)
@@ -21,17 +22,17 @@ Use isolated tests until deduplication, scope checks, rate limits and retry dela
 
 - [X] T003 Build a failing two-app acceptance fixture in `crates/daemon/tests/send_admission.rs` with controlled time, one unacknowledged quote, a dropped IPC answer and independently controllable Signal responses.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test send_requests` and `cargo test --locked --workspace --test send_admission`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test send_requests` and `cargo test --locked --workspace --test send_admission`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Send from an app (Priority: P1) — MVP
+## Phase 3: User Story 1 - Send from an app (Priority: P1)
 
-**Goal** — An app sends a text to one of its chats and receives an ID and later one final result.
+**Goal** An app sends a text to one of its chats and receives an ID and later one final result.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-010, FR-011
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-010, FR-011
 
-**Independent test** — Send a reply and a new notification from a test app.
+**Independent test** Send a reply and a new notification from a test app.
 
 ### Tests for User Story 1
 
@@ -47,11 +48,11 @@ Use isolated tests until deduplication, scope checks, rate limits and retry dela
 
 ## Phase 4: User Story 2 - Repeat safely after a lost answer (Priority: P1)
 
-**Goal** — An app that did not receive an answer repeats its request and does not cause a second message.
+**Goal** An app that did not receive an answer repeats its request and does not cause a second message.
 
-**Requirements** — FR-006, FR-007, FR-008, FR-009
+**Requirements** FR-006, FR-007, FR-008, FR-009
 
-**Independent test** — Drop the answer, repeat the request and count messages at the recipient.
+**Independent test** Drop the answer, repeat the request and count messages at the recipient.
 
 ### Tests for User Story 2
 
@@ -65,11 +66,11 @@ Use isolated tests until deduplication, scope checks, rate limits and retry dela
 
 ## Phase 5: User Story 3 - Prevent flooding (Priority: P2)
 
-**Goal** — Sends from all apps are paced fairly and stay within a global limit.
+**Goal** Sends from all apps are paced fairly and stay within a global limit.
 
-**Requirements** — FR-012, FR-013, FR-014
+**Requirements** FR-012, FR-013, FR-014
 
-**Independent test** — Send at and above the limits from two apps.
+**Independent test** Send at and above the limits from two apps.
 
 ### Tests for User Story 3
 
@@ -86,24 +87,10 @@ Use isolated tests until deduplication, scope checks, rate limits and retry dela
 
 - [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify ownership, quote lifetime, lost-response deduplication and full-queue behavior across restart.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/016-accept-app-sends/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/016-accept-app-sends/spec.md`. List failures and skipped checks with reasons.
-- [ ] T021 Measure durable admission below 15 ms p99 using `specs/016-accept-app-sends/quickstart.md`. Verify the 24-hour client ID rule with an integrating app and record results in `docs/evidence/m2.md`.
+- [ ] T021 Measure durable admission below 15 ms p99 using `specs/016-accept-app-sends/quickstart.md`. Verify the 24-hour client ID rule with an integrating app and record results in `docs/validation.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use the durable acceptance record to test duplicate requests. Drive scheduling with separately seeded queues and controlled time.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `send_requests.rs` | T005 in `send_admission.rs` |
-| US2 | T010 in `send_requests.rs` | T011 in `send_admission.rs` |
-| US3 | T014 in `send_requests.rs` | T015 in `send_admission.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Send from an app). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

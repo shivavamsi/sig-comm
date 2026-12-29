@@ -1,19 +1,17 @@
 # Feature Specification: Service Release Verification
 
-**Feature Branch**: `feature/023-verify-service-release` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Prove that the installed service meets its speed, memory and reliability promises before it is
 relied upon.
 
-**Scope check**: Part 23 of 25 in the [implementation order](../README.md). Milestone: M3 macOS service.
+**Scope check**: Part 23 of 25 in the [specification index](../README.md). Milestone: M3 macOS service.
 Depends on: [022-upgrade-safely](../022-upgrade-safely/spec.md). Adds measurements and evidence. Problems
 found are fixed in the spec that owns the behavior.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Prove that it is lightweight (Priority: P1)
 
@@ -68,7 +66,7 @@ The project owner reviews one record and accepts or rejects the release.
 - The test account is limited or suspended by Signal.
 - The computer updates its operating system during the seven days.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -88,7 +86,7 @@ The project owner reviews one record and accepts or rejects the release.
 - **FR-010**: A missed budget MUST be reported and may change only by an explicit decision of the project
   owner.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: NF-1, NF-2, NF-3
 - **Trust boundaries**: Verification uses a test account and consenting contacts. Evidence is reviewed by
@@ -102,7 +100,7 @@ The project owner reviews one record and accepts or rejects the release.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

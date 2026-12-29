@@ -1,32 +1,35 @@
 # Tasks: Send Direct Messages
 
-**M1 Direct messages** · OUT-5 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · OUT-5 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [011](../011-receive-direct-messages/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [011](../011-receive-direct-messages/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
 - [X] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/012-send-direct-messages/spec.md` and `specs/012-send-direct-messages/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [X] T002 Check `specs/012-send-direct-messages/research.md` against the pinned submission API. Follow the confirmed refusal for unknown timers in FR-010. Record all R1 answer classes in `docs/evidence/m1.md` before allowing network submission.
+- [X] T002 Check `specs/012-send-direct-messages/research.md` against the pinned submission API. Follow the confirmed refusal for unknown timers in FR-010. Record all R1 answer classes in `docs/validation.md` before allowing network submission.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Write generated part-state transitions in `crates/core/tests/send_state.rs`.
 - [X] T004 Define send, ordered part and final result states in `crates/core/src/send_state.rs` with immutable link, approval, chat and original timestamps.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test submission` and `cargo test --locked --workspace --test sending_interruptions`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test submission` and `cargo test --locked --workspace --test sending_interruptions`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Know the result of a send (Priority: P1) — MVP
+## Phase 3: User Story 1 - Know the result of a send (Priority: P1)
 
-**Goal** — Every accepted send ends with one clear result: sent, failed or unknown.
+**Goal** Every accepted send ends with one clear result: sent, failed or unknown.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-007, FR-008, FR-009, FR-010, FR-011
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-007, FR-008, FR-009, FR-010, FR-011
 
-**Independent test** — Fail the connection at each step of a send and compare the result with what Signal received.
+**Independent test** Fail the connection at each step of a send and compare the result with what Signal received.
 
 ### Tests for User Story 1
 
@@ -42,11 +45,11 @@
 
 ## Phase 4: User Story 2 - Never send twice by guessing (Priority: P1)
 
-**Goal** — When the answer from Signal is lost, the daemon stops and reports `unknown`.
+**Goal** When the answer from Signal is lost, the daemon stops and reports `unknown`.
 
-**Requirements** — FR-005, FR-006, FR-008, FR-009
+**Requirements** FR-005, FR-006, FR-008, FR-009
 
-**Independent test** — Lose the answer halfway through a send with several parts and restart.
+**Independent test** Lose the answer halfway through a send with several parts and restart.
 
 ### Tests for User Story 2
 
@@ -60,11 +63,11 @@
 
 ## Phase 5: User Story 3 - Keep other devices in step (Priority: P3)
 
-**Goal** — A message sent by the daemon appears on the account's phone.
+**Goal** A message sent by the daemon appears on the account's phone.
 
-**Requirements** — FR-007, FR-009, FR-011
+**Requirements** FR-007, FR-009, FR-011
 
-**Independent test** — Send a text and check the phone.
+**Independent test** Send a text and check the phone.
 
 ### Tests for User Story 3
 
@@ -80,24 +83,10 @@
 
 - [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check every uncertain outcome and recheck authorization at handoff. Document metadata visible on the authenticated connection.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/012-send-direct-messages/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/012-send-direct-messages/spec.md`. List failures and skipped checks with reasons.
-- [ ] T021 Finish `docs/evidence/m1.md` with official direct exchange, device sync, early RSS and CPU, wake timing, submission costs, stable identifiers, key maintenance and redelivery observations. Review 013–025 against these results before M2.
+- [ ] T021 Finish `docs/validation.md` with official direct exchange, device sync, early RSS and CPU, wake timing, submission costs, stable identifiers, key maintenance and redelivery observations. Review 013–025 against these results before M2.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use recorded attempts to test restart. Simulate device sync independently of the final send outcome.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `submission.rs` | T006 in `sending_interruptions.rs` |
-| US2 | T011 in `submission.rs` | T012 in `sending_interruptions.rs` |
-| US3 | T015 in `submission.rs` | T016 in `sending_interruptions.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Know the result of a send). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

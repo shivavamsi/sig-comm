@@ -1,31 +1,34 @@
 # Tasks: Receive Direct Messages
 
-**M1 Direct messages** · SP-2, IN-3, IN-4, IN-6 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · SP-2, IN-3, IN-4, IN-6 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [009](../009-setup-trust/tasks.md), [010](../010-maintain-sessions/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [009](../009-setup-trust/tasks.md), [010](../010-maintain-sessions/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
 - [X] T001 Verify prerequisites in `specs/README.md`. Verify the Foundation gate in `docs/dependencies.md`. Check `specs/011-receive-direct-messages/spec.md` and `specs/011-receive-direct-messages/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Confirm the official message ID, envelope sizes and supported text forms from `specs/011-receive-direct-messages/research.md` against the pins. Follow the confirmed IN-6 rule for attached continuations above 2,048 bytes. Record the observed behavior in `docs/evidence/m1.md`.
+- [ ] T002 Confirm the official message ID, envelope sizes and supported text forms from `specs/011-receive-direct-messages/research.md` against the pins. Follow the confirmed IN-6 rule for attached continuations above 2,048 bytes. Record the observed behavior in `docs/validation.md`.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Write malformed-envelope properties in `crates/signal/tests/envelope.rs` before implementing `crates/signal/src/envelope.rs`. Bound size at 256 KiB, reject missing server IDs and excessive nesting, and keep unsupported content denied by default.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test content`, then repeat with `--test duplicates` and `--test receiving_forced_stops`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test content`, then repeat with `--test duplicates` and `--test receiving_forced_stops`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Receive a trusted message (Priority: P1) — MVP
+## Phase 3: User Story 1 - Receive a trusted message (Priority: P1)
 
-**Goal** — A trusted contact sends a text and it is saved for its app, even if the daemon stops at the worst moment.
+**Goal** A trusted contact sends a text and it is saved for its app, even if the daemon stops at the worst moment.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007
 
-**Independent test** — Stop the daemon before and after saving and confirming, then compare the results.
+**Independent test** Stop the daemon before and after saving and confirming, then compare the results.
 
 ### Tests for User Story 1
 
@@ -41,11 +44,11 @@
 
 ## Phase 4: User Story 2 - Limit floods (Priority: P1)
 
-**Goal** — One sender cannot overwhelm the operator or the computer.
+**Goal** One sender cannot overwhelm the operator or the computer.
 
-**Requirements** — FR-008, FR-009, FR-010
+**Requirements** FR-008, FR-009, FR-010
 
-**Independent test** — Send messages at and just above each limit. Use standalone synthetic text for the 65,536-byte boundary. Test attachment-backed continuations separately under US3.
+**Independent test** Send messages at and just above each limit. Use standalone synthetic text for the 65,536-byte boundary. Test attachment-backed continuations separately under US3.
 
 ### Tests for User Story 2
 
@@ -60,11 +63,11 @@
 
 ## Phase 5: User Story 3 - Ignore everything else (Priority: P2)
 
-**Goal** — Only plain, standalone texts create events.
+**Goal** Only plain, standalone texts create events.
 
-**Requirements** — FR-011, FR-012
+**Requirements** FR-011, FR-012
 
-**Independent test** — Send every unsupported kind of content.
+**Independent test** Send every unsupported kind of content.
 
 ### Tests for User Story 3
 
@@ -80,24 +83,10 @@
 
 - [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Trace duplicate suppression, hostile parsing, storage pressure and commit-before-acknowledgement through crash cases.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/011-receive-direct-messages/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/011-receive-direct-messages/spec.md`. List failures and skipped checks with reasons.
-- [X] T021 Record measured receipt-to-acknowledgement latency against 30 ms, duplicate budget, ID collision observations, withheld acknowledgements and impact on unrelated traffic in `docs/evidence/m1.md`. Separate simulation from official app observations.
+- [X] T021 Record measured receipt-to-acknowledgement latency against 30 ms, duplicate budget, ID collision observations, withheld acknowledgements and impact on unrelated traffic in `docs/validation.md`. Separate simulation from official app observations.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use the trusted-message fixture for overload tests. Keep unsupported content closed from the first increment and exercise the full refusal matrix in US3.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `duplicates.rs` | T005 in `receiving_forced_stops.rs` |
-| US2 | T010 in `content.rs` | T011 in `receiving_forced_stops.rs` |
-| US3 | T015 in `content.rs` | T016 in `receiving_forced_stops.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Receive a trusted message). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

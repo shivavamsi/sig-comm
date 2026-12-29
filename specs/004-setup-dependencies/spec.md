@@ -1,15 +1,13 @@
 # Feature Specification: Vetted Dependencies
 
-**Feature Branch**: `feature/004-setup-dependencies` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Add the official Signal components and the few other libraries sig-comm needs, pinned, vetted and
 checked automatically.
 
-**Scope check**: Part 4 of 25 in the [implementation order](../README.md). Milestone: Foundation. Depends
+**Scope check**: Part 4 of 25 in the [specification index](../README.md). Milestone: Foundation. Depends
 on: [003-build-empty-project](../003-build-empty-project/spec.md). Adds only what the next specs need. Later
 specs vet their own additions.
 
@@ -19,7 +17,7 @@ specs vet their own additions.
 
 - Q: Which releases must wait seven days before adoption? → A: All dependency releases, including official Signal components, except reviewed security fixes.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Build with official Signal components (Priority: P1)
 
@@ -81,7 +79,7 @@ The project owner reviews new official releases every month with a repeatable pr
 - An indirect dependency changes its license or source.
 - A security fix is newer than the usual waiting period.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -103,7 +101,7 @@ The project owner reviews new official releases every month with a repeatable pr
 - **FR-010**: The project's own license MUST be recorded as AGPL-3.0-only, with the full license text included.
   Dependencies whose licenses are incompatible with it MUST be refused.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: SP-5, baseline section 2
 - **Trust boundaries**: Dependency authors and hosting services are untrusted until reviewed. Signal's
@@ -115,7 +113,7 @@ The project owner reviews new official releases every month with a repeatable pr
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

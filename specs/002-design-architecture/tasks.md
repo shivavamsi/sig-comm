@@ -1,10 +1,13 @@
 # Tasks: Architecture and Threat Model
 
-**Foundation** · PF-1, baseline sections 3 and 6 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/component-boundaries.md](contracts/component-boundaries.md), [quickstart.md](quickstart.md)
+**Foundation** · PF-1, baseline sections 3 and 6 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — No earlier spec required. Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/component-boundaries.md](contracts/component-boundaries.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** No earlier spec required. Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -15,17 +18,17 @@
 
 - [X] T003 Create temporary-copy fixtures in `scripts/tests/check-traceability-test.sh` for missing, duplicate and unknown owners. Run them against the unfinished traceability checker before writing the ownership tables.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `bash scripts/tests/check-traceability-test.sh`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `bash scripts/tests/check-traceability-test.sh`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Know which part owns what (Priority: P1) — MVP
+## Phase 3: User Story 1 - Know which part owns what (Priority: P1)
 
-**Goal** — A reviewer can see each part of the system, its single responsibility and what it may depend on.
+**Goal** A reviewer can see each part of the system, its single responsibility and what it may depend on.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-008
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005, FR-008
 
-**Independent test** — Give a reviewer ten baseline requirements and ask which part owns each. Every answer matches the document.
+**Independent test** Give a reviewer ten baseline requirements and ask which part owns each. Every answer matches the document.
 
 ### Tests for User Story 1
 
@@ -39,11 +42,11 @@
 
 ## Phase 4: User Story 2 - See every threat and its proof (Priority: P1)
 
-**Goal** — A reviewer can follow each threat to its mitigation, the test that proves it and the spec that delivers it.
+**Goal** A reviewer can follow each threat to its mitigation, the test that proves it and the spec that delivers it.
 
-**Requirements** — FR-006, FR-007
+**Requirements** FR-006, FR-007
 
-**Independent test** — Trace every risk in baseline section 6 through the threat model.
+**Independent test** Trace every risk in baseline section 6 through the threat model.
 
 ### Tests for User Story 2
 
@@ -57,11 +60,11 @@
 
 ## Phase 5: User Story 3 - Understand costly decisions (Priority: P2)
 
-**Goal** — A future maintainer can see why each hard-to-reverse choice was made and what was rejected.
+**Goal** A future maintainer can see why each hard-to-reverse choice was made and what was rejected.
 
-**Requirements** — FR-009, FR-010
+**Requirements** FR-009, FR-010
 
-**Independent test** — Pick any recorded decision and confirm that it lists options, reasons and consequences.
+**Independent test** Pick any recorded decision and confirm that it lists options, reasons and consequences.
 
 ### Tests for User Story 3
 
@@ -79,16 +82,8 @@
 - [ ] T017 Run `scripts/check-traceability.sh` on macOS and Linux. Follow `specs/002-design-architecture/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/002-design-architecture/spec.md`. List failures and skipped checks with reasons.
 - [X] T018 Have a new reviewer trace ten randomly selected requirements and all seven baseline risks using `docs/architecture.md` and `docs/threat-model.md` within 60 minutes. Confirm that `README.md` still states that sig-comm is an unofficial client. Verify the seven-crate exception and rejected alternative against `specs/002-design-architecture/plan.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use US1’s component owners in the threat table, then check the decision records against both documents. This review can overlap 001.
-
-## Parallel Examples
-
-The stories share one test file, so write their tests in order. Spec 001 can proceed at the same time.
-
-## Implementation Strategy
-
-Start with US1 (Know which part owns what). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

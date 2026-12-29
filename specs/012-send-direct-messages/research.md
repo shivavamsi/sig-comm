@@ -11,11 +11,24 @@
   cannot exclude acceptance
 - **Alternatives considered**: Retrying after a server error could send twice
 - **As pinned**: An authenticated send has no "not authorized" answer. libsignal reports 401 and 403
-  as unexpected, so sig-comm treats them as uncertain. The classes are listed in
-  [M1 evidence](../../docs/evidence/m1.md#sending-012)
+  as unexpected, so sig-comm treats them as uncertain. The classes are listed below
 - **Channel**: libsignal would send this request over gRPC on the connection's HTTP/2 transport unless
   told otherwise. sig-comm sends it over the websocket, as every other request, so there is one path with
   one set of answers
+
+Read 2026-12-23 from libsignal at the pinned revision (`rust/net/chat/src/ws.rs` and `ws/messages.rs`):
+
+| Signal answers | libsignal reports | sig-comm does |
+| --- | --- | --- |
+| 200 | Success | Takes the part as accepted |
+| 404 | `ServiceIdNotFound` | Fails the send: `account_not_found` |
+| 409 or 410 | `MismatchedDevices` | Refreshes the device list and tries again |
+| 429 with `Retry-After` | `RetryLater` | Waits as asked, then tries again |
+| 428 with a challenge | `Challenge` | Holds all sending for the operator |
+| 5xx | `ServerSideError` | Stops the send: `unknown` |
+| Nothing in time | `Timeout` | Stops the send: `unknown` |
+| Connection lost | `Disconnected` | Stops the send: `unknown` |
+| 401, 403, 422, 429 without `Retry-After`, any other status, an answer it cannot read | `Unexpected` | Stops the send: `unknown` |
 
 ## R2. Several devices
 

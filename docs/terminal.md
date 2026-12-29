@@ -113,7 +113,7 @@ sig-comm chat alex
 
 Type one line and press Return to send it. Each nonempty line is a separate message, so
 take care when pasting. Type `/quit` on its own line to leave. Ctrl-D or Ctrl-C also ends
-the session. A received message saying `/quit` is just text. New texts for other chats skip this session.
+the session. A received `/quit` is displayed as text. This session receives new texts only for Alex.
 
 ### Watch all terminal chats
 

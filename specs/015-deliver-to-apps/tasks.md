@@ -1,35 +1,36 @@
 # Tasks: Message Delivery to Apps
 
-**M2 Apps and terminal** · IN-2, IPC-5 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · IN-2, IPC-5 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [011](../011-receive-direct-messages/tasks.md), [014](../014-connect-local-apps/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [011](../011-receive-direct-messages/tasks.md), [014](../014-connect-local-apps/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 014.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/015-deliver-to-apps/spec.md` and `specs/015-deliver-to-apps/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/015-deliver-to-apps/spec.md` and `specs/015-deliver-to-apps/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [X] T002 Confirm the 014 socket contract, caller isolation and ownership rules in `specs/015-deliver-to-apps/spec.md`. Compare message/result replay with `specs/013-define-message-contract/contracts/app-protocol.md`.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Write scoped replay fixtures in `crates/daemon/tests/replay_order.rs` with multiple chats, two apps, permanent assignment IDs, pending messages and synthetic send results. Verify the missing replay boundary fails first.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test delivery` and `cargo test --locked --workspace --test replay_order`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test delivery` and `cargo test --locked --workspace --test replay_order`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Receive messages after being away (Priority: P1) — MVP
+## Phase 3: User Story 1 - Receive messages after being away (Priority: P1)
 
-**Goal** — An app reconnects and receives everything it missed, in order, before new messages.
+**Goal** An app reconnects and receives everything it missed, in order, before new messages.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-011, FR-012
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-011, FR-012
 
-**Independent test** — Disconnect before acknowledging, send another text, then reconnect.
+**Independent test** Disconnect before acknowledging, send another text, then reconnect.
 
 ### Tests for User Story 1
 
@@ -45,11 +46,11 @@
 
 ## Phase 4: User Story 2 - Take responsibility once (Priority: P1)
 
-**Goal** — An app acknowledges an event and it never returns within the tested window.
+**Goal** An app acknowledges an event and it never returns within the tested window.
 
-**Requirements** — FR-006, FR-007, FR-008, FR-009, FR-011, FR-013
+**Requirements** FR-006, FR-007, FR-008, FR-009, FR-011, FR-013
 
-**Independent test** — Lose the acknowledgement before and after it is saved.
+**Independent test** Lose the acknowledgement before and after it is saved.
 
 ### Tests for User Story 2
 
@@ -65,11 +66,11 @@
 
 ## Phase 5: User Story 3 - Recognize old messages (Priority: P2)
 
-**Goal** — An app can see that a message was delayed and decide whether to act on it.
+**Goal** An app can see that a message was delayed and decide whether to act on it.
 
-**Requirements** — FR-010, FR-013
+**Requirements** FR-010, FR-013
 
-**Independent test** — Deliver messages with ages around five minutes and with unreliable times.
+**Independent test** Deliver messages with ages around five minutes and with unreliable times.
 
 ### Tests for User Story 3
 
@@ -87,22 +88,8 @@
 - [ ] T019 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/015-deliver-to-apps/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/015-deliver-to-apps/spec.md`. List failures and skipped checks with reasons.
 - [X] T020 Run all six cases in `specs/015-deliver-to-apps/quickstart.md` including 1,000 disconnections, measure time to a reading app against 50 ms and document deduplication and freshness duties in `docs/app-guide.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Seed saved events for acknowledgement tests. Use controlled timestamps to check freshness independently of replay order.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `delivery.rs` | T005 in `replay_order.rs` |
-| US2 | T010 in `delivery.rs` | T011 in `replay_order.rs` |
-| US3 | T014 in `delivery.rs` | T015 in `replay_order.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Receive messages after being away). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

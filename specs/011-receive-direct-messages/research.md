@@ -44,3 +44,14 @@
 - **Decision**: Discard the text and store the chat's timer and its version
 - **Rationale**: 012 needs the timer to refuse sends
 - **Alternatives considered**: Ignoring it could keep text that should disappear
+
+## R7. Message forms
+
+Read from the pinned message definitions on 2026-12-23, not observed with an official app.
+
+- Signal's ID for a delivery is `serverGuidBinary` (16 bytes) or `serverGuid` (text). A delivery with
+  neither is counted as unreadable
+- The text is `DataMessage.body`. The rest of a long text is an attachment of type `text/x-signal-plain`,
+  and a message with one is discarded as `long_text`
+- A chat's timer is `expireTimer` with `expireTimerVersion`
+- sig-comm takes envelopes up to 256 KiB. The size of a real one was not observed

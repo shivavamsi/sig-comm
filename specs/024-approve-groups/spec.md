@@ -1,15 +1,13 @@
 # Feature Specification: Group Approval and Receiving
 
-**Feature Branch**: `feature/024-approve-groups` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Let an administrator approve a Signal group so that its current members can send messages to the
 assigned app.
 
-**Scope check**: Part 24 of 25 in the [implementation order](../README.md). Milestone: M4 Groups. Depends
+**Scope check**: Part 24 of 25 in the [specification index](../README.md). Milestone: M4 Groups. Depends
 on: [020-terminal-messaging](../020-terminal-messaging/spec.md).
 
 ## Clarifications
@@ -18,7 +16,7 @@ on: [020-terminal-messaging](../020-terminal-messaging/spec.md).
 
 - Q: How is an identity change handled for a group-only member? → A: Suspend their input and sends to affected groups until verified by account ID. Verification grants no direct access.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Approve a group (Priority: P1)
 
@@ -84,7 +82,7 @@ Try stale verification, then verify each current identity and test both direct a
 - An invitation arrives for an unknown group.
 - Two groups have the same title.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -117,7 +115,7 @@ Try stale verification, then verify each current identity and test both direct a
   suspended members, MUST NOT be decrypted. A direct text from a group-only member MUST be discarded and
   counted without a reply.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: TR-3
 - **Trust boundaries**: Group administrators on Signal decide who joins, and so who can reach the app. The
@@ -132,11 +130,11 @@ Try stale verification, then verify each current identity and test both direct a
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Trusted group**: An approved group ID, short name and confirmed membership.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

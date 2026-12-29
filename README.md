@@ -17,7 +17,7 @@ messaging and broadcasts are outside the project.
 
 > **Before linking a phone**, remember that sig-comm is an unofficial client. Signal does not endorse or
 > support it. Read the [account and automation risks](docs/requirements.md#deployment-risks).
-> [Release verification](docs/evidence/m3.md#evidence-index) is still open. Use a dedicated
+> [Release verification](docs/validation.md#results) is still open. Use a dedicated
 > test account and keep important conversations elsewhere.
 
 ## First time here?
@@ -28,7 +28,7 @@ release is for macOS. Linux compatibility is planned for later releases.
 
 | Step | What to do | How you know it worked |
 | --- | --- | --- |
-| 1 | [Install the Mac package](docs/install.md#install) from [GitHub Releases](https://github.com/shivavamsi/sig-comm/releases). If none is available yet, [build from source](docs/install.md#build-from-source). | On a fresh install, status says `Not linked.` |
+| 1 | [Install the Mac package](docs/install.md#install) from [GitHub Releases](https://github.com/shivavamsi/sig-comm/releases). If none is available yet, [build from source](docs/install.md#build-from-source). | On a fresh install, status says `The daemon is not linked to a Signal account.` |
 | 2 | [Link the phone](docs/account.md#link) | The terminal prints `Linked to` and the expected account |
 | 3 | [Approve a contact](docs/contacts.md#approve-a-contact) | Their short name appears in `sudo sig-comm list` |
 | 4 | Set up [Terminal](docs/terminal.md#set-it-up), [your own app](docs/app-guide.md), or both | Reload succeeds. Start `sig-comm chat alex` or connect your app and keep it open. |
@@ -54,8 +54,8 @@ user_id = 502
 chats = ["sam", "alex"]
 ```
 
-Run `sig-comm listen` and connect `agent` to both chats. Just opening a Terminal window
-doesn't start a listener. Here's what happens when Sam writes.
+Run `sig-comm listen` and connect `agent` to both chats. The command must be running
+when Sam writes. Opening a Terminal window alone does not start a listener.
 
 | Who is listening when sig-comm receives Sam's text? | Who receives it? |
 | --- | --- |
@@ -88,13 +88,13 @@ the outcome is uncertain.
 
 ## Guides
 
-- **Manage contacts** — [approve, rename or remove a contact](docs/contacts.md),
+- **Manage contacts** [approve, rename or remove a contact](docs/contacts.md),
   [verify a changed identity](docs/contacts.md#when-an-identity-changes) or
   [link again](docs/account.md#link-again).
-- **Use a group** — [approve a group, read and reply, and follow its changes](docs/groups.md).
-- **Connect software** — [run the example client](docs/app-guide.md#3-run-the-example), read the
+- **Use a group** [approve a group, read and reply, and follow its changes](docs/groups.md).
+- **Connect software** [run the example client](docs/app-guide.md#3-run-the-example), read the
   [JSON protocol](docs/app-protocol.md) or check the [settings reference](specs/006-setup-privileges/contracts/settings-file.md).
-- **Maintain the Mac** — [understand status warnings](specs/019-report-health/contracts/status-format.md#warnings),
+- **Maintain the Mac** [understand status warnings](specs/019-report-health/contracts/status-format.md#warnings),
   [upgrade or recover](docs/upgrade.md) or [uninstall](docs/install.md#remove).
 
 ## Develop sig-comm
