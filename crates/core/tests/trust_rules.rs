@@ -118,6 +118,7 @@ fn pending(number: u16, recency: u64) -> PendingSender {
         last_seen: at(recency),
         count: 1,
         recency,
+        phone_number: None,
     }
 }
 

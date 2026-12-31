@@ -2,6 +2,7 @@
 //! still have it is decided again for every line.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::time::SystemTime;
 
 use sig_comm_contract::notification::{
@@ -13,7 +14,7 @@ use sig_comm_core::chat_id::ChatId;
 use sig_comm_core::delay::is_delayed;
 use sig_comm_core::group::Group;
 use sig_comm_core::limits::GROUP_ASKING_PAUSE;
-use sig_comm_core::link::Moment;
+use sig_comm_core::link::{AccountId, Moment};
 use sig_comm_core::replay::{Next, Replay};
 use sig_comm_core::send_state::SendOutcome;
 use sig_comm_core::text_message::{EventId, IncomingEvent};
@@ -48,16 +49,23 @@ fn heard(
     message: &IncomingEvent,
 ) -> Result<Option<Heard>, StoreError> {
     let ours = link.credentials.account;
-    let contact = store.contact(link.number, message.sender)?;
     let Some(group) = store.group_in_chat(link.number, message.chat)? else {
-        let contact = contact.filter(|contact| contact.approval == message.approval);
+        // A direct chat is the account it is with, whoever wrote.
+        let with = AccountId::from_bytes(*message.chat.bytes());
+        if store.is_suspended(ours, with)? {
+            return Ok(None);
+        }
+        let contact = store
+            .contact(link.number, with)?
+            .filter(|contact| contact.approval == message.approval);
         return Ok(contact.map(|contact| Heard {
             kind: ChatKind::Direct,
-            chat_id: message.sender.to_string(),
+            chat_id: with.to_string(),
             chat: contact.name.to_string(),
-            sender_alias: Some(contact.name.to_string()),
+            sender_alias: (message.sender != ours).then(|| contact.name.to_string()),
         }));
     };
+    let contact = store.contact(link.number, message.sender)?;
     let is_member = !group.has_left
         && group.approval == message.approval
         && group.membership.has(ours)
@@ -67,7 +75,10 @@ fn heard(
         kind: ChatKind::Group,
         chat_id: group.id.to_string(),
         chat: group.name.to_string(),
-        sender_alias: contact.map(|contact| contact.name.to_string()),
+        // Ours has a contact once Note to Self is approved, and still no name.
+        sender_alias: contact
+            .filter(|_| message.sender != ours)
+            .map(|contact| contact.name.to_string()),
     }))
 }
 
@@ -95,7 +106,32 @@ fn message_notice(
         sent_at_ms: message.sent_at.map(milliseconds),
         received_at_ms: milliseconds(message.received_at),
         delayed: is_delayed(message.sent_at, message.received_at, now),
+        is_own: message.sender == link.credentials.account,
     })))
+}
+
+/// A line that is owed to an app.
+pub struct Line {
+    pub bytes: Vec<u8>,
+    /// Set on the line of one of the owner's own texts: how often the app had then been told to
+    /// take none.
+    pub own_generation: Option<u64>,
+}
+
+/// It holds a message, which is never shown.
+impl fmt::Debug for Line {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Line").finish_non_exhaustive()
+    }
+}
+
+impl Line {
+    fn of(notice: &Notification) -> Self {
+        Self {
+            bytes: notification_line(notice),
+            own_generation: None,
+        }
+    }
 }
 
 /// The group messages that wait, as each is written only while Signal's word on the members
@@ -179,7 +215,7 @@ impl DaemonState {
         &mut self,
         session: &SessionKey,
         replay: &mut Replay,
-    ) -> Result<Option<Vec<u8>>, Rejection> {
+    ) -> Result<Option<Line>, Rejection> {
         let now = self.is_time_confirmed().then(|| self.clock.now());
         let moment = self.moment();
         let assignments = self.assignments_of(session)?;
@@ -191,6 +227,15 @@ impl DaemonState {
         else {
             return Ok(None);
         };
+        let ours = link.credentials.account;
+        // Looked at for each line, as the setting may have changed since a text was saved.
+        let own_generation = self
+            .directory
+            .borrow()
+            .apps
+            .iter()
+            .find(|app| app.name == session.app)
+            .and_then(|app| app.own_messages);
         let owner = owner(session, &assignments);
         let owed = store.owed(link.number, &owner).map_err(unusable)?;
         // A group message is written only while Signal's word on the members holds.
@@ -203,26 +248,36 @@ impl DaemonState {
         };
         while let Some(next) = replay.next(&owed, &held) {
             let event = match next {
-                Next::ReplayEnd => {
-                    return Ok(Some(notification_line(&Notification::ReplayEnd {})));
-                }
+                Next::ReplayEnd => return Ok(Some(Line::of(&Notification::ReplayEnd {}))),
                 Next::Event(event) => event,
             };
             let item = store
                 .owed_item(link.number, &owner, event)
                 .map_err(unusable)?;
-            let notice = match item {
+            let owed_line = match item {
                 // A suspension that could not be saved holds as one that was.
                 Some(Owed::Message(message))
-                    if !self.is_denial_unsaved(link.credentials.account, message.sender) =>
+                    if ![message.sender, AccountId::from_bytes(*message.chat.bytes())]
+                        .into_iter()
+                        .any(|account| self.is_denial_unsaved(ours, account)) =>
                 {
-                    message_notice(store, link, &message, now).map_err(unusable)?
+                    let is_own = message.sender == ours;
+                    if is_own && own_generation.is_none() {
+                        None
+                    } else {
+                        message_notice(store, link, &message, now)
+                            .map_err(unusable)?
+                            .map(|notice| Line {
+                                own_generation: own_generation.filter(|_| is_own),
+                                ..Line::of(&notice)
+                            })
+                    }
                 }
-                Some(Owed::Result(result)) => Some(delivery_notice(&result)),
+                Some(Owed::Result(result)) => Some(Line::of(&delivery_notice(&result))),
                 Some(Owed::Message(_)) | None => None,
             };
-            if let Some(notice) = notice {
-                return Ok(Some(notification_line(&notice)));
+            if owed_line.is_some() {
+                return Ok(owed_line);
             }
         }
         Ok(None)

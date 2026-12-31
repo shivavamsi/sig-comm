@@ -1,19 +1,17 @@
 # Feature Specification: Build-Ready Empty Project
 
-**Feature Branch**: `feature/003-build-empty-project` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Create an empty but complete project that builds, tests and checks itself on macOS and Linux.
 
-**Scope check**: Part 3 of 25 in the [implementation order](../README.md). Milestone: Foundation. Depends
+**Scope check**: Part 3 of 25 in the [specification index](../README.md). Milestone: Foundation. Depends
 on: [001-setup-dev-env](../001-setup-dev-env/spec.md),
 [002-design-architecture](../002-design-architecture/spec.md). Contains no Signal, storage or messaging
 behavior.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Build and test a fresh copy (Priority: P1)
 
@@ -71,7 +69,7 @@ Each proposed change is checked on macOS and Linux without anyone remembering to
 - A test passes only on one platform.
 - A check tool crashes instead of reporting a result.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -93,7 +91,7 @@ Each proposed change is checked on macOS and Linux without anyone remembering to
 - **FR-012**: Every published Sonar rule for the project's language MUST be listed as enforced by lint,
   checked in review or not applicable with a reason. Every rule that lint can enforce MUST be enabled.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: PF-2
 - **Trust boundaries**: Proposed changes and build tools are outside input to the automated checks, which
@@ -107,7 +105,7 @@ Each proposed change is checked on macOS and Linux without anyone remembering to
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

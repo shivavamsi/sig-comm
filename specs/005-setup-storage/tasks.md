@@ -1,10 +1,13 @@
 # Tasks: Durable Private Storage
 
-**M1 Direct messages** · RS-4, RS-5, NF-7, NF-8 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M1 Direct messages** · RS-4, RS-5, NF-7, NF-8 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [004](../004-setup-dependencies/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [004](../004-setup-dependencies/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -15,17 +18,17 @@
 
 - [X] T003 Use `crates/platform/tests/private_files.rs` to reject symlinks, wrong owners, unexpected files and weak modes before writing `crates/platform/src/private_files.rs`. Verify 0700 directories and 0600 files before opening data.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test storage`, then repeat with `--test forced_stops`, `--test private_logs`, `--test private_files` and `--test disk_encryption` in turn. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test storage`, then repeat with `--test forced_stops`, `--test private_logs`, `--test private_files` and `--test disk_encryption` in turn. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Survive a crash (Priority: P1) — MVP
+## Phase 3: User Story 1 - Survive a crash (Priority: P1)
 
-**Goal** — The operator loses power or the daemon is killed, and everything it had confirmed is still there.
+**Goal** The operator loses power or the daemon is killed, and everything it had confirmed is still there.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-006
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-006
 
-**Independent test** — Kill the daemon before and after each save, restart it and compare what was confirmed with what is stored.
+**Independent test** Kill the daemon before and after each save, restart it and compare what was confirmed with what is stored.
 
 ### Tests for User Story 1
 
@@ -40,11 +43,11 @@
 
 ## Phase 4: User Story 2 - Keep private data private (Priority: P1)
 
-**Goal** — No other ordinary user of the computer can read the daemon's stored data, and logs never contain message content.
+**Goal** No other ordinary user of the computer can read the daemon's stored data, and logs never contain message content.
 
-**Requirements** — FR-005, FR-010, FR-011, FR-012, FR-013
+**Requirements** FR-005, FR-010, FR-011, FR-012, FR-013
 
-**Independent test** — Try to read every created file from another account and search all logs for known test values.
+**Independent test** Try to read every created file from another account and search all logs for known test values.
 
 ### Tests for User Story 2
 
@@ -59,11 +62,11 @@
 
 ## Phase 5: User Story 3 - Stay within the disk budget (Priority: P2)
 
-**Goal** — The administrator sets how much disk space sig-comm may use and it never uses more.
+**Goal** The administrator sets how much disk space sig-comm may use and it never uses more.
 
-**Requirements** — FR-007, FR-008, FR-009
+**Requirements** FR-007, FR-008, FR-009
 
-**Independent test** — Fill the store to its limit and confirm that new work is refused while existing work can finish.
+**Independent test** Fill the store to its limit and confirm that new work is refused while existing work can finish.
 
 ### Tests for User Story 3
 
@@ -82,22 +85,8 @@
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/005-setup-storage/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/005-setup-storage/spec.md`. List failures and skipped checks with reasons.
 - [ ] T021 Measure fully synced saves below 15 ms p99 on the reference Mac with `crates/store/tests/forced_stops.rs`. Recheck all files as another ordinary user and search rotated logs for private test values.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use the same durable store for privacy and budget exercises. Keep it isolated from real accounts until all three pass.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `storage.rs` | T005 in `forced_stops.rs` |
-| US2 | T009 in `private_logs.rs` | T010 in `disk_encryption.rs` |
-| US3 | T014 in `storage.rs` | T015 in `forced_stops.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Survive a crash). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

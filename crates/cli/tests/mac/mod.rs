@@ -25,7 +25,8 @@ use sig_comm_core::installation::{FoundAccount, System};
 use sig_comm_core::layout::{InstallPaths, Layout};
 use sig_comm_platform::private_files::effective_user_id;
 
-pub const ANSWER: &str = "sig-comm is blocked.\n- Not linked.\n  Next: run `sudo sig-comm link`.\n";
+pub const ANSWER: &str = "sig-comm is not ready to send or receive messages.\n- Not linked.\n  \
+                          Next: run `sudo sig-comm link`.\n";
 
 /// A program being started holds a copy of every open file for a moment, and so may still hold the
 /// lock another test's command has let go of. Commands run together; a program starts alone.
@@ -204,6 +205,13 @@ impl FakeMac {
     pub fn owner(&self, path: &Path) -> Option<(u32, u32)> {
         let inode = fs::symlink_metadata(path).expect("there").ino();
         self.state.borrow().owners.get(&inode).copied()
+    }
+
+    /// For a file the test has just made: a file system may hand it the number of a deleted one,
+    /// whose owner this Mac still has.
+    pub fn forget_owner(&self, path: &Path) {
+        let inode = fs::symlink_metadata(path).expect("there").ino();
+        self.state.borrow_mut().owners.remove(&inode);
     }
 
     /// Everything on the disk.

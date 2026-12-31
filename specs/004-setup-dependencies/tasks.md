@@ -1,10 +1,13 @@
 # Tasks: Vetted Dependencies
 
-**Foundation** · SP-5, baseline section 2 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**Foundation** · SP-5, baseline section 2 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [003](../003-build-empty-project/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** [003](../003-build-empty-project/tasks.md). Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -16,17 +19,17 @@
 - [X] T003 Register the signal test target in `Cargo.toml` and `crates/signal/Cargo.toml` with a safe crate root in `crates/signal/src/lib.rs`. Cover one millisecond below and exactly seven days in `crates/signal/tests/release_age.rs` plus reviewed, missing and expired security exceptions.
 - [X] T004 After the age fixtures fail, configure `.cargo/config.toml` and enforce equivalent age checks on exact pins in `scripts/check.sh`. Rerun the release-age tests.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test official_components` and `bash scripts/tests/dependencies-test.sh`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test official_components` and `bash scripts/tests/dependencies-test.sh`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Build with official Signal components (Priority: P1) — MVP
+## Phase 3: User Story 1 - Build with official Signal components (Priority: P1)
 
-**Goal** — A contributor builds the project with Signal's own library and message definitions on macOS and Linux.
+**Goal** A contributor builds the project with Signal's own library and message definitions on macOS and Linux.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-007, FR-008
+**Requirements** FR-001, FR-002, FR-003, FR-007, FR-008
 
-**Independent test** — Build both platforms and run a test that encrypts and decrypts one sample message locally.
+**Independent test** Build both platforms and run a test that encrypts and decrypts one sample message locally.
 
 ### Tests for User Story 1
 
@@ -42,11 +45,11 @@
 
 ## Phase 4: User Story 2 - Block unwanted dependencies (Priority: P1)
 
-**Goal** — A risky, unknown or incorrectly licensed dependency is stopped before it enters the project.
+**Goal** A risky, unknown or incorrectly licensed dependency is stopped before it enters the project.
 
-**Requirements** — FR-004, FR-005, FR-006, FR-010
+**Requirements** FR-004, FR-005, FR-006, FR-010
 
-**Independent test** — Propose one dependency for each forbidden case and confirm that each is refused.
+**Independent test** Propose one dependency for each forbidden case and confirm that each is refused.
 
 ### Tests for User Story 2
 
@@ -61,11 +64,11 @@
 
 ## Phase 5: User Story 3 - Keep Signal components current (Priority: P2)
 
-**Goal** — The project owner reviews new official releases every month with a repeatable procedure.
+**Goal** The project owner reviews new official releases every month with a repeatable procedure.
 
-**Requirements** — FR-009
+**Requirements** FR-009
 
-**Independent test** — Follow the procedure once for a newer release and record the result.
+**Independent test** Follow the procedure once for a newer release and record the result.
 
 ### Tests for User Story 3
 
@@ -83,22 +86,8 @@
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/004-setup-dependencies/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/004-setup-dependencies/spec.md`. List failures and skipped checks with reasons.
 - [ ] T022 Confirm both targets build the paired pins within 30 minutes via `scripts/check.sh`. Review `Cargo.lock` and record the Foundation gate including license compatibility, refused samples and any exceptions in `docs/dependencies.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Exercise policy failures on copies of the working release pair. Use the validated pair as the starting point for the monthly review.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `official_components.rs` | T006 in `dependencies-test.sh` |
-| US2 | T011 in `official_components.rs` | T012 in `dependencies-test.sh` |
-| US3 | T016 in `official_components.rs` | T017 in `dependencies-test.sh` |
-
-## Implementation Strategy
-
-Start with US1 (Build with official Signal components). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

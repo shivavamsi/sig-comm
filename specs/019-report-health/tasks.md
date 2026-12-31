@@ -1,35 +1,36 @@
 # Tasks: Health and Status Reporting
 
-**M2 Apps and terminal** · NF-5, NF-6, RS-7 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/status-format.md](contracts/status-format.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · NF-5, NF-6, RS-7 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [016](../016-accept-app-sends/tasks.md), [018](../018-handle-trust-changes/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/status-format.md](contracts/status-format.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [016](../016-accept-app-sends/tasks.md), [018](../018-handle-trust-changes/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 018. Disk encryption is checked as the service user in 021.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/019-report-health/spec.md` and `specs/019-report-health/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/019-report-health/spec.md` and `specs/019-report-health/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [X] T002 Compare `specs/019-report-health/contracts/status-format.md` with `specs/013-define-message-contract/contracts/app-protocol.md` and the 018 change reports. Keep read-only status separate from app and control requests.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Build a failing role-by-fault matrix in `crates/core/tests/health_visibility.rs` using synthetic text, identities and keys. Check every expected warning and next step, including when stored data is unreadable.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test status_format` and `cargo test --locked --workspace --test health_reporting`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test status_format` and `cargo test --locked --workspace --test health_reporting`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Check the service (Priority: P1) — MVP
+## Phase 3: User Story 1 - Check the service (Priority: P1)
 
-**Goal** — The operator runs one command and understands the current state.
+**Goal** The operator runs one command and understands the current state.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-007, FR-008, FR-009
+**Requirements** FR-001, FR-002, FR-003, FR-007, FR-008, FR-009
 
-**Independent test** — Create each prepared fault and read the status.
+**Independent test** Create each prepared fault and read the status.
 
 ### Tests for User Story 1
 
@@ -44,11 +45,11 @@
 
 ## Phase 4: User Story 2 - Warn connected apps (Priority: P2)
 
-**Goal** — An app learns that the service is degraded or has recovered.
+**Goal** An app learns that the service is degraded or has recovered.
 
-**Requirements** — FR-004, FR-005, FR-007, FR-010
+**Requirements** FR-004, FR-005, FR-007, FR-010
 
-**Independent test** — Disconnect the service for more than five minutes and reconnect it.
+**Independent test** Disconnect the service for more than five minutes and reconnect it.
 
 ### Tests for User Story 2
 
@@ -62,11 +63,11 @@
 
 ## Phase 5: User Story 3 - Know when to update (Priority: P2)
 
-**Goal** — The operator is warned when the Signal components are getting old.
+**Goal** The operator is warned when the Signal components are getting old.
 
-**Requirements** — FR-006
+**Requirements** FR-006
 
-**Independent test** — Check with component ages of 30 and 31 days.
+**Independent test** Check with component ages of 30 and 31 days.
 
 ### Tests for User Story 3
 
@@ -82,24 +83,10 @@
 
 - [X] T017 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Check that health and status expose only authorized fields and never reveal another app’s records.
 - [ ] T018 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/019-report-health/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/019-report-health/spec.md`. List failures and skipped checks with reasons.
-- [ ] T019 Follow `specs/019-report-health/quickstart.md` offline and across restart. Verify one-second status responses, operator recovery identification within a minute and no private test values in any output. Record the FileVault service-user check for 021 in `docs/evidence/m2.md`.
+- [ ] T019 Follow `specs/019-report-health/quickstart.md` offline and across restart. Verify one-second status responses, operator recovery identification within a minute and no private test values in any output. Record the FileVault service-user check for 021 in `docs/validation.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use one fault snapshot for operator and app views. Drive release age with controlled time independently of live connectivity.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `status_format.rs` | T005 in `health_reporting.rs` |
-| US2 | T009 in `status_format.rs` | T010 in `health_reporting.rs` |
-| US3 | T013 in `status_format.rs` | T014 in `health_reporting.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Check the service). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

@@ -1,17 +1,15 @@
 # Feature Specification: Signal Connection
 
-**Feature Branch**: `feature/007-connect-to-signal` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Connect securely to Signal and recover by itself after sleep, network loss or a wrong clock.
 
-**Scope check**: Part 7 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 7 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [005-setup-storage](../005-setup-storage/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Stay connected (Priority: P1)
 
@@ -69,7 +67,7 @@ The operator stops the daemon and it finishes quickly without losing saved work.
 - Signal asks for a delay longer than the normal retry limit.
 - The clock jumps forwards or backwards while connected.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -90,7 +88,7 @@ The operator stops the daemon and it finishes quickly without losing saved work.
 - **FR-010**: The connection MUST be replaceable by a simulation that can delay, drop, reorder and fail
   traffic.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: RS-2, SL-1, NF-4
 - **Trust boundaries**: The network is untrusted. Signal's servers are trusted only after verification, and
@@ -106,7 +104,7 @@ The operator stops the daemon and it finishes quickly without losing saved work.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

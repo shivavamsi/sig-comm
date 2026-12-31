@@ -1,36 +1,37 @@
 # Tasks: macOS Service
 
-**M3 macOS service** · RS-1, RS-3, RS-9 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/installation.md](contracts/installation.md), [quickstart.md](quickstart.md)
+**M3 macOS service** · RS-1, RS-3, RS-9 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [020](../020-terminal-messaging/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/installation.md](contracts/installation.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [020](../020-terminal-messaging/tasks.md). Paths in tasks are relative to the repository root.
 
 - The M2 evidence from 020 must be complete before coding.
 - Not met on 2026-12-24: the M1 and real-account checks have not been run. The owner asked for M3 anyway.
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M2 gate in `docs/evidence/m2.md`. Check `specs/021-install-macos-service/spec.md` and `specs/021-install-macos-service/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M2 gate in `docs/validation.md`. Check `specs/021-install-macos-service/spec.md` and `specs/021-install-macos-service/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Compare `specs/021-install-macos-service/contracts/installation.md` with the test Mac and vet sha2 in `docs/dependencies.md`. Reserve a FileVault-enabled Mac for operator-controlled restarts.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Test the root-only installation record, step ordering, checksums and resumable stages in `crates/core/tests/install_state.rs` before modelling them in `crates/core/src/installation.rs`. Isolate host operations behind the platform boundary.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test installation`, then repeat with `--test install_steps`, `--test progress` and `--test watchdog`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test installation`, then repeat with `--test install_steps`, `--test progress` and `--test watchdog`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Install once and forget (Priority: P1) — MVP
+## Phase 3: User Story 1 - Install once and forget (Priority: P1)
 
-**Goal** — The administrator installs sig-comm and it runs after every restart without anyone logging in.
+**Goal** The administrator installs sig-comm and it runs after every restart without anyone logging in.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005, FR-008, FR-009, FR-010, FR-012, FR-013
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005, FR-008, FR-009, FR-010, FR-012, FR-013
 
-**Independent test** — Install on a clean Mac, restart it and check the service before logging in. Measure startup after disk unlock as required by the installation contract.
+**Independent test** Install on a clean Mac, restart it and check the service before logging in. Measure startup after disk unlock as required by the installation contract.
 
 ### Tests for User Story 1
 
@@ -46,11 +47,11 @@
 
 ## Phase 4: User Story 2 - Recover from a freeze or crash (Priority: P1)
 
-**Goal** — The daemon stops responding and is restarted automatically.
+**Goal** The daemon stops responding and is restarted automatically.
 
-**Requirements** — FR-005, FR-006, FR-007
+**Requirements** FR-005, FR-006, FR-007
 
-**Independent test** — Freeze and kill the daemon and measure the recovery.
+**Independent test** Freeze and kill the daemon and measure the recovery.
 
 ### Tests for User Story 2
 
@@ -64,11 +65,11 @@
 
 ## Phase 5: User Story 3 - Remove it cleanly (Priority: P2)
 
-**Goal** — The administrator uninstalls sig-comm and only its own parts are removed.
+**Goal** The administrator uninstalls sig-comm and only its own parts are removed.
 
-**Requirements** — FR-008, FR-009, FR-011, FR-012
+**Requirements** FR-008, FR-009, FR-011, FR-012
 
-**Independent test** — Uninstall while keeping data, and again while deleting it.
+**Independent test** Uninstall while keeping data, and again while deleting it.
 
 ### Tests for User Story 3
 
@@ -84,24 +85,10 @@
 
 - [X] T018 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify path ownership and modes against planted links and unrelated accounts. Keep all app users intact.
 - [ ] T019 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/021-install-macos-service/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/021-install-macos-service/spec.md`. List failures and skipped checks with reasons.
-- [ ] T020 Use `specs/021-install-macos-service/quickstart.md` on the supported Mac. Record installation time, 20 post-unlock starts, logout, user switching, FileVault detection as the service user, real stall recovery, sleep and both removal outcomes in `docs/evidence/m3.md`.
+- [ ] T020 Use `specs/021-install-macos-service/quickstart.md` on the supported Mac. Record installation time, 20 post-unlock starts, logout, user switching, FileVault detection as the service user, real stall recovery, sleep and both removal outcomes in `docs/validation.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use an isolated installation for recovery tests and a fresh installation for each removal mode.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `installation.rs` | T005 in `install_steps.rs` |
-| US2 | T010 in `progress.rs` | T011 in `watchdog.rs` |
-| US3 | T014 in `installation.rs` | T015 in `install_steps.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Install once and forget). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

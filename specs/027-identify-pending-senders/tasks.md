@@ -1,11 +1,14 @@
 # Tasks: Identify a Sender Before Approval
 
-**After M3** · TR-2, TR-5, TR-7, TR-8 · [Implementation order](../README.md) ·
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
+
+**After M3** · TR-2, TR-5, TR-7, TR-8 · [Specification index](../README.md) ·
 [Constitution](../../.specify/memory/constitution.md)
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md)
+**Inputs** [spec.md](spec.md), [plan.md](plan.md)
 
-**Prerequisites** — [009](../009-setup-trust/tasks.md).
+**Prerequisites** [009](../009-setup-trust/tasks.md).
 
 ## Tasks
 

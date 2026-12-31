@@ -14,7 +14,7 @@ Complete 011. The evidence step needs official Signal apps for both accounts.
 | 2 | Lose the answer after acceptance in the simulation | The result is `unknown` and nothing is sent again |
 | 3 | Withdraw trust while a send waits | It ends as `failed` with the reason and is never submitted |
 | 4 | Exchange one message with an official app | It arrives once and also appears on the account's phone |
-| 5 | Read `docs/evidence/m1.md` | Every M1 item in baseline section 10 has a recorded result |
+| 5 | Read `docs/validation.md` | Every M1 item in baseline section 10 has a recorded result |
 
 ## Report
 

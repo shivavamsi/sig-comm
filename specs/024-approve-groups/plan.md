@@ -81,7 +81,7 @@ crates/signal/src/groups/
 crates/signal/protos/Groups.proto
 crates/store/src/groups.rs
 crates/cli/src/commands/trust_group.rs
-docs/evidence/m4.md
+docs/validation.md
 ```
 
 **Structure Decision**: Adds a `groups` folder to `signal`. See the [group

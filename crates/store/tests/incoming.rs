@@ -10,15 +10,16 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::{Credentials, DeviceId, NewLink};
 use sig_comm_core::admission::DiscardReason;
-use sig_comm_core::assignment::{Assignment, AssignmentId, Routes};
+use sig_comm_core::assignment::{AccountIdentity, AppBinding, Assignment, AssignmentId, Routes};
 use sig_comm_core::chat_timer::ChatTimer;
+use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::limits::{Collection, DEFAULT_DATA_BUDGET_BYTES};
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::name::Name;
 use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
 use sig_comm_core::trust::{ApprovalId, Contact, Identity};
-use sig_comm_store::{Purpose, Store, StoreError};
+use sig_comm_store::{Owner, Purpose, Store, StoreError};
 use support::{Folder, fill_to_the_last_page};
 
 const OURS: AccountId = AccountId::from_bytes([0xa1; 16]);
@@ -282,6 +283,99 @@ fn discards_what_waits_when_a_contact_is_suspended() {
     assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 10)]);
 }
 
+/// The owner's text waits under the chat it was written to, not under its writer.
+fn own_text(number: u8, chat: AccountId) -> IncomingEvent {
+    IncomingEvent {
+        chat: chat.into(),
+        ..event(number, OURS, "mine")
+    }
+}
+
+/// A text of the owner's to each of alex and sam, and one from sam.
+fn owners_and_theirs(name: &str) -> (Folder, Store, LinkNumber, [IncomingEvent; 3]) {
+    let (folder, mut store, link) = linked(name);
+    for account in [ALEX, SAM] {
+        store.approve(link, &contact(account)).expect("approved");
+    }
+    let events = [own_text(1, ALEX), own_text(2, SAM), event(3, SAM, "theirs")];
+    save(&mut store, link, &events);
+    (folder, store, link, events)
+}
+
+#[test]
+fn keeps_the_owners_texts_while_their_chat_is_trusted() {
+    let (folder, mut store, link, events) = owners_and_theirs("own-kept");
+
+    store.withdraw_untrusted(link, OURS, at(50)).expect("swept");
+    drop(store);
+
+    assert_eq!(open(&folder).waiting_events(link), Ok(events.to_vec()));
+}
+
+#[test]
+fn discards_the_owners_texts_with_the_chat_they_are_in() {
+    let (_folder, mut store, link, [_, to_sam, theirs]) = owners_and_theirs("own-untrust");
+
+    store
+        .remove_contact(link, OURS, ALEX, at(50))
+        .expect("removed");
+    assert_eq!(store.waiting_events(link), Ok(vec![to_sam, theirs]));
+
+    let seen = Identity::from_bytes(&[2; 33]).expect("an identity");
+    store
+        .suspend(link, OURS, SAM, seen, at(50))
+        .expect("suspended");
+
+    assert_eq!(store.waiting_events(link), Ok(Vec::new()));
+    assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 3)]);
+}
+
+#[test]
+fn sweeps_away_the_owners_texts_of_a_chat_that_is_no_longer_trusted() {
+    let (_folder, mut store, link, [_, to_sam, theirs]) = owners_and_theirs("own-sweep");
+    store
+        .write(Purpose::Completion, |transaction| {
+            transaction.delete_record(Collection::Contacts, &link.key(ALEX.bytes()))
+        })
+        .expect("removed without the sweep");
+
+    store.withdraw_untrusted(link, OURS, at(50)).expect("swept");
+
+    assert_eq!(store.waiting_events(link), Ok(vec![to_sam, theirs]));
+}
+
+#[test]
+fn takes_the_owners_texts_of_the_named_apps_alone_and_clears_them_later() {
+    let (_folder, mut store, link, events) = owners_and_theirs("own-disabled");
+    let elsewhere = IncomingEvent {
+        assignment: Some(AssignmentId::from_bytes([4; 16])),
+        ..own_text(4, ALEX)
+    };
+    save(&mut store, link, std::slice::from_ref(&elsewhere));
+    let mut saved = routes(&[(ALEX, 3), (SAM, 4)]);
+    saved.assignments[1].app = Name::parse("agent").expect("a name");
+    saved.apps = vec![binding("terminal"), binding("agent")];
+
+    let taken = store.retire_own(link, &saved, OURS, |app| app.as_str() == "terminal", at(50));
+
+    assert_eq!(taken, Ok(2));
+    assert_eq!(store.routes(link), Ok(saved.clone()));
+    let [first, _, theirs] = events;
+    let terminal = binding("terminal");
+    let owner = Owner {
+        scope: &terminal.scope,
+        assignments: &[AssignmentId::from_bytes([3; 16])],
+        chat: None,
+    };
+    assert_eq!(store.owed(link, &owner), Ok(vec![theirs.id]));
+    // A late acknowledgement is one of what was taken over.
+    assert_eq!(store.acknowledge(link, &owner, first.id, at(51)), Ok(true));
+    let cleared = store.withdraw_unrouted(link, &saved, at(52));
+    assert_eq!(cleared, Ok(0), "counted once already");
+    assert_eq!(store.waiting_events(link), Ok(vec![theirs, elsewhere]));
+    assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 2)]);
+}
+
 #[test]
 fn sweeps_away_what_waits_from_anyone_no_longer_trusted() {
     let (_folder, mut store, link) = two_chats("sweep");
@@ -327,6 +421,15 @@ fn keeps_nothing_of_a_step_that_panics_and_stays_usable() {
     assert_eq!(store.waiting_events(link), Ok(Vec::new()));
     save(&mut store, link, &[event(2, ALEX, "afterwards")]);
     assert_eq!(store.waiting_events(link).map(|events| events.len()), Ok(1));
+}
+
+fn binding(name: &str) -> AppBinding {
+    AppBinding {
+        name: Name::parse(name).expect("a name"),
+        user_id: 502,
+        identity: AccountIdentity::from_bytes([1; 16]),
+        scope: ScopeId::parse(&format!("scope-{name}")).expect("a scope"),
+    }
 }
 
 fn routes(assigned: &[(AccountId, u8)]) -> Routes {

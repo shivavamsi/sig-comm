@@ -1,18 +1,16 @@
 # Feature Specification: Encryption Session Maintenance
 
-**Feature Branch**: `feature/010-maintain-sessions` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Keep the account's encryption keys and sessions healthy so messages keep working without operator
 attention.
 
-**Scope check**: Part 10 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 10 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [009-setup-trust](../009-setup-trust/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Keep working over time (Priority: P1)
 
@@ -74,7 +72,7 @@ A contact adds or removes a device and messages continue correctly.
 - A sender deliberately sends many unreadable messages.
 - A repeated message looks like a damaged one.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -100,7 +98,7 @@ A contact adds or removes a device and messages continue correctly.
   part and disk budgets. Delete the plaintext at final outcome. Attempt sync once before the original
   expiry. Delete the copy on completion, failure, expiry or link retirement. Count failures separately.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: SP-1, SP-3, SP-4
 - **Trust boundaries**: Incoming encrypted data is untrusted, even from trusted contacts. Encryption itself
@@ -115,7 +113,7 @@ A contact adds or removes a device and messages continue correctly.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

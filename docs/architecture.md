@@ -72,8 +72,8 @@ Dedicated phone and linked devices
 
 ## Crates and dependencies
 
-A **crate** is a unit of Rust code that the compiler builds separately. Think
-of the seven crates as project components. Five supply libraries. The other two,
+A **crate** is a unit of Rust code that the compiler builds separately. The
+project has seven crates. Five supply libraries. The other two,
 `daemon` and `cli`, build the programs described above. A library runs inside the
 program that uses it and needs no separate installation or network connection.
 
@@ -96,8 +96,8 @@ also applies to tests, apart from test tools.
 | `cli` | Terminal and administrator commands. Builds `sig-comm` | `core`, `contract`, `platform`, `clap`, `qrcode`, `sha2` |
 
 Separate crates let the build reject forbidden connections. With modules inside
-one crate, reviewers would have to catch those mistakes. This matters when an
-administrator runs the CLI as **root**, the most privileged local account.
+one crate, reviewers would have to catch those mistakes. An administrator runs the
+CLI as **root**, the most privileged local account.
 The CLI contains neither SQLite nor Signal's encryption library, `libsignal`.
 It asks the daemon to perform operations without opening the account database.
 
@@ -129,7 +129,7 @@ data once.
 ## Requirement owners
 
 Each [requirement](requirements.md) has one component responsible for enforcing
-it. The [implementation order](../specs/README.md) identifies the spec that
+it. The [specification index](../specs/README.md) identifies the spec that
 delivers it. For example, SP-2 requires the encryption session and message to
 be saved together. The `signal` component supplies the updated session and
 `daemon` acknowledges receipt, but `store` ensures both changes succeed or
@@ -197,8 +197,10 @@ A panic anywhere else aborts the whole process, so macOS can restart it.
    ID (ACI). Sealed sender, Signal's way of hiding who sent a message, reveals it only now.
    Check eligibility, chat, identity, timer, rate and assignment, then save the original
    standalone text or a record of why it was discarded, with its ID but no text. Separate
-   protocol control from app input. Ignore own echoes and unsupported or disappearing
-   content. Unknown contacts can appear in `pending`. Never reply, fetch media or replay
+   protocol control from app input. Ignore what the daemon's own device sent and unsupported
+   or disappearing content. A text from another device of the account becomes an event only
+   in an approved chat, judged by where it was sent, marked as the owner's, and only for apps
+   that have not turned `receive_own_messages` off. Unknown contacts can appear in `pending`. Never reply, fetch media or replay
    their text on approval.
 3. Acknowledge Signal only after commit. A failed save rolls back. A crash after
    commit can bring the envelope back, so reuse the saved decision.
@@ -243,6 +245,16 @@ group input and sends to groups containing that contact until independent safety
 number verification. Even a return to the old key needs verification. On revocation,
 identity change or remapping, discard affected pending input, stop pending sends and
 report counts and uncertainty. A result stays with the original app even after unmapping.
+Turning `receive_own_messages` off for an app discards and counts only the owner's texts
+that wait for that app, and stops any half-written one before the reload ends.
+
+A waiting sender's entry keeps the phone number of the last message looked at, read from the sender
+certificate after it is validated. It is shown to the administrator only and decides nothing; see the
+[contract](../specs/029-show-sender-number/contracts/pending-numbers.md).
+
+Note to Self is a contact under the account's own ID, listed for approval once a note arrives. A send to
+it is the copy of a sent message, written to the account's other devices, and removing it ends that chat
+alone.
 Require explicit disposal on app removal. Dispatched data cannot be recalled.
 
 An approved group admits current members, including later joiners, only while the

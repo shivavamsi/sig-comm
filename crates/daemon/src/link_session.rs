@@ -52,7 +52,7 @@ fn denied(denial: LinkDenial) -> Ended {
         ),
         LinkDenial::Unavailable => refused(
             "The link cannot be saved or read.",
-            "Check `sudo sig-comm status`, then run `sudo sig-comm link` again.",
+            "Check `sig-comm status`, then run `sudo sig-comm link` again.",
         ),
     }
 }

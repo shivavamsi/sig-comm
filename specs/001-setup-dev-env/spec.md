@@ -1,17 +1,15 @@
 # Feature Specification: Development Environment
 
-**Feature Branch**: `feature/001-setup-dev-env` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Give a contributor everything needed to build, check and test sig-comm on macOS or Linux.
 
-**Scope check**: Part 1 of 25 in the [implementation order](../README.md). Milestone: Foundation. Depends
+**Scope check**: Part 1 of 25 in the [specification index](../README.md). Milestone: Foundation. Depends
 on: none. Sets up the computer only. The project and its check command arrive in 003.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Get ready from one guide (Priority: P1)
 
@@ -57,7 +55,7 @@ guide.
 - The computer has a newer version than the agreed one.
 - There is no internet connection while verifying tools that are already installed.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -75,7 +73,7 @@ guide.
 - **FR-007**: The guide MUST link to Sonar's published rules for the project's language and explain how they
   are checked. A Sonar server, cloud service or account MUST NOT be required.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: Constitution, "After Every Code Change" and "Toolchain"
 - **Trust boundaries**: Tool downloads come from outside. Only official distribution sources named in the
@@ -91,7 +89,7 @@ guide.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

@@ -1,4 +1,5 @@
-//! A phone number in the one form sig-comm accepts. It grants nothing and is never kept.
+//! A phone number in the one form sig-comm accepts. It grants nothing, and is kept only to show
+//! who waits for approval.
 
 use std::fmt;
 

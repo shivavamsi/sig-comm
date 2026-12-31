@@ -135,6 +135,14 @@ fn explains_each_fault_in_the_settings_and_recovers_after_reload() {
             "[apps.agent]\nuser_id = 502\nshell = \"sh\"\n",
             "apps.agent.shell",
         ),
+        (
+            "[apps.agent]\nuser_id = 502\nreceive_own_messages = \"no\"\n",
+            "apps.agent.receive_own_messages",
+        ),
+        (
+            "[apps.agent]\nuser_id = 502\nreceive_own_messages = 0\n",
+            "apps.agent.receive_own_messages",
+        ),
         ("data_budget_mb = 4\n", "data budget"),
     ] {
         base.write_settings(text);

@@ -6,10 +6,9 @@ them or upgrades by itself.
 
 ## Upgrade from a download
 
-1. Check `sig-comm --version`. Choose a higher base version from
-   [GitHub Releases](https://github.com/shivavamsi/sig-comm/releases).
-2. Follow [the download and verification steps](install.md#2-download-and-check-the-mac-package).
-   Extract the ZIP, enter the extracted folder and check both versions. Skip `install`.
+1. Follow [the download and verification steps](install.md#2-download-and-check-the-mac-package).
+2. Extract the ZIP and enter its folder as in [step 3](install.md#3-install-both-programs).
+   Skip `install`.
 3. Find the checksum for **`release.json`** in the release notes. The ZIP has a different
    checksum. Replace `CHECKSUM` and run the installed command from the extracted folder.
 
@@ -23,7 +22,7 @@ them or upgrades by itself.
 
 Work from a copy of the source you trust, on an Apple Silicon Mac.
 
-1. Run `sig-comm --version` and `sudo sig-comm status`. Check that the version under
+1. Run `sig-comm --version` and `sig-comm status`. Check that the version under
    `[workspace.package]` in the new source's `Cargo.toml` is higher.
 2. In Terminal, open the new project's folder. Choose a folder name that doesn't yet exist.
    The following command builds both programs and writes them alongside `release.json`.

@@ -60,3 +60,13 @@
 - **Decision**: Read the disappearing-message timer from the same authenticated group state as the members
 - **Rationale**: It is always known when membership is known, so groups need no first message
 - **Alternatives considered**: Learning it from messages, as in direct chats, could miss a change
+
+## Sources checked
+
+Read on 2026-12-25 and compared with the code. Nothing was copied but the definitions.
+
+| Source | Commit | Used for |
+| --- | --- | --- |
+| signalapp/storage-service | `0073461a59b9db536ff8f9ff8e79e3bd866acef7` | `Groups.proto`, how the service checks who asks, what it answers |
+| signalapp/Signal-Server | `6bfe101c7d9548995cde436e4c689a349d477f7b` | How group credentials are asked for |
+| signalapp/Signal-Desktop | `2ad75a9dd52da7ff64b042232400183c406ed4a3` | The service's address, its public parameters and the client's steps |

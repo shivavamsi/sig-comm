@@ -1,19 +1,17 @@
 # Feature Specification: Accept Sends from Apps
 
-**Feature Branch**: `feature/016-accept-app-sends` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Let apps queue replies and notifications to their own chats without duplicates, floods or lost
 results.
 
-**Scope check**: Part 16 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 16 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [012-send-direct-messages](../012-send-direct-messages/spec.md),
 [015-deliver-to-apps](../015-deliver-to-apps/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Send from an app (Priority: P1)
 
@@ -76,7 +74,7 @@ Sends from all apps are paced fairly and stay within a global limit.
 - The quoted message was already acknowledged and deleted.
 - Signal requires an action by the operator before more messages can be sent.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -112,7 +110,7 @@ Sends from all apps are paced fairly and stay within a global limit.
   Use only the next eligible send, honoring expiry, rate limits and server waits. Clear the hold on
   confirmed acceptance. Otherwise stay paused and apply 012 to the attempt. Never retry uncertainty.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: OUT-1, OUT-2, OUT-3, OUT-4, OUT-7
 - **Trust boundaries**: An app may send only to chats assigned to it. The daemon does not judge whether the
@@ -128,12 +126,12 @@ Sends from all apps are paced fairly and stay within a global limit.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Client ID**: The app's own permanent name for one logical send.
 - **Send ID**: The daemon's name for the accepted send.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

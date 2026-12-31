@@ -1,15 +1,13 @@
 # Feature Specification: macOS Service
 
-**Feature Branch**: `feature/021-install-macos-service` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Install sig-comm as a macOS service that starts by itself, recovers from freezes and can be
 removed cleanly.
 
-**Scope check**: Part 21 of 25 in the [implementation order](../README.md). Milestone: M3 macOS service.
+**Scope check**: Part 21 of 25 in the [specification index](../README.md). Milestone: M3 macOS service.
 Depends on: [020-terminal-messaging](../020-terminal-messaging/spec.md).
 
 ## Clarifications
@@ -18,7 +16,7 @@ Depends on: [020-terminal-messaging](../020-terminal-messaging/spec.md).
 
 - Q: Which Macs does v1 support? → A: macOS 27 and newer on Apple Silicon only.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Install once and forget (Priority: P1)
 
@@ -83,7 +81,7 @@ The administrator uninstalls sig-comm and only its own parts are removed.
 - Disk encryption delays access to the data after a restart.
 - Installation stops halfway.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -108,7 +106,7 @@ The administrator uninstalls sig-comm and only its own parts are removed.
   systems and Intel Macs before changing accounts, files or service settings. Record the exact OS
   version and processor tested in the release evidence for 023.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: RS-1, RS-3, RS-9
 - **Trust boundaries**: The administrator performs installation. The service account can change only the
@@ -123,11 +121,11 @@ The administrator uninstalls sig-comm and only its own parts are removed.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Service account**: The hidden macOS account that runs only the daemon.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

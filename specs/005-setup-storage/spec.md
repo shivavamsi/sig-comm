@@ -1,18 +1,16 @@
 # Feature Specification: Durable Private Storage
 
-**Feature Branch**: `feature/005-setup-storage` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Keep sig-comm's keys, queues and records safe through crashes and power loss, private to the
 daemon and within a fixed disk budget.
 
-**Scope check**: Part 5 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 5 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [004-setup-dependencies](../004-setup-dependencies/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Survive a crash (Priority: P1)
 
@@ -78,7 +76,7 @@ can finish.
 - The stored data is damaged or was written by a newer version.
 - The disk is full although the budget is not.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -102,7 +100,7 @@ can finish.
 - **FR-013**: Inbound content MUST be deleted on acknowledgement or discard, and outbound content
   on the final outcome. Documentation MUST state that deletion cannot guarantee forensic erasure.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: RS-4, RS-5, NF-7, NF-8
 - **Trust boundaries**: Other computer users and their programs are untrusted. Administrators and the
@@ -118,13 +116,13 @@ can finish.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Data budget**: The administrator's limit for all stored data, with the space reserved to finish accepted
   work.
 - **Store owner**: The single running daemon allowed to change the stored data.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

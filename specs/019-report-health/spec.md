@@ -1,19 +1,17 @@
 # Feature Specification: Health and Status Reporting
 
-**Feature Branch**: `feature/019-report-health` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Show operators and apps whether sig-comm is working, what is wrong and what to do, without
 exposing conversations.
 
-**Scope check**: Part 19 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 19 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [016-accept-app-sends](../016-accept-app-sends/spec.md),
 [018-handle-trust-changes](../018-handle-trust-changes/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Check the service (Priority: P1)
 
@@ -72,7 +70,7 @@ The operator is warned when the Signal components are getting old.
 - The state changes repeatedly within seconds.
 - An app asks for health while the daemon is blocked.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -93,7 +91,7 @@ The operator is warned when the Signal components are getting old.
 - **FR-009**: Local inspection MUST work offline.
 - **FR-010**: Repeated state changes MUST be combined so that they cannot flood an app.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: NF-5, NF-6, RS-7
 - **Trust boundaries**: Configured users and apps may see service information but not information about
@@ -108,7 +106,7 @@ The operator is warned when the Signal components are getting old.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

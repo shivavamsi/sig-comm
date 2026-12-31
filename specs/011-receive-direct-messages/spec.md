@@ -1,19 +1,17 @@
 # Feature Specification: Receive Direct Messages
 
-**Feature Branch**: `feature/011-receive-direct-messages` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Save trusted text before acknowledging Signal and suppress duplicate events within the
 tested window. App delivery may repeat until acknowledgement under 015.
 
-**Scope check**: Part 11 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 11 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [009-setup-trust](../009-setup-trust/spec.md),
 [010-maintain-sessions](../010-maintain-sessions/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Receive a trusted message (Priority: P1)
 
@@ -62,8 +60,9 @@ Only plain, standalone texts create events.
 
 1. **Given** an attachment with a caption, a reaction, an edit or a disappearing message, **When** it
    arrives, **Then** no app event is created
-2. **Given** a message sent from the account's own phone, **When** it is synchronized, **Then** it does not
-   appear as incoming
+2. **Given** a text the account's own phone sent to a chat that is not approved, **When** it is synchronized,
+   **Then** no app event is created. In an approved chat it is delivered and marked as the owner's
+   ([030](../030-show-own-messages/spec.md))
 
 ### Edge Cases
 
@@ -72,7 +71,7 @@ Only plain, standalone texts create events.
 - The message is trusted when received, but the sender is removed before it is saved.
 - Data is damaged, extremely large or deeply nested.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -89,13 +88,15 @@ Only plain, standalone texts create events.
   time.
 - **FR-008**: Text MUST be limited to 65,536 bytes.
 - **FR-009**: Each sender MUST be limited to 20 accepted messages in any 60 seconds across chats, adjustable
-  by the administrator and counted by local arrival time. Count each distinct message once.
+  by the administrator and counted by local arrival time. Count each distinct message once. Texts from
+  the account's other devices are not counted (030).
 - **FR-010**: Work on senders that are not yet approved MUST also be limited.
-- **FR-011**: Only standalone text MUST create an event. Echoes, history, receipts, edits, deletions,
-  captions, unsupported content and disappearing messages MUST NOT.
+- **FR-011**: Only standalone text MUST create an event. Copies of what sig-comm sent, history, receipts,
+  edits, deletions, captions, unsupported content and disappearing messages MUST NOT. A text from another
+  device of the account creates one under 030.
 - **FR-012**: Necessary control messages MUST be processed separately without downloading media.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: SP-2, IN-3, IN-4, IN-6
 - **Trust boundaries**: All incoming data is untrusted. Permission is checked before a message is saved for
@@ -110,12 +111,12 @@ Only plain, standalone texts create events.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Incoming event**: One eligible message with a stable ID, waiting for its app.
 - **Duplicate record**: Content-free proof that a delivery was already handled.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

@@ -1,17 +1,15 @@
 # Feature Specification: Send Direct Messages
 
-**Feature Branch**: `feature/012-send-direct-messages` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Send a text to one trusted contact and always report truthfully whether Signal accepted it.
 
-**Scope check**: Part 12 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 12 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [011-receive-direct-messages](../011-receive-direct-messages/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Know the result of a send (Priority: P1)
 
@@ -69,7 +67,7 @@ A message sent by the daemon appears on the account's phone.
 - The chat has a disappearing-message timer.
 - The send expires while the computer sleeps.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -88,7 +86,7 @@ A message sent by the daemon appears on the account's phone.
 - **FR-011**: Delete outgoing content with the final result. Only separately encrypted sync work
   under 010 FR-011 may remain until its own completion or expiry.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: OUT-5
 - **Trust boundaries**: Signal's acceptance is the only proof of sending. It says nothing about delivery to
@@ -103,12 +101,12 @@ A message sent by the daemon appears on the account's phone.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Send**: One logical message to one chat, with one or more ordered parts.
 - **Result**: The single final outcome, reason and part counts of a send.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

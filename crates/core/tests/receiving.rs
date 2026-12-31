@@ -6,7 +6,7 @@ use sig_comm_core::admission::{Admission, DiscardReason, Meaning, admit};
 use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::delivery_identity::{DeliveryIdentity, ServerId};
 use sig_comm_core::limits::MAXIMUM_TEXT_BYTES;
-use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::link::LinkNumber;
 use sig_comm_core::sender_rate::accepted;
 use sig_comm_core::text_message::TextMessage;
 
@@ -152,17 +152,12 @@ fn counts_nothing_towards_the_minute_for_what_is_not_saved() {
         timer: None,
     };
     let control = Meaning::Control { timer: None };
-    let echo = Meaning::SentByUs {
-        to: AccountId::from_bytes([1; 16]),
-        timer: None,
-    };
 
     assert_eq!(
         admit(discarded, &[], at(0), 1),
         Admission::Discard(DiscardReason::Unsupported)
     );
     assert_eq!(admit(control, &[], at(0), 1), Admission::Nothing);
-    assert_eq!(admit(echo, &[], at(0), 1), Admission::Nothing);
 }
 
 #[test]

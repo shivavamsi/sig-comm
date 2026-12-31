@@ -1,19 +1,17 @@
 # Feature Specification: Administrator Control and Safe Startup
 
-**Feature Branch**: `feature/006-setup-privileges` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Let only an administrator control sig-comm, and keep the daemon running in a safe, explainable
 state when it cannot work.
 
-**Scope check**: Part 6 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 6 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [005-setup-storage](../005-setup-storage/spec.md). Defines who may control the daemon. Creating
 the service account belongs to 021.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Control the daemon as administrator (Priority: P1)
 
@@ -73,7 +71,7 @@ An administrator reloads changed settings without a restart.
 - An administrator command arrives while the daemon is stopping.
 - The daemon cannot determine who is calling.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -94,7 +92,7 @@ An administrator reloads changed settings without a restart.
   validated, only a separately authenticated root caller may inspect the fault.
 - **FR-010**: The daemon MUST NOT offer remote control or send usage data.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: RS-6, baseline section 3
 - **Trust boundaries**: Apps and ordinary users are untrusted. The operating system's caller identity is
@@ -110,13 +108,13 @@ An administrator reloads changed settings without a restart.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Administrator command**: A control request accepted only from an administrator.
 - **Blocked state**: The daemon is running, messaging is stopped, and a reason and recovery step are
   available.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

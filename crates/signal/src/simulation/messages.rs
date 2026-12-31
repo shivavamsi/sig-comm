@@ -1,5 +1,6 @@
 //! Messages as Signal's apps write them, for tests.
 
+use libsignal_protocol::{Pni, ServiceId};
 use prost::Message;
 use sig_comm_core::group::GroupKey;
 use sig_comm_core::link::AccountId;
@@ -249,8 +250,49 @@ pub fn sent_by_phone(to: AccountId, written: &Written, sent_milliseconds: u64) -
         message: Some(written.data_message(sent_milliseconds)),
         ..sync_message::Sent::default()
     };
+    copy_of(sent)
+}
+
+fn copy_of(sent: sync_message::Sent) -> Vec<u8> {
     padded(content::Content::SyncMessage(SyncMessage {
         content: Some(sync_message::Content::Sent(sent)),
         ..SyncMessage::default()
     }))
+}
+
+/// How a copy of a sent message can differ from the plain one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Odd {
+    /// Only says whom an earlier message has reached since.
+    RecipientUpdate,
+    /// The copy states another time than the message it holds.
+    AnotherTime,
+    /// Addressed to a phone number's identity, which is no chat.
+    ToPhoneNumber,
+    /// Names no one, as the copy of a group message does.
+    Unaddressed,
+}
+
+/// As [`sent_by_phone`], with one thing about it that is not as usual.
+#[must_use]
+pub fn odd_copy_by_phone(
+    odd: Odd,
+    to: AccountId,
+    written: &Written,
+    sent_milliseconds: u64,
+) -> Vec<u8> {
+    let other_identity = ServiceId::Pni(Pni::from_uuid_bytes(*to.bytes()));
+    let destination = match odd {
+        Odd::ToPhoneNumber => Some(other_identity.service_id_binary()),
+        Odd::Unaddressed => None,
+        Odd::RecipientUpdate | Odd::AnotherTime => Some(to.bytes().to_vec()),
+    };
+    let stated = sent_milliseconds.saturating_add(u64::from(odd == Odd::AnotherTime));
+    copy_of(sync_message::Sent {
+        destination_service_id_binary: destination,
+        timestamp: Some(stated),
+        message: Some(written.data_message(sent_milliseconds)),
+        is_recipient_update: (odd == Odd::RecipientUpdate).then_some(true),
+        ..sync_message::Sent::default()
+    })
 }

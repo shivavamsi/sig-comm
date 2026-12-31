@@ -78,7 +78,7 @@ fn question(details: LinkDetails) -> Option<String> {
             Some(format!(
                 "\nThe phone offers this account:\n  Phone number: {}\n  Account ID:   {}\n\
                  {retired}After you confirm, Ctrl-C no longer cancels. If this command ends before \
-                 it says linked, run `sudo sig-comm status`, and on the phone remove a device under \
+                 it says linked, run `sig-comm status`, and on the phone remove a device under \
                  Linked devices that is not in use.\nType {YES} to link it: ",
                 printable(&phone_number),
                 printable(&account_id),

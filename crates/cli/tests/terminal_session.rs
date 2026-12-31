@@ -5,18 +5,22 @@
 
 mod support;
 
+use std::cell::RefCell;
 use std::io::{self, ErrorKind, Write};
+use std::rc::Rc;
 use std::time::Duration;
 
+use sig_comm_cli::commands::chat::{self, AboveTyping};
 use sig_comm_cli::commands::{inbox, send};
 use sig_comm_cli::display;
 use sig_comm_cli::messaging_session::{APP_NAME, Failure, Session};
 use sig_comm_contract::notification::{Notification, Outcome};
+use sig_comm_contract::rejection::Rejection;
 use sig_comm_core::limits::CLIENT_ID_WINDOW;
 use sig_comm_core::name::Name;
 use sig_comm_platform::Host;
 use sig_comm_platform::private_files::effective_user_id;
-use support::{Behaviour, Daemon, delivery, message};
+use support::{Behaviour, Daemon, SENT_AT_MS, delivery, message};
 
 /// An uptime for the tests in which no time passes.
 const STANDING_STILL: fn() -> Option<Duration> = || Some(Duration::from_secs(1));
@@ -109,6 +113,122 @@ fn loses_no_event_over_1_000_interruptions() {
         for (event, whole) in WHOLE {
             assert!(both.contains(whole), "{point}: {event} was lost");
         }
+    }
+}
+
+/// What a chat writes, with a mark where it is flushed and where the typed line is asked for.
+#[derive(Clone, Default)]
+struct Screen(Rc<RefCell<String>>);
+
+impl Screen {
+    fn above_typing(&self) -> AboveTyping<Self, impl FnMut()> {
+        let marks = self.clone();
+        AboveTyping::new(self.clone(), move || {
+            marks.0.borrow_mut().push_str("<again>");
+        })
+    }
+
+    fn text(&self) -> String {
+        self.0.borrow().clone()
+    }
+}
+
+impl Write for Screen {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0
+            .borrow_mut()
+            .push_str(&String::from_utf8_lossy(bytes));
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.borrow_mut().push_str("<flush>");
+        Ok(())
+    }
+}
+
+/// Runs a chat as in a terminal, and gives what each of its two outputs was given.
+fn chat_in_a_terminal(daemon: &Daemon, input: &'static [u8]) -> (String, String) {
+    let alias = Name::parse("alex").expect("a name");
+    let session = Session::open(
+        &daemon.socket(),
+        effective_user_id(),
+        &Host,
+        APP_NAME,
+        Some(&alias),
+    );
+    let (output, errors) = (Screen::default(), Screen::default());
+    // How it ends is for other tests.
+    let _ended = chat::run(
+        session.expect("open"),
+        &alias,
+        input,
+        &mut output.above_typing(),
+        &mut errors.above_typing(),
+    );
+    (output.text(), errors.text())
+}
+
+#[test]
+fn writes_on_a_cleared_row_and_asks_for_the_typed_line_once_the_text_is_out() {
+    let daemon = Daemon::with_waiting(vec![message("e-1", "alex", "two\nlines")]);
+
+    let (output, _) = chat_in_a_terminal(&daemon, b"");
+
+    let when = display::local_time(SENT_AT_MS);
+    assert_eq!(
+        output,
+        format!("\r\x1b[K[alex] {when} alex: two\n    lines\n<flush><again>")
+    );
+}
+
+#[test]
+fn shows_an_accepted_line_and_its_send_id_on_a_cleared_row_too() {
+    let daemon = Daemon::start(Behaviour::default());
+
+    let (output, errors) = chat_in_a_terminal(&daemon, b"yes\n");
+
+    assert!(output.starts_with("\r\x1b[K[alex] 2"), "{output:?}");
+    assert!(
+        output.ends_with(" me: yes\nqueued s-1\n<flush><again>"),
+        "{output:?}"
+    );
+    assert_eq!(errors, "");
+}
+
+#[test]
+fn says_why_a_line_was_refused_on_a_cleared_row_and_shows_no_line_of_it() {
+    let daemon = Daemon::start(Behaviour {
+        refuses_send: Some(Rejection::TimerActive),
+        ..Behaviour::default()
+    });
+
+    let (output, errors) = chat_in_a_terminal(&daemon, b"yes\n");
+
+    assert_eq!(output, "");
+    assert_eq!(errors, "\r\x1b[KNot sent: timer_active\n<flush><again>");
+}
+
+#[test]
+fn takes_nothing_over_that_a_chat_in_a_terminal_could_not_write_or_flush() {
+    let alias = Name::parse("alex").expect("a name");
+    for (room, fails_to_flush) in [(0, false), (usize::MAX, true)] {
+        let daemon = Daemon::with_waiting(vec![message("e-1", "alex", "kept")]);
+        let mut broken = Broken::after(room, ErrorKind::BrokenPipe);
+        broken.fails_to_flush = fails_to_flush;
+        let mut asked = 0;
+
+        let stopped = chat::run(
+            session(&daemon).expect("open"),
+            &alias,
+            &b""[..],
+            &mut AboveTyping::new(&mut broken, || asked += 1),
+            &mut io::sink(),
+        );
+
+        assert!(matches!(stopped, Err(Failure::Output)), "{stopped:?}");
+        assert_eq!(asked, 0);
+        assert_eq!(daemon.behaviour().acknowledged.len(), 0);
     }
 }
 
@@ -273,6 +393,27 @@ fn marks_a_delay_an_unknown_time_and_a_sender_without_a_name() {
         line,
         "[alex] time unknown 5b0c9a52-0000-4000-8000-000000000001 (delayed): hi"
     );
+}
+
+#[test]
+fn shows_what_the_owner_wrote_on_another_device_as_me() {
+    let line = changed("on my way", |notice| {
+        notice.sender_alias = None;
+        notice.is_own = true;
+    });
+    assert_eq!(line, "[alex] 09:14:02 me: on my way");
+}
+
+#[test]
+fn tells_a_contact_named_me_from_the_owner() {
+    let theirs = changed("hi", |notice| notice.sender_alias = Some("me".to_owned()));
+    let own = changed("hi", |notice| {
+        notice.sender_alias = None;
+        notice.is_own = true;
+    });
+
+    assert_eq!(theirs, "[alex] 09:14:02 me (contact): hi");
+    assert_eq!(own, "[alex] 09:14:02 me: hi");
 }
 
 #[test]

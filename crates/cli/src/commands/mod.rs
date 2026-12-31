@@ -28,6 +28,10 @@ use sig_comm_core::safe_text::printable;
 use crate::terminal::{Terminal, YES};
 
 /// Signal's apps show a safety number in groups of five digits, four to a line.
+/// Said where a safety number would be.
+const OWN_ACCOUNT: &str = "This is your own account: its chat is Signal's Note to Self. There is \
+                           no safety number to compare.\n";
+
 const DIGITS_IN_A_GROUP: usize = 5;
 const GROUPS_IN_A_LINE: usize = 4;
 

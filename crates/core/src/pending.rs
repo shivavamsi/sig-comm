@@ -7,14 +7,17 @@ use std::time::{Duration, SystemTime};
 use crate::group::{GroupId, GroupKey};
 use crate::limits::Collection;
 use crate::link::AccountId;
+use crate::phone_number::PhoneNumber;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingSender {
     pub account: AccountId,
     pub last_seen: SystemTime,
     pub count: u64,
     /// Higher is more recently seen, whatever the clock says.
     pub recency: u64,
+    /// As the last checked message carried it. It decides nothing.
+    pub phone_number: Option<PhoneNumber>,
 }
 
 /// A group that a contact or the account's own phone wrote in, and that is not approved.

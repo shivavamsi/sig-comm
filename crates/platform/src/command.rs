@@ -45,11 +45,21 @@ pub(crate) fn exit_code_of(
     arguments: &[&str],
     time_limit: Duration,
 ) -> Option<i32> {
+    exit_code_with_input(program, arguments, Stdio::null(), time_limit)
+}
+
+/// As [`exit_code_of`], for a program that works on what it is given as input.
+pub(crate) fn exit_code_with_input(
+    program: &Path,
+    arguments: &[&str],
+    input: Stdio,
+    time_limit: Duration,
+) -> Option<i32> {
     let deadline = Instant::now() + time_limit;
     let started = Command::new(program)
         .args(arguments)
         .env_clear()
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn();

@@ -20,8 +20,8 @@ use sig_comm_core::submission_answer::SubmissionAnswer;
 use sig_comm_daemon::state::{DaemonState, StateCommand, TrustCommand, TrustDenial};
 use sig_comm_daemon::state_thread::Worker as _;
 use sig_comm_platform::awake_time::SystemClock;
-use sig_comm_signal::simulation::SimulatedContact;
 use sig_comm_signal::simulation::messages::Written;
+use sig_comm_signal::simulation::{SimulatedContact, our_identity};
 use support::apps::{AGENT, ALEX, SAM, TERMINAL, wait_until};
 use support::groups::{BLAKE, Crew, DANA, KEY, other_member};
 use support::{FIRST_ACCOUNT, decide};
@@ -694,4 +694,28 @@ fn ends_what_waits_when_the_group_is_removed() {
     assert!(matches!(answer, Answer::Ok { .. }), "{answer:?}");
     std::thread::sleep(Duration::from_millis(2_500));
     assert_eq!(crew.receiving.signal.submissions(), 0);
+}
+
+#[test]
+fn leaves_groups_sending_and_copying_when_the_own_chat_is_removed() {
+    let mut crew = Crew::trusted();
+    crew.receiving.stop();
+    support::apps::approve(
+        &crew.receiving.base,
+        &[(FIRST_ACCOUNT, "notes", our_identity())],
+    );
+    crew.receiving.restart();
+    let removal = Request::Untrust {
+        alias: "notes".to_owned(),
+    };
+    assert!(matches!(crew.asks(&removal).1, Answer::Ok { .. }));
+    let (mut agent, scope) = crew.sending_agent();
+
+    agent
+        .send(&scope, "c-1", "crew", "still here", "")
+        .expect("accepted");
+
+    assert_eq!(agent.result().outcome, Outcome::Sent);
+    wait_until("the copy", || crew.receiving.signal.copies() == 1);
+    assert_eq!(texts(&crew.phone), ["still here"]);
 }

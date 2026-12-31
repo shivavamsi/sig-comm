@@ -1,11 +1,12 @@
-# Implementation Order
+# Specification index
 
-Implement the specs in number order. Each one depends only on earlier specs. Finish a milestone and pass its
-gate before starting the next.
+M1 through M4 and specs 026 to 033 are implemented.
+Use this index to find requirements, contracts and implementation decisions.
+The [validation guide](../docs/validation.md) records the release checks and any outstanding evidence.
+Task checklists retain their original results.
 
-Each folder `specs/NNN-name` has one branch, `feature/NNN-name`, created by the project owner. Requirement
-IDs refer to the [requirements baseline](../docs/requirements.md). Every ID belongs to exactly one
-spec.
+Requirement IDs refer to the [requirements baseline](../docs/requirements.md). Each ID has one
+owning specification.
 
 ## Foundation
 
@@ -16,7 +17,7 @@ spec.
 | [003-build-empty-project](003-build-empty-project/spec.md) | Create an empty but complete project that builds, tests and checks itself on macOS and Linux. | 001, 002 | PF-2 |
 | [004-setup-dependencies](004-setup-dependencies/spec.md) | Add the official Signal components and the few other libraries sig-comm needs, pinned, vetted and checked automatically. | 003 | SP-5, baseline section 2 |
 
-**Gate**: The empty project passes every check on macOS and Linux with vetted dependencies.
+**Validation** The empty project passes every check on macOS and Linux with vetted dependencies.
 
 ## M1 Direct messages
 
@@ -31,7 +32,7 @@ spec.
 | [011-receive-direct-messages](011-receive-direct-messages/spec.md) | Save trusted text before acknowledging Signal and suppress duplicate events within the tested window. | 009, 010 | SP-2, IN-3, IN-4, IN-6 |
 | [012-send-direct-messages](012-send-direct-messages/spec.md) | Send a text to one trusted contact and always report truthfully whether Signal accepted it. | 011 | OUT-5 |
 
-**Gate**: Direct messages work in both directions with official Signal apps, and the M1 evidence in baseline
+**Validation** Direct messages work in both directions with official Signal apps, and the M1 evidence in baseline
 section 10 is recorded.
 
 ## M2 Apps and terminal
@@ -47,7 +48,7 @@ section 10 is recorded.
 | [019-report-health](019-report-health/spec.md) | Show operators and apps whether sig-comm is working, what is wrong and what to do, without exposing conversations. | 016, 018 | NF-5, NF-6, RS-7 |
 | [020-terminal-messaging](020-terminal-messaging/spec.md) | Let the operator read and send Signal messages from the terminal without installing another app. | 017, 019 | CLI-1, CLI-2, CLI-3, CLI-4 |
 
-**Gate**: All four terminal commands work with a trusted contact, and every denied case is proven.
+**Validation** All four terminal commands work with a trusted contact, and every denied case is proven.
 
 ## M3 macOS service
 
@@ -57,7 +58,7 @@ section 10 is recorded.
 | [022-upgrade-safely](022-upgrade-safely/spec.md) | Upgrade sig-comm with one administrator operation that either works or returns to the previous version. | 021 | RS-8 |
 | [023-verify-service-release](023-verify-service-release/spec.md) | Prove that the installed service meets its speed, memory and reliability promises before it is relied upon. | 022 | NF-1, NF-2, NF-3 |
 
-**Gate**: The seven-day run and every performance and recovery check pass.
+**Validation** The seven-day run and every performance and recovery check pass.
 
 ## M4 Groups
 
@@ -66,7 +67,7 @@ section 10 is recorded.
 | [024-approve-groups](024-approve-groups/spec.md) | Let an administrator approve a Signal group so that its current members can send messages to the assigned app. | 020 | TR-3 |
 | [025-send-to-groups](025-send-to-groups/spec.md) | Send to an approved group only when its exact audience was approved, and pause when people join. | 024 | TR-4 |
 
-**Gate**: No newly added group member receives old queued text.
+**Validation** No newly added group member receives old queued text.
 
 ## Added later
 
@@ -76,35 +77,32 @@ section 10 is recorded.
 | [027-identify-pending-senders](027-identify-pending-senders/spec.md) | Check which pending account belongs to a contact before approving it. | 009 | Extends the approval workflow in 009 |
 | [028-publish-releases](028-publish-releases/spec.md) | Tag the verified commit and publish the Mac build and checksums as GitHub Release assets. | 021, 022, 023 | Extends distribution for 021 and 022 |
 
-Spec 026 was built on 2026-12-24, before M4. Specs 027 and 028 cover the follow-up work.
+Specs 026 to 028 add contact renaming, pending-sender inspection and release publishing.
 
-## Work That Can Overlap
+## From first-use feedback
 
-- 001 and 002 are independent.
-- 006 and 007 can both start after 005.
-- 017 and 018 can both start after 016.
+Listed in the order they were built.
 
-## Rules
+| Spec | Outcome | Depends on | Covers |
+| --- | --- | --- | --- |
+| [033-clarify-status-and-lists](033-clarify-status-and-lists/spec.md) | List contacts and groups separately, and word the restart count and the phone advice clearly. | 009, 019 | Extends 009, 019 and the account guide |
+| [031-improve-terminal-chat](031-improve-terminal-chat/spec.md) | Show typed text again after a message arrives, and show who wrote each line. | 020 | Extends 020 |
+| [030-show-own-messages](030-show-own-messages/spec.md) | Show and deliver the texts you send from other devices. | 015, 020 | Changes IN-1, IN-4, IN-5 and IN-6 |
+| [032-note-to-self](032-note-to-self/spec.md) | Let Note to Self be approved and assigned like a chat. | 009, 030 | Extends 009 and 030 |
+| [029-show-sender-number](029-show-sender-number/spec.md) | Show a pending sender's number when they share it. | 009, 027 | Changes TR-7 |
 
-- Implement and merge one spec at a time unless it is listed above.
-- Review the remaining specs after M1. What it shows about Signal may change M2 to M4.
-- Resolve every [NEEDS CLARIFICATION] before planning and every UNCONFIRMED assumption before coding.
+## Design records
 
-## Plans
-
-Planned features have a `plan.md` with research, validation steps and, where needed, a data model and
-contracts. The shared design is in
+Each feature folder keeps its specification, plan, research, contracts and implementation checklist.
+Use them when changing a feature. The shared design is in
 [component boundaries](002-design-architecture/contracts/component-boundaries.md).
 
-- A gate marked PENDING in a plan needs the named evidence before coding starts.
-- Plans for 013 to 025 are based on official source code, not on a running connection. Review them after M1.
+These design constraints still apply. The project owner confirmed the first three on 2026-12-22, along
+with the limit of 20 groups and 100 members each. Real-group validation remains in the validation guide.
 
-These findings limit what sig-comm can do. The project owner confirmed the first three on 2026-12-22, along
-with the limit of 20 groups and 100 members each. The last one is decided by the proof in 024.
-
-| Finding | Planned behavior | Details |
+| Constraint | Behavior | Details |
 | --- | --- | --- |
 | Signal apps attach the rest of a text above 2,048 bytes as a file, and attachments are excluded | Such incoming texts are discarded and counted. Outgoing texts are limited to 10,240 bytes in five parts | [011](011-receive-direct-messages/research.md), [017](017-format-messages/research.md) |
 | The official directory gives no account ID for a new phone number | `trust contact <+number>` checks the number, then asks for the contact to write first and be approved from `pending` | [009](009-setup-trust/research.md) |
 | A linked device does not learn disappearing-message timers set earlier | Sending waits until one message in the chat shows the timer. A message from the account's phone is enough | [012](012-send-direct-messages/research.md) |
-| libsignal has no ready client for group membership | 024 starts with a proof. If it fails, groups stay off | [024](024-approve-groups/research.md) |
+| libsignal has no ready client for group membership | 024 supplies the group-service client. Real-group verification is tracked in the validation guide | [024](024-approve-groups/research.md) |

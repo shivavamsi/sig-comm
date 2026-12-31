@@ -23,6 +23,18 @@ use crate::serve::ask_state;
 use crate::state::{GroupProposal, StateCommand, Subject, TrustCommand, TrustDenial};
 use crate::state_thread::StateQueue;
 
+/// A safety number compares two accounts, and there is only one here.
+fn own_account() -> Answer {
+    refused(
+        "That is your own account. There is no safety number to compare.",
+        "Nothing needs to be done.",
+    )
+}
+
+/// Neither an unknown name nor an account ID says whether a contact or a group member was meant.
+const CHECK_BOTH_LISTS: &str =
+    "Check `sudo sig-comm list-contacts` and `sudo sig-comm list-groups`.";
+
 fn denied(denial: TrustDenial) -> Answer {
     let (reason, next_step) = match denial {
         TrustDenial::Blocked(reason) => return blocked(&reason),
@@ -37,10 +49,9 @@ fn denied(denial: TrustDenial) -> Answer {
             "There are already 500 contacts.",
             "Remove one with `sudo sig-comm untrust`.",
         ),
-        TrustDenial::UnknownName | TrustDenial::Refused(ApprovalRefusal::UnknownName) => (
-            "No contact or group has that name.",
-            "Check `sudo sig-comm list`.",
-        ),
+        TrustDenial::UnknownName | TrustDenial::Refused(ApprovalRefusal::UnknownName) => {
+            ("No contact or group has that name.", CHECK_BOTH_LISTS)
+        }
         TrustDenial::Group(refusal) => return group_refusal(refusal),
         TrustDenial::IsContact(name) => {
             return refused(
@@ -48,10 +59,7 @@ fn denied(denial: TrustDenial) -> Answer {
                 &format!("Run `sudo sig-comm verify {name}`."),
             );
         }
-        TrustDenial::NotSuspended => (
-            "That account is not suspended.",
-            "Check `sudo sig-comm list`.",
-        ),
+        TrustDenial::NotSuspended => ("That account is not suspended.", CHECK_BOTH_LISTS),
         TrustDenial::MemberSuspended(by) => {
             return refused(
                 "A member's identity changed and is not verified.",
@@ -210,7 +218,7 @@ fn account_of(account_id: &str) -> Result<AccountId, Answer> {
 fn name_of(text: &str) -> Result<Name, Answer> {
     Name::parse(text).ok_or_else(|| {
         refused(
-            "A name is 1 to 32 lowercase letters, digits or hyphens.",
+            "A name is 1 to 32 lowercase letters, digits, hyphens or underscores.",
             "Choose such a name.",
         )
     })
@@ -273,16 +281,27 @@ impl<Signal: SignalService> TrustCommands<Signal> {
     async fn inspected(mut self, account_id: &str) -> Result<PendingCheck, Answer> {
         let account = account_of(account_id)?;
         // Refused before Signal is asked about anyone who does not wait.
-        self.state(|reply| TrustCommand::ProposeInspection(account, reply))
+        let (subject, _) = self
+            .state(|reply| TrustCommand::ProposeInspection(account, reply))
             .await?;
+        if account == subject.ours {
+            return Ok(PendingCheck {
+                account_id: account.to_string(),
+                safety_number: None,
+                is_this_account: true,
+                phone_number: None,
+            });
+        }
         let identity = self.identity(account).await?;
         // A sender who stopped waiting meanwhile gets no number, and a new link's keys count.
-        let current = self
+        let (current, phone_number) = self
             .state(|reply| TrustCommand::ProposeInspection(account, reply))
             .await?;
         Ok(PendingCheck {
             account_id: account.to_string(),
-            safety_number: number_of(&current, identity)?,
+            safety_number: Some(number_of(&current, identity)?),
+            is_this_account: false,
+            phone_number: phone_number.map(|number| number.as_str().to_owned()),
         })
     }
 
@@ -297,15 +316,29 @@ impl<Signal: SignalService> TrustCommands<Signal> {
         let subject = self
             .state(|reply| TrustCommand::ProposeApproval(account, proposed, reply))
             .await?;
-        let shown = self.identity(account).await?;
+        // Our own identity is at hand, and belongs to the link that was shown.
+        let is_this_account = account == subject.ours;
+        let shown = if is_this_account {
+            subject.our_identity
+        } else {
+            self.identity(account).await?
+        };
         let check = SafetyCheck {
             alias: name.to_string(),
             account_id: account.to_string(),
-            safety_number: number_of(&subject, shown)?,
+            safety_number: (!is_this_account)
+                .then(|| number_of(&subject, shown))
+                .transpose()?,
             is_suspended: subject.is_suspended,
+            is_this_account,
         };
         Ok(Outcome::confirm(check.into_value(), move || async move {
-            match self.identity(account).await {
+            let current = if is_this_account {
+                Ok(shown)
+            } else {
+                self.identity(account).await
+            };
+            match current {
                 Ok(current) if current == shown => self
                     .state(|reply| TrustCommand::Approve(subject, name, shown, reply))
                     .await
@@ -343,7 +376,7 @@ impl<Signal: SignalService> TrustCommands<Signal> {
         let unanswered = || {
             refused(
                 "Signal did not say who is in the group.",
-                "Run the command again once `sudo sig-comm status` shows a connection.",
+                "Run the command again once `sig-comm status` shows a connection.",
             )
         };
         let state = answered
@@ -434,8 +467,9 @@ impl<Signal: SignalService> TrustCommands<Signal> {
         let check = SafetyCheck {
             alias: account.to_string(),
             account_id: account.to_string(),
-            safety_number: safety_number.clone(),
+            safety_number: Some(safety_number.clone()),
             is_suspended: true,
+            is_this_account: false,
         };
         Ok(Outcome::confirm(check.into_value(), move || async move {
             let resumed = match self.identity(account).await {
@@ -461,6 +495,9 @@ impl<Signal: SignalService> TrustCommands<Signal> {
             .state(|reply| TrustCommand::ProposeVerification(proposed, reply))
             .await?;
         let subject = verification.subject;
+        if subject.account == subject.ours {
+            return Err(own_account());
+        }
         let shown = self.identity(subject.account).await?;
         let is_suspended = self
             .state(|reply| TrustCommand::Judge(subject, shown, reply))
@@ -479,8 +516,9 @@ impl<Signal: SignalService> TrustCommands<Signal> {
         let check = SafetyCheck {
             alias: name.to_string(),
             account_id: subject.account.to_string(),
-            safety_number: safety_number.clone(),
+            safety_number: Some(safety_number.clone()),
             is_suspended,
+            is_this_account: false,
         };
         Ok(Outcome::confirm(check.into_value(), move || async move {
             match self.identity(subject.account).await {

@@ -793,19 +793,57 @@ async fn learns_the_timer_of_a_chat_and_never_goes_back() {
     assert_eq!(saved.events.len(), 0);
 }
 
-#[tokio::test(start_paused = true)]
-async fn does_not_show_what_the_accounts_phone_sent_as_incoming() {
-    let mut gateway = Gateway::new().await;
+/// The account's phone, and the copy it sends of what it wrote to alex.
+fn copy_from_the_phone(gateway: &Gateway, text: &str) -> Vec<u8> {
     let mut phone = gateway.computer.signal.own_phone(FIRST_ACCOUNT);
     phone.start_session(FIRST_ACCOUNT, OurIdentity::Account);
-    let written = Written::text("see you there");
+    let written = Written::text(text);
+    phone.seals(|sent| sent_by_phone(ALEX, &written, sent))
+}
 
-    let copy = phone.seals(|sent| sent_by_phone(ALEX, &written, sent));
-    gateway.settles(&copy).await;
+#[tokio::test(start_paused = true)]
+async fn keeps_one_event_of_the_owners_text_however_often_it_is_delivered() {
+    let mut gateway = Gateway::new().await;
+    gateway.computer.signal.lose_acknowledgements(true);
+    let copy = copy_from_the_phone(&gateway, "see you there");
+    gateway.computer.signal.send(&copy);
+    let signal = gateway.computer.signal.clone();
+    within(A_WHILE, || signal.delivered() >= 1).await;
+    sleep(Duration::from_secs(1)).await;
+    let first = gateway.saved().await.events;
+
+    signal.lose_acknowledgements(false);
+    let before = signal.acknowledged();
+    gateway.start().await;
+    within(A_WHILE, || signal.acknowledged() > before).await;
     let saved = gateway.saved().await;
 
-    assert_eq!(saved.events.len(), 0);
-    assert_eq!(saved.discards.len(), 0);
+    let [event] = first.as_slice() else {
+        panic!("one event: {first:?}");
+    };
+    assert_eq!((event.sender, event.chat), (FIRST_ACCOUNT, ALEX.into()));
+    assert_eq!(saved.events, first);
+    assert_eq!(saved.discards, []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn holds_the_owners_text_while_storage_is_full_and_saves_it_once_there_is_room() {
+    let mut gateway = Gateway::with("data_budget_mb = 7\n").await;
+    fill_new_work(&mut gateway.stop().await);
+    gateway.start().await;
+    let long = "x".repeat(60_000);
+    let copy = copy_from_the_phone(&gateway, &long);
+
+    gateway.holds(&copy).await;
+    gateway
+        .computer
+        .base
+        .write_settings(&format!("data_budget_mb = 20\n{APP_WITH_ALEX}"));
+    gateway.reload();
+    let signal = &gateway.computer.signal;
+    within(A_WHILE, || signal.acknowledged() > 0).await;
+
+    assert_eq!(gateway.saved().await.texts(), [long.as_str()]);
 }
 
 #[tokio::test(start_paused = true)]

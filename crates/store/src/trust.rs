@@ -7,18 +7,21 @@ use sig_comm_core::limits::Collection;
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::name::Name;
 use sig_comm_core::pending::{PendingSender, Waiting, noted};
+use sig_comm_core::phone_number::PhoneNumber;
 use sig_comm_core::send_state::FailureReason;
 use sig_comm_core::trust::{ApprovalId, Contact, Identity};
 use sig_comm_core::withdrawal::Withdrawn;
 
 use crate::account::milliseconds_since_1970;
-use crate::groups::revoke;
+use crate::groups::{groups_waiting, revoke};
 use crate::incoming::forget_chat;
-use crate::protocol::forget_sessions;
+use crate::protocol::{LinkChange, forget_sessions};
 use crate::transaction::KeyAndValue;
 use crate::{Purpose, Store, StoreError, Transaction};
 
 const RECORD_VERSION: u8 = 1;
+/// A waiting sender's number is kept from this version on.
+const NUMBERED_VERSION: u8 = 2;
 
 fn contact_record(contact: &Contact) -> Vec<u8> {
     [
@@ -44,11 +47,15 @@ pub(crate) fn contact_from(account: AccountId, value: &[u8]) -> Option<Contact> 
 }
 
 fn pending_record(entry: &PendingSender) -> Vec<u8> {
+    let number = entry.phone_number.as_ref().map_or("", PhoneNumber::as_str);
     [
-        &[RECORD_VERSION],
+        &[NUMBERED_VERSION],
         entry.recency.to_be_bytes().as_slice(),
         &milliseconds_since_1970(entry.last_seen).to_be_bytes(),
         &entry.count.to_be_bytes(),
+        // A number has at most 16 bytes.
+        &[u8::try_from(number.len()).unwrap_or_default()],
+        number.as_bytes(),
     ]
     .concat()
 }
@@ -57,14 +64,21 @@ fn pending_from(account: AccountId, value: &[u8]) -> Option<PendingSender> {
     let (&[version], rest) = value.split_first_chunk()?;
     let (recency, rest) = rest.split_first_chunk()?;
     let (last_seen, rest) = rest.split_first_chunk()?;
-    let count = rest.try_into().ok()?;
-    (version == RECORD_VERSION).then_some(())?;
+    let (count, rest) = rest.split_first_chunk()?;
+    let phone_number = match (version, rest) {
+        (RECORD_VERSION, []) | (NUMBERED_VERSION, [0]) => None,
+        (NUMBERED_VERSION, [length, number @ ..]) if usize::from(*length) == number.len() => {
+            Some(PhoneNumber::parse(std::str::from_utf8(number).ok()?)?)
+        }
+        _ => return None,
+    };
     let since = Duration::from_millis(u64::from_be_bytes(*last_seen));
     Some(PendingSender {
         account,
         last_seen: SystemTime::UNIX_EPOCH.checked_add(since)?,
-        count: u64::from_be_bytes(count),
+        count: u64::from_be_bytes(*count),
         recency: u64::from_be_bytes(*recency),
+        phone_number,
     })
 }
 
@@ -83,6 +97,43 @@ pub(crate) fn senders_waiting(
         })
         .map(|(account, value)| pending_from(account, value).ok_or(StoreError::Unavailable))
         .collect()
+}
+
+/// Counts one more message from a sender who is not approved.
+fn note_sender(
+    transaction: &mut Transaction<'_>,
+    link: LinkNumber,
+    account: AccountId,
+    phone_number: Option<PhoneNumber>,
+    seen: SystemTime,
+) -> Result<(), StoreError> {
+    let senders = senders_waiting(transaction, link)?;
+    let groups = groups_waiting(transaction, link)?;
+    let change = noted(&senders, &groups, Waiting::Sender(account), seen);
+    let entry = PendingSender {
+        account,
+        last_seen: change.last_seen,
+        count: change.count,
+        recency: change.recency,
+        phone_number,
+    };
+    if let Some(evicted) = change.evicted {
+        transaction.delete_record(Collection::PendingSenders, &waiting_key(link, evicted))?;
+    }
+    let key = link.key(account.bytes());
+    transaction.put_record(Collection::PendingSenders, &key, &pending_record(&entry))
+}
+
+impl LinkChange<'_, '_> {
+    /// [`Store::note_pending`] as one part of the change a message makes.
+    ///
+    /// # Errors
+    /// Fails when the waiting list cannot be read or written.
+    pub fn note_pending(&mut self, account: AccountId, seen: SystemTime) -> Result<(), StoreError> {
+        // Only our own account is noted here, and it has no number.
+        let outcome = note_sender(self.transaction, self.link, account, None, seen);
+        self.noted(outcome)
+    }
 }
 
 /// Where one entry of the waiting list is kept.
@@ -138,7 +189,8 @@ impl Store {
         self.read(|transaction| senders_waiting(transaction, link))
     }
 
-    /// Counts one more message from a sender who is not approved.
+    /// Counts one more message from a sender who is not approved, and keeps the number it came
+    /// with in place of any earlier one.
     ///
     /// # Errors
     /// Stores nothing when there is no room for it.
@@ -146,24 +198,11 @@ impl Store {
         &mut self,
         link: LinkNumber,
         account: AccountId,
+        phone_number: Option<PhoneNumber>,
         seen: SystemTime,
     ) -> Result<(), StoreError> {
-        let senders = self.pending_senders(link)?;
-        let groups = self.pending_groups(link)?;
-        let change = noted(&senders, &groups, Waiting::Sender(account), seen);
-        let entry = PendingSender {
-            account,
-            last_seen: change.last_seen,
-            count: change.count,
-            recency: change.recency,
-        };
         self.write(Purpose::NewWork, |transaction| {
-            if let Some(evicted) = change.evicted {
-                transaction
-                    .delete_record(Collection::PendingSenders, &waiting_key(link, evicted))?;
-            }
-            let key = link.key(account.bytes());
-            transaction.put_record(Collection::PendingSenders, &key, &pending_record(&entry))
+            note_sender(transaction, link, account, phone_number, seen)
         })
     }
 
@@ -183,6 +222,9 @@ impl Store {
     /// still waits from them and stops what waits for them. No group lets them in afterwards, and
     /// one that reaches them holds them to the identity they had.
     ///
+    /// Of `ours`, only the chat with oneself goes: its words are in every other chat too, and the
+    /// sessions are with our own devices.
+    ///
     /// # Errors
     /// Fails when the data cannot be written.
     pub fn remove_contact(
@@ -192,6 +234,9 @@ impl Store {
         account: AccountId,
         now: SystemTime,
     ) -> Result<Withdrawn, StoreError> {
+        if account == ours {
+            return self.remove_own_chat(link, ours, now);
+        }
         let identity = self.contact(link, account)?.map(|contact| contact.identity);
         self.write(Purpose::Completion, |transaction| {
             revoke(transaction, ours, account)?;
@@ -209,6 +254,24 @@ impl Store {
         };
         withdrawn.add(self.stop_chat_sends(link, account.into(), FailureReason::AccessRemoved)?);
         withdrawn.add(self.pause_audiences_with(link, account)?);
+        Ok(withdrawn)
+    }
+
+    fn remove_own_chat(
+        &mut self,
+        link: LinkNumber,
+        ours: AccountId,
+        now: SystemTime,
+    ) -> Result<Withdrawn, StoreError> {
+        self.write(Purpose::Completion, |transaction| {
+            forget_chat(transaction, link, ours)?;
+            transaction.delete_record(Collection::Contacts, &link.key(ours.bytes()))
+        })?;
+        let mut withdrawn = Withdrawn {
+            discarded_messages: self.withdraw_chat(link, ours.into(), now)?,
+            ..Withdrawn::default()
+        };
+        withdrawn.add(self.stop_chat_sends(link, ours.into(), FailureReason::AccessRemoved)?);
         Ok(withdrawn)
     }
 

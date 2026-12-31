@@ -24,7 +24,7 @@ use sig_comm_core::trust::{ApprovalId, Contact, Identity};
 use sig_comm_daemon::state::{StateCommand, Verdict};
 use sig_comm_platform::awake_time::SystemClock;
 use sig_comm_signal::identity::safety_number;
-use sig_comm_signal::simulation::messages::Written;
+use sig_comm_signal::simulation::messages::{Written, sent_by_phone};
 use sig_comm_signal::simulation::{SimulatedContact, SimulatedSignal, our_identity};
 use sig_comm_store::{Purpose, Store};
 use support::connection::{Computer, within};
@@ -95,6 +95,22 @@ struct Gateway {
 impl Gateway {
     fn new() -> Self {
         Self::after(|_store| {})
+    }
+
+    /// Linked as a phone links it, so that the account's own phone can start a session.
+    fn registered() -> Self {
+        let base = Base::new();
+        base.write_settings("");
+        let signal = SimulatedSignal::new(SystemTime::now);
+        support::apps::link_to(&base, &signal);
+        let mut gateway = Self {
+            base,
+            host: Arc::default(),
+            signal,
+            daemon: None,
+        };
+        gateway.start();
+        gateway
     }
 
     /// A linked daemon whose data `prepare` changed before it started.
@@ -305,8 +321,9 @@ fn approves_a_waiting_sender_after_showing_the_safety_number() {
         SafetyCheck {
             alias: "alex".to_owned(),
             account_id: account(1).to_string(),
-            safety_number: expected_number(&alex),
+            safety_number: Some(expected_number(&alex)),
             is_suspended: false,
+            is_this_account: false,
         }
     );
     assert_eq!(gateway.contacts(), []);
@@ -507,7 +524,7 @@ fn resumes_a_contact_once_the_current_identity_is_verified() {
     gateway.settles(&alex.first_message());
 
     let shown = gateway.verification("alex");
-    assert_eq!(shown.check.safety_number, expected_number(&alex));
+    assert_eq!(shown.check.safety_number, Some(expected_number(&alex)));
     assert!(shown.check.is_suspended);
     let verified = Verified::from_value(result_of(shown.accept())).expect("verified");
 
@@ -623,6 +640,21 @@ fn removes_a_contact_at_once_and_refuses_an_unknown_name() {
         assert!(reason_of(gateway.ask(request)).contains("No contact"));
     }
     assert_eq!(gateway.contacts().len(), 1);
+}
+
+#[test]
+fn points_to_both_lists_for_an_unknown_name_or_an_unsuspended_account() {
+    let gateway = Gateway::new();
+    for request in [verify("nobody"), verify(&account(3).to_string())] {
+        let answer = gateway.ask(request);
+        let Answer::Refused { next_step, .. } = answer else {
+            panic!("not refused: {answer:?}");
+        };
+        assert_eq!(
+            next_step,
+            "Check `sudo sig-comm list-contacts` and `sudo sig-comm list-groups`."
+        );
+    }
 }
 
 #[test]
@@ -1159,7 +1191,7 @@ fn shows_the_safety_number_of_each_waiting_sender_and_trusts_nobody() {
     for contact in [&sam, &other] {
         let check = inspected(contact);
         assert_eq!(check.account_id, contact.account().to_string());
-        assert_eq!(check.safety_number, expected_number(contact));
+        assert_eq!(check.safety_number, Some(expected_number(contact)));
     }
 
     assert_eq!(gateway.contacts(), []);
@@ -1249,4 +1281,206 @@ fn checks_the_waiting_sender_again_after_a_restart() {
         before
     );
     assert_eq!(gateway.contacts(), []);
+}
+
+/// The account's own phone, with a session to the daemon.
+fn own_phone(gateway: &Gateway) -> SimulatedContact {
+    let mut phone = gateway.signal.own_phone(FIRST_ACCOUNT);
+    wait_until(|| {
+        !gateway
+            .signal
+            .held_keys(OurIdentity::Account)
+            .one_time
+            .is_empty()
+    });
+    phone.start_session(FIRST_ACCOUNT, OurIdentity::Account);
+    phone
+}
+
+/// What the phone tells the daemon of a note its owner wrote to themselves.
+fn note(phone: &mut SimulatedContact, text: &str) -> Vec<u8> {
+    let written = Written::text(text);
+    phone.seals(|sent| sent_by_phone(FIRST_ACCOUNT, &written, sent))
+}
+
+#[test]
+fn offers_the_own_chat_once_a_note_arrives_and_approves_it_without_a_safety_number() {
+    let mut gateway = Gateway::registered();
+    let mut phone = own_phone(&gateway);
+    let own = FIRST_ACCOUNT.to_string();
+    let unknown = reason_of(gateway.ask(trust(&own, "notes")));
+    assert_eq!(
+        unknown,
+        "That account has not written, or is already a contact."
+    );
+
+    gateway.settles(&note(&mut phone, "before approval"));
+
+    let pending = gateway.pending();
+    let [waiting] = pending.as_slice() else {
+        panic!("one entry: {pending:?}");
+    };
+    assert_eq!(
+        (waiting.account_id.as_str(), waiting.count),
+        (own.as_str(), 1)
+    );
+    assert!(waiting.is_this_account);
+    let inspected =
+        PendingCheck::from_value(result_of(gateway.ask(inspect(&own)))).expect("a check");
+    assert_eq!(inspected.safety_number, None);
+    let lookups = gateway.signal.lookups();
+    let shown = gateway.approval(FIRST_ACCOUNT, "notes");
+    assert_eq!(
+        shown.check,
+        SafetyCheck {
+            alias: "notes".to_owned(),
+            account_id: own.clone(),
+            safety_number: None,
+            is_suspended: false,
+            is_this_account: true,
+        }
+    );
+    let approved = ContactEntry::from_value(result_of(shown.accept())).expect("a contact");
+
+    assert!(approved.is_this_account);
+    assert_eq!(gateway.contacts(), [approved]);
+    assert_eq!(gateway.pending(), []);
+    // Signal is not asked who we are.
+    assert_eq!(gateway.signal.lookups(), lookups);
+    assert_eq!(
+        reason_of(gateway.ask(verify("notes"))),
+        "That is your own account. There is no safety number to compare."
+    );
+    gateway.stop();
+    let store = gateway.base.store();
+    // The note that asked for approval is gone, and is nobody's loss to count.
+    assert_eq!(store.waiting_events(link_of(&store)), Ok(Vec::new()));
+    assert_eq!(discards(&store), []);
+}
+
+#[test]
+fn lists_the_own_chat_again_at_the_first_note_after_it_was_removed() {
+    let gateway = Gateway::registered();
+    let mut phone = own_phone(&gateway);
+    gateway.settles(&note(&mut phone, "hello"));
+    result_of(gateway.approval(FIRST_ACCOUNT, "notes").accept());
+    result_of(gateway.ask(rename("notes", "me")));
+    assert!(gateway.contact("me").is_this_account);
+
+    result_of(gateway.ask(untrust("me")));
+
+    assert_eq!(gateway.contacts(), []);
+    gateway.settles(&note(&mut phone, "again"));
+    let pending = gateway.pending();
+    assert!(
+        matches!(pending.as_slice(), [entry] if entry.is_this_account),
+        "{pending:?}"
+    );
+    result_of(gateway.approval(FIRST_ACCOUNT, "notes").accept());
+}
+
+const SHARED: &str = "+14155550111";
+const CHANGED: &str = "+14155550122";
+
+/// Each waiting sender's number, those who wrote last first.
+fn numbers(gateway: &Gateway) -> Vec<(String, Option<String>)> {
+    let waiting = gateway.pending().into_iter();
+    waiting
+        .map(|entry| (entry.account_id, entry.phone_number))
+        .collect()
+}
+
+fn inspected(gateway: &Gateway, who: AccountId) -> PendingCheck {
+    let answer = gateway.ask(inspect(&who.to_string()));
+    PendingCheck::from_value(result_of(answer)).expect("a check")
+}
+
+#[test]
+fn shows_the_number_of_each_senders_last_message_and_of_no_older_one() {
+    let mut gateway = Gateway::new();
+    let shares = gateway.signal.contact(account(1));
+    let hides = gateway.signal.contact(account(2));
+    let first = shares.sealed_message_with_number(SHARED);
+    gateway.settles(&first);
+    gateway.settles(&hides.sealed_message());
+
+    gateway.stop();
+    gateway.start();
+
+    let expected = [
+        (account(2).to_string(), None),
+        (account(1).to_string(), Some(SHARED.to_owned())),
+    ];
+    assert_eq!(numbers(&gateway), expected);
+    let check = inspected(&gateway, account(1));
+    assert_eq!(check.phone_number.as_deref(), Some(SHARED));
+    assert_eq!(gateway.contacts(), []);
+    let status = format!("{:?}", gateway.ask(Request::Status {}));
+    assert!(!status.contains("4155550111"), "{status}");
+
+    gateway.settles(&shares.sealed_message());
+    // Delivered again, the earlier message brings nothing back.
+    gateway.signal.send(&first);
+    gateway.settles(&hides.sealed_message_with_number(CHANGED));
+
+    let expected = [
+        (account(2).to_string(), Some(CHANGED.to_owned())),
+        (account(1).to_string(), None),
+    ];
+    assert_eq!(numbers(&gateway), expected);
+}
+
+#[test]
+fn shows_the_number_that_is_current_once_signal_has_answered() {
+    let gateway = Gateway::new();
+    let sam = gateway.signal.contact(account(1));
+    gateway.settles(&sam.sealed_message_with_number(SHARED));
+    gateway.signal.delay_lookups(Duration::from_millis(500));
+    let mut client = gateway.daemon().client().expect("connected");
+    let request = inspect(&account(1).to_string());
+    let asking = thread::spawn(move || client.request(&request).expect("answered"));
+    wait_until(|| gateway.signal.lookups() == 1);
+
+    gateway.settles(&sam.sealed_message_with_number(CHANGED));
+
+    let answer = asking.join().expect("answered");
+    let check = PendingCheck::from_value(result_of(answer)).expect("a check");
+    assert_eq!(check.phone_number.as_deref(), Some(CHANGED));
+}
+
+#[tokio::test(start_paused = true)]
+async fn leaves_the_number_as_it_is_for_a_message_that_is_not_looked_at() {
+    let computer = Computer::new();
+    let daemon = computer.start_daemon();
+    computer.connects().await;
+    settle_all(&computer, 1..60).await;
+    let sam = computer.signal.contact(account(100));
+    let numbers_of_sam = || {
+        let store = computer.base.store();
+        let link = store.link().expect("read").expect("linked").number;
+        let waiting = store.pending_senders(link).expect("read").into_iter();
+        let sam = waiting.filter(|entry| entry.account == account(100));
+        sam.map(|entry| entry.phone_number.map(|number| number.as_str().to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let deliver = async |envelope: Vec<u8>| {
+        let before = computer.signal.acknowledged();
+        computer.signal.send(&envelope);
+        within(Duration::from_secs(5), || {
+            computer.signal.acknowledged() > before
+        })
+        .await;
+    };
+
+    // The 60th stranger of the minute is looked at, and the 61st message is not.
+    deliver(sam.sealed_message_with_number(SHARED)).await;
+    deliver(sam.sealed_message()).await;
+    daemon.stop().await;
+    assert_eq!(numbers_of_sam(), [Some(SHARED.to_owned())]);
+
+    let daemon = computer.start_daemon();
+    computer.connects().await;
+    deliver(sam.sealed_message()).await;
+    daemon.stop().await;
+    assert_eq!(numbers_of_sam(), [None]);
 }

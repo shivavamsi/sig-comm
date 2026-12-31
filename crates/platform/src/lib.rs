@@ -13,6 +13,7 @@ pub mod private_files;
 pub mod protected_file;
 pub mod random;
 pub mod socket_folder;
+pub mod terminal;
 
 use std::fs::File;
 use std::os::fd::BorrowedFd;

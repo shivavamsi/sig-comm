@@ -76,7 +76,7 @@ scripts/
 ├── long-run.sh                # Seven days of traffic and outages
 ├── check-evidence.sh          # Refuses an incomplete report
 └── tests/measure-test.sh      # Known values
-docs/evidence/m3.md
+docs/validation.md
 ```
 
 **Structure Decision**: Adds measurements only. Changes to the service return to the spec that owns the

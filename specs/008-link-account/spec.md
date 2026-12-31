@@ -1,18 +1,16 @@
 # Feature Specification: Account Linking
 
-**Feature Branch**: `feature/008-link-account` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Let an administrator link, unlink and relink a dedicated Signal account by scanning a QR code.
 
-**Scope check**: Part 8 of 25 in the [implementation order](../README.md). Milestone: M1 Direct messages.
+**Scope check**: Part 8 of 25 in the [specification index](../README.md). Milestone: M1 Direct messages.
 Depends on: [006-setup-privileges](../006-setup-privileges/spec.md),
 [007-connect-to-signal](../007-connect-to-signal/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Link the account (Priority: P1)
 
@@ -73,7 +71,7 @@ An administrator relinks and starts without old trust, sessions or queued messag
 - The network is lost after the scan but before confirmation.
 - Unlinking happens while a send has an uncertain result.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -92,7 +90,7 @@ An administrator relinks and starts without old trust, sessions or queued messag
 - **FR-010**: Setup instructions MUST explain opening Signal on the phone at least every 30 days, the 45-day
   inactivity limit and that delivery after long absences is not guaranteed (SL-2).
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: AC-1, AC-2, SL-2
 - **Trust boundaries**: The dedicated phone and other linked devices are inside the account's trust
@@ -107,12 +105,12 @@ An administrator relinks and starts without old trust, sessions or queued messag
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Linked account**: The dedicated Signal account and this daemon's place in it.
 - **Link generation**: One completed link. All approvals and work belong to exactly one generation.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

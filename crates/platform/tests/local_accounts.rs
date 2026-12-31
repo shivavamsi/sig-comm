@@ -4,6 +4,7 @@ mod support;
 
 use sig_comm_platform::accounts::{account_identity, account_name, user_id_of};
 use sig_comm_platform::private_files::effective_user_id;
+#[cfg(target_os = "macos")]
 use support::{Folder, mode, set_mode};
 
 const NO_SUCH_USER: u32 = 3_999_999;

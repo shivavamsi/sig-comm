@@ -432,16 +432,30 @@ fn prepare_submission(
     }
     change.note_attempt(now)?;
     change.spend_allowed_attempt()?;
-    let link = vouching_for(change, from.phone_identity, chat)?;
-    let content = outgoing_text(
-        part.text.as_str(),
-        &part.styles,
-        part.sent_milliseconds,
-        timer_version,
-        change.quoted_by(part.send.id)?,
-        link.as_ref(),
-    );
-    let messages = write_to_devices(change, from.us, chat, contact.identity, &content, now)?;
+    let quoted = change.quoted_by(part.send.id)?;
+    // What the owner writes to themselves is the copy of a sent message, for their other devices.
+    let messages = if chat == from.us.account {
+        let content = sent_copy(
+            chat,
+            part.text.as_str(),
+            &part.styles,
+            part.sent_milliseconds,
+            timer_version,
+            quoted,
+        );
+        copy_for_our_devices(change, from.us, &content, now)?
+    } else {
+        let link = vouching_for(change, from.phone_identity, chat)?;
+        let content = outgoing_text(
+            part.text.as_str(),
+            &part.styles,
+            part.sent_milliseconds,
+            timer_version,
+            quoted,
+            link.as_ref(),
+        );
+        write_to_devices(change, from.us, chat, contact.identity, &content, now)?
+    };
     Ok(Submission {
         destination: chat,
         sent_milliseconds: part.sent_milliseconds,
@@ -600,7 +614,9 @@ fn save_accepted(
     } else {
         store.group_in_chat(from.link, part.send.chat)?
     };
-    if !part.members.is_empty() && (!is_last_turn(part) || group.is_none()) {
+    // A note to oneself was its own copy.
+    let is_copied = part.send.chat != ChatId::from(from.us.account);
+    if !is_copied || (!part.members.is_empty() && (!is_last_turn(part) || group.is_none())) {
         store.attempt(from.link, |change| -> Result<(), NotSaved> {
             settle(change)?;
             Ok(())
@@ -1745,8 +1761,7 @@ impl DaemonState {
                 return hold_for(store, length, now);
             }
             Err(_cause) => {
-                self.own_devices_known = Some(link);
-                return Ok(());
+                return self.looked_up_our_devices(link, from);
             }
         };
         let ours = store
@@ -1763,7 +1778,29 @@ impl DaemonState {
         if matches!(started, Err(Unready::Data)) {
             return Err(NotSaved);
         }
+        self.looked_up_our_devices(link, from)
+    }
+
+    /// Our devices have been asked for, and are not asked for again before the next part. A note
+    /// to oneself, which has nowhere else to go, waits while there is no session with any.
+    fn looked_up_our_devices(
+        &mut self,
+        link: LinkNumber,
+        from: SendingLink,
+    ) -> Result<(), NotSaved> {
+        let now = self.clock.now();
         self.own_devices_known = Some(link);
+        self.devices_to_look_up
+            .retain(|account| *account != from.us.account);
+        let Some((store, _)) = self.current_link(link) else {
+            return Ok(());
+        };
+        let devices = store.attempt(link, |change| {
+            change.session_devices(from.us.identity, from.us.account)
+        })??;
+        if devices.is_empty() {
+            put_off(store, link, from.us.account.into(), now)?;
+        }
         Ok(())
     }
 

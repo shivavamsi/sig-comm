@@ -11,14 +11,33 @@ use sig_comm_core::safe_text::printable;
 /// `when` is the time the sender states, if it states one.
 #[must_use]
 pub fn message(notice: &MessageNotice, when: Option<&str>) -> String {
-    let chat = printable(&notice.chat);
     let when = when.unwrap_or("time unknown");
-    let sender = printable(notice.sender_alias.as_ref().unwrap_or(&notice.sender_id));
+    let sender = if notice.is_own {
+        "me"
+    } else {
+        match notice.sender_alias.as_deref() {
+            // A contact may be called `me`, and must not read as the owner.
+            Some("me") => "me (contact)",
+            alias => alias.unwrap_or(&notice.sender_id),
+        }
+    };
     let delay = if notice.delayed { " (delayed)" } else { "" };
+    line(
+        &notice.chat,
+        when,
+        &format!("{sender}{delay}"),
+        &notice.text,
+    )
+}
+
+/// One text of a conversation, shown the same way whoever wrote it.
+#[must_use]
+pub fn line(chat: &str, when: &str, sender: &str, text: &str) -> String {
+    let (chat, sender) = (printable(chat), printable(sender));
     // Later lines are indented, so that none looks like a new message.
-    let text: Vec<String> = notice.text.split('\n').map(printable).collect();
+    let text: Vec<String> = text.split('\n').map(printable).collect();
     let text = text.join("\n    ");
-    format!("[{chat}] {when} {sender}{delay}: {text}")
+    format!("[{chat}] {when} {sender}: {text}")
 }
 
 /// A result is known by its send ID alone.

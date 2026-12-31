@@ -3,8 +3,8 @@ use sig_comm_contract::lines::{LineBuffer, LineTooLong};
 use sig_comm_contract::link::{LinkDetails, LinkResult, Retirement};
 use sig_comm_contract::status::{Facts, Problem, StatusReport};
 use sig_comm_contract::trust::{
-    AudienceCheck, ContactEntry, ContactList, GroupCheck, GroupEntry, MemberEntry, PendingEntry,
-    PendingGroupEntry, PendingList, SafetyCheck, Verified,
+    AudienceCheck, ContactEntry, ContactList, GroupCheck, GroupEntry, MemberEntry, PendingCheck,
+    PendingEntry, PendingGroupEntry, PendingList, SafetyCheck, Verified,
 };
 
 #[test]
@@ -180,11 +180,13 @@ fn shows_each_stage_of_linking() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one of each message, in turn")]
 fn carries_what_the_trust_commands_show() {
     let entry = ContactEntry {
         alias: "alex".to_owned(),
         account_id: "an ID".to_owned(),
         is_suspended: true,
+        is_this_account: false,
     };
     let group = GroupEntry {
         alias: "crew".to_owned(),
@@ -211,6 +213,8 @@ fn carries_what_the_trust_commands_show() {
             account_id: "an ID".to_owned(),
             seconds_since_seen: 5,
             count: 2,
+            is_this_account: false,
+            phone_number: Some("+14155550111".to_owned()),
         }],
         groups: vec![PendingGroupEntry {
             group_id: "a group ID".to_owned(),
@@ -225,13 +229,23 @@ fn carries_what_the_trust_commands_show() {
     let check = SafetyCheck {
         alias: "alex".to_owned(),
         account_id: "an ID".to_owned(),
-        safety_number: "digits".to_owned(),
+        safety_number: Some("digits".to_owned()),
         is_suspended: false,
+        is_this_account: false,
     };
     assert_eq!(
         SafetyCheck::from_value(check.clone().into_value()),
-        Ok(check)
+        Ok(check.clone())
     );
+    // Both ends of the own chat are one account, so there is nothing to compare.
+    let own = SafetyCheck {
+        safety_number: None,
+        is_this_account: true,
+        ..check
+    };
+    let value = own.clone().into_value();
+    assert!(value["safety_number"].is_null(), "{value}");
+    assert_eq!(SafetyCheck::from_value(value), Ok(own));
     let verified = Verified {
         alias: "alex".to_owned(),
         safety_number: "digits".to_owned(),
@@ -276,5 +290,43 @@ fn carries_what_the_trust_commands_show() {
         assert!(PendingList::from_value(details.clone()).is_err());
         assert!(SafetyCheck::from_value(details.clone()).is_err());
         assert!(Verified::from_value(details).is_err());
+    }
+}
+
+#[test]
+fn reads_a_pending_answer_without_a_number_as_no_number() {
+    let value = serde_json::json!({
+        "account_id": "an ID",
+        "safety_number": "digits",
+        "is_this_account": false,
+    });
+
+    let check = PendingCheck::from_value(value).expect("a check");
+
+    assert_eq!(check.phone_number, None);
+}
+
+/// Who reads a log may learn nobody's ID or number from it (Constitution V).
+#[test]
+fn keeps_identifiers_and_numbers_out_of_debug_output() {
+    let account = "5b0c9a52-0000-4000-8000-000000000001";
+    let entry = PendingEntry {
+        account_id: account.to_owned(),
+        seconds_since_seen: 1,
+        count: 1,
+        is_this_account: false,
+        phone_number: Some("+14155550111".to_owned()),
+    };
+    let check = PendingCheck {
+        account_id: account.to_owned(),
+        safety_number: Some("123450".repeat(10)),
+        is_this_account: false,
+        phone_number: Some("+14155550111".to_owned()),
+    };
+
+    let shown = format!("{entry:?} {check:?}");
+
+    for private in [account, "123450", "4155550111"] {
+        assert!(!shown.contains(private), "{shown}");
     }
 }

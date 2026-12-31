@@ -1,10 +1,13 @@
 # Tasks: Development Environment
 
-**Foundation** · Constitution, "After Every Code Change" and "Toolchain" · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**Foundation** · Constitution, "After Every Code Change" and "Toolchain" · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — No earlier spec required. Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+
+**Prerequisites** No earlier spec required. Paths in tasks are relative to the repository root.
 
 ## Phase 1: Setup
 
@@ -15,17 +18,17 @@
 
 - [X] T003 Start `scripts/tests/verify-tools-test.sh` with an isolated fake PATH, a nonresponding tool and a filesystem snapshot. Require missing rules, duplicate names and absent guide steps to fail before populating the version files.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `bash scripts/tests/verify-tools-test.sh`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `bash scripts/tests/verify-tools-test.sh`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Get ready from one guide (Priority: P1) — MVP
+## Phase 3: User Story 1 - Get ready from one guide (Priority: P1)
 
-**Goal** — A contributor follows one setup guide on a clean computer and ends with every required tool installed at the agreed version.
+**Goal** A contributor follows one setup guide on a clean computer and ends with every required tool installed at the agreed version.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-005
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-005
 
-**Independent test** — Follow the guide on a clean macOS account and a clean Linux machine, then run the verification.
+**Independent test** Follow the guide on a clean macOS account and a clean Linux machine, then run the verification.
 
 ### Tests for User Story 1
 
@@ -41,11 +44,11 @@
 
 ## Phase 4: User Story 2 - See editor and code quality findings (Priority: P2)
 
-**Goal** — A contributor sees JetBrains inspections for the files they change and knows which Sonar rules the code must follow.
+**Goal** A contributor sees JetBrains inspections for the files they change and knows which Sonar rules the code must follow.
 
-**Requirements** — FR-006, FR-007
+**Requirements** FR-006, FR-007
 
-**Independent test** — Inspect a sample file with a known problem, then find the matching Sonar rule from the guide.
+**Independent test** Inspect a sample file with a known problem, then find the matching Sonar rule from the guide.
 
 ### Implementation for User Story 2
 
@@ -58,16 +61,8 @@
 - [ ] T013 Run `scripts/verify-tools.sh` on macOS and Linux. Follow `specs/001-setup-dev-env/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/001-setup-dev-env/spec.md`. List failures and skipped checks with reasons.
 - [ ] T014 Time a clean setup on Apple Silicon and Debian-based Linux using `docs/setup.md`. Exclude downloads, require readiness within 60 minutes and confirm a second offline verification writes nothing.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → Polish.
 
 Use US1’s setup guide for the inspection exercise. The architecture review in 002 can proceed independently.
-
-## Parallel Examples
-
-The stories share one test file, so write their tests in order. Spec 002 can proceed at the same time.
-
-## Implementation Strategy
-
-Start with US1 (Get ready from one guide). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

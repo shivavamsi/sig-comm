@@ -82,7 +82,7 @@ crates/daemon/src/watchdog.rs
 crates/cli/src/commands/       # install.rs and uninstall.rs
 packaging/com.sig-comm.daemon.plist # Start settings
 docs/install.md
-docs/evidence/m3.md
+docs/validation.md
 ```
 
 **Structure Decision**: Adds macOS service code to `platform`. See the [installation

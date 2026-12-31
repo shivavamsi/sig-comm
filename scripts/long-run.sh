@@ -9,10 +9,11 @@
 #
 # <file> lists the numbers the contact received, such as "1-40 42 43-99". `--sent N` says that the
 # contact sent "test 1" to "test N" to this Mac. No text, name or account is written down.
-# A run with no accepted work, or a day without an accepted send or a read inbox, is discarded.
+# A run with no accepted work, or a day without an accepted send or anything shown, is discarded.
 # One without a memory sample on the first and on the last day is incomplete.
-# `inbox` takes over everything that waits for the terminal, so give the terminal no other chat
-# while the run lasts.
+# sig-comm keeps a text only for an app that is listening, so `run` holds one `sig-comm chat` open
+# for both ways. No other messaging command runs meanwhile, and what the contact sends while the
+# script is not running is discarded.
 set -eu
 
 program=${SIG_COMM:-sig-comm}
@@ -30,39 +31,6 @@ write() {
     echo "$(date +%s) $*" >> "$folder/log"
 }
 
-send() {
-    local output status=0
-    output=$("$program" send "$chat" "test $number" 2>&1) || status=$?
-    if [[ $status == 0 && $output == "queued "* ]]; then
-        write queued "$number" "${output#queued }"
-    elif [[ $output == *"outcome is unknown"* ]]; then
-        write send-unknown "$number" -
-    else
-        write refused "$number" -
-    fi
-}
-
-# Keeps the results of what was sent, and the numbers of what arrived.
-collect() {
-    local output line of
-    local result='^(sent|failed|unknown) ([^ ]+) \('
-    local arrived='^\[[^]]*\] .*: test ([0-9]+)$'
-    output=$("$program" inbox 2> /dev/null) || {
-        write unreachable -
-        return 0
-    }
-    write collected -
-    while IFS= read -r line; do
-        if [[ $line =~ $result ]]; then
-            of=$(awk -v id="${BASH_REMATCH[2]}" '$2 == "queued" && $4 == id { print $3 }' \
-                "$folder/log")
-            [ -z "$of" ] || write result "$of" "${BASH_REMATCH[1]}"
-        elif [[ $line =~ $arrived ]]; then
-            write received "${BASH_REMATCH[1]}"
-        fi
-    done <<< "$output"
-}
-
 sample() {
     local pid kib
     pid=$(pgrep -x sig-commd | head -n 1)
@@ -71,8 +39,67 @@ sample() {
     write rss - "${kib//[[:space:]]/}"
 }
 
+# The number typed last.
+last_typed() {
+    awk '$2 == "typed" { n = $3 } END { print n + 0 }' "$folder/log"
+}
+
+# Waits. The empty lines, which the chat ignores, end the typing soon after the chat has ended.
+rest() {
+    local until=$(($(date +%s) + $1))
+    while (($(date +%s) < until)); do
+        sleep 1
+        echo
+    done
+}
+
+type_numbers() {
+    local number
+    number=$(last_typed)
+    rest 1 # A chat that could not be opened has ended by now, and takes no number.
+    while (($(date +%s) - started < length)); do
+        number=$((number + 1))
+        write typed "$number" -
+        echo "test $number"
+        sample
+        rest "$every"
+    done
+}
+
+# Writes down what the chat shows: numbers and send IDs, never a text. The chat answers each line
+# in turn, so its answers are counted on from `answered`, the last number typed before it began.
+keep() {
+    local line of
+    local queued='^queued ([^ ]+)$'
+    local result='^(sent|failed|unknown) ([^ ]+) \('
+    # The contact's lines alone: what was typed here comes back as `me`.
+    local author=$chat
+    [ "$chat" != me ] || author='me \(contact\)'
+    local when='([0-9-]+ [0-9:]+( UTC)?|time unknown)'
+    local arrived="^\[$chat\] $when $author( \(delayed\))?: test ([0-9]+)\$"
+    while IFS= read -r line; do
+        if [[ $line =~ $queued ]]; then
+            answered=$((answered + 1))
+            write queued "$answered" "${BASH_REMATCH[1]}"
+        elif [[ $line == "Not sent: "* ]]; then
+            answered=$((answered + 1))
+            write refused "$answered" -
+        elif [[ $line =~ $result ]]; then
+            write collected -
+            of=$(awk -v id="${BASH_REMATCH[2]}" '$2 == "queued" && $4 == id { print $3 }' \
+                "$folder/log")
+            [ -z "$of" ] || write result "$of" "${BASH_REMATCH[1]}"
+        elif [[ $line =~ $arrived ]]; then
+            write collected -
+            write received "${BASH_REMATCH[4]}"
+        elif [[ $line == "sig-comm: "* ]]; then
+            echo "long-run: $line" >&2
+        fi
+    done
+}
+
 run() {
-    local started last number
+    local started last answered
     mkdir -p "$folder"
     chmod 700 "$folder"
     [ -f "$folder/log" ] || write start -
@@ -82,16 +109,14 @@ run() {
         echo "long-run: more than a day without an entry. Start a new run in a new folder." >&2
         exit 3
     fi
-    number=$(awk '($2 == "queued" || $2 == "refused" || $2 == "send-unknown") && $3 > n { n = $3 }
-        END { print n + 0 }' "$folder/log")
     while (($(date +%s) - started < length)); do
-        number=$((number + 1))
-        send
-        collect
-        sample
-        sleep "$every"
+        answered=$(last_typed)
+        type_numbers | "$program" chat "$chat" 2>&1 | keep
+        (($(date +%s) - started < length)) || break
+        # The chat ended early, as when the service restarts. Open it again at once.
+        write unreachable -
+        sleep 1
     done
-    collect
     write completed -
     echo "long-run: the run is complete. Compare it with 'reconcile'."
 }
@@ -140,7 +165,7 @@ reconcile() {
     $2 == "collected" { if ($1 - read_at > day) idle = 1; read_at = $1 }
     $2 == "queued" { if ($1 - sent_at > day) idle = 1; sent_at = $1 }
     $2 == "queued" { queued[$3] = 1; accepted++; if ($3 > highest) highest = $3 }
-    $2 == "send-unknown" || ($2 == "result" && ($4 == "failed" || $4 == "unknown")) { said[$3] = 1 }
+    $2 == "result" && ($4 == "failed" || $4 == "unknown") { said[$3] = 1 }
     # What was reported as not sent, for certain.
     $2 == "refused" || ($2 == "result" && $4 == "failed") { denied[$3] = 1 }
     $2 == "received" { inbound[$3]++; if ($3 > highest_in) highest_in = $3 }

@@ -80,7 +80,7 @@ crates/core/src/
 crates/signal/src/submit.rs    # Build, encrypt and submit
 crates/store/src/outgoing.rs
 crates/daemon/src/sending.rs
-docs/evidence/m1.md            # Completes the M1 evidence
+docs/validation.md            # Completes the M1 evidence
 ```
 
 **Structure Decision**: Connects the send path from

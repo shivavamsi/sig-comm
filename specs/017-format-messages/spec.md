@@ -1,17 +1,15 @@
 # Feature Specification: Message Formatting and Splitting
 
-**Feature Branch**: `feature/017-format-messages` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Let apps style text with simple Markdown and send longer texts as a few ordered parts.
 
-**Scope check**: Part 17 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 17 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [016-accept-app-sends](../016-accept-app-sends/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Send styled text (Priority: P2)
 
@@ -64,7 +62,7 @@ The daemon submits a longer text in order as up to five readable parts.
 | `****` | `****` | None |
 | `` `_x_` `` | `_x_` | Code only |
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -82,7 +80,7 @@ The daemon submits a longer text in order as up to five readable parts.
 - **FR-007**: Empty, unsplittable or oversized requests MUST be refused before any part is queued.
 - **FR-008**: Space for every part MUST be reserved before acceptance.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: OUT-6
 - **Trust boundaries**: Text from apps is untrusted input and is never executed or interpreted beyond the
@@ -95,7 +93,7 @@ The daemon submits a longer text in order as up to five readable parts.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

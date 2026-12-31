@@ -1,11 +1,14 @@
 # Tasks: Publish Downloadable GitHub Releases
 
-**After M3** · PF-1, RS-1, RS-8 · [Implementation order](../README.md) ·
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
+
+**After M3** · PF-1, RS-1, RS-8 · [Specification index](../README.md) ·
 [Constitution](../../.specify/memory/constitution.md)
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md)
+**Inputs** [spec.md](spec.md), [plan.md](plan.md)
 
-**Prerequisites** — [021](../021-install-macos-service/tasks.md), [022](../022-upgrade-safely/tasks.md),
+**Prerequisites** [021](../021-install-macos-service/tasks.md), [022](../022-upgrade-safely/tasks.md),
 [023](../023-verify-service-release/tasks.md).
 
 ## Tasks

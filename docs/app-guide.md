@@ -65,7 +65,7 @@ run it under that login. Root, `_sigcomm` and other service accounts cannot be a
 
 ## 2. Register the app
 
-1. Check `sudo sig-comm list` for `sam`. Resolve any [suspension](contacts.md#when-an-identity-changes).
+1. Check `sudo sig-comm list-contacts` for `sam`. Resolve any [suspension](contacts.md#when-an-identity-changes).
 2. Open the settings file as an administrator.
 
    ```sh
@@ -94,6 +94,36 @@ run it under that login. Root, `_sigcomm` and other service accounts cannot be a
    The old settings stay active until a reload succeeds.
 5. Start a listener **before** asking Sam to send anything. A disconnected app misses
    new messages. If nobody listens, sig-comm counts a `no_listener` discard.
+
+### Texts you write yourself
+
+Your app also gets the texts you write in its chats on your phone or another linked device. They have
+`is_own: true`, `sender_alias: null` and your account in `sender_id`, while `chat` still names the chat you
+wrote in. Only texts that arrive while the app is connected are kept for it, and there is no history.
+
+**An app that replies must not answer these**, or it answers you. Save the event if your app needs the
+context, send nothing, and acknowledge it:
+
+```text
+if message.is_own:
+    save(message)        # optional
+    acknowledge(message)
+    stop                 # no reply
+```
+
+Signal's Note to Self reaches an app the same way once it is
+[approved and assigned](contacts.md#note-to-self). There every message is yours, so an app that replies to
+notes must be sure not to answer what it wrote itself on another device.
+
+To keep your texts from an app altogether, add this to its section and run `sudo sig-comm reload`. It is on
+for every app that does not say otherwise, `terminal` included.
+
+```toml
+[apps.agent]
+user_id = 501
+chats = ["sam"]
+receive_own_messages = false
+```
 
 ## 3. Run the example
 
@@ -127,7 +157,7 @@ Listening for sam. Press Ctrl-C to stop.
 [sam] 2026-12-25 09:14:02 sam: Is the build done?
 ```
 
-If nothing arrives, `sudo sig-comm status` shows whether sig-comm is connected.
+If nothing arrives, `sig-comm status` shows whether sig-comm is connected.
 
 Press Ctrl-C to stop the example before sending from another instance of `agent`.
 Leave the Terminal listener running if you still want to receive replies there.
@@ -218,7 +248,7 @@ This example has an empty inbox, so `replay_end` follows immediately. Keep readi
 **sig-comm → app** when Sam writes. A waiting message can also arrive before `replay_end`.
 
 ```jsonl
-{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-7f3a2b1c9d8e4f5a6b7c8d9e0f1a2b3c","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"sam","sender_id":"5b0c9a52-0000-4000-8000-000000000001","sender_alias":"sam","text":"Is the build done?","sent_at_ms":1798000000000,"received_at_ms":1798000000450,"delayed":false}}
+{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-7f3a2b1c9d8e4f5a6b7c8d9e0f1a2b3c","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"sam","sender_id":"5b0c9a52-0000-4000-8000-000000000001","sender_alias":"sam","text":"Is the build done?","sent_at_ms":1798000000000,"received_at_ms":1798000000450,"delayed":false,"is_own":false}}
 ```
 
 **App → sig-comm** after saving the event or decision. Copy `params.event_id` from the
@@ -314,7 +344,7 @@ An administrator cannot recall content already read or submitted.
 
 ## When the service degrades
 
-Start with `sig-comm status` as the app user or `sudo sig-comm status` as the administrator.
+Start with `sig-comm status`. As an administrator, add `sudo` to see every app's counts.
 Inspect [health](app-protocol.md#health) at connection time and on changes. Ask for `health`
 again for current counts. While offline, accepted sends can wait until their lifetime ends.
 

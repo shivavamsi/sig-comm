@@ -1,16 +1,35 @@
 //! What the trust commands show. Account IDs and aliases are for the administrator alone, and no
 //! message text is ever part of it.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::control::{Details, Malformed};
 
 /// A sender who wrote and is not approved.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingEntry {
     pub account_id: String,
     pub seconds_since_seen: u64,
     pub count: u64,
+    /// The sender is the linked account itself: its chat is Signal's Note to Self.
+    pub is_this_account: bool,
+    /// Shown to the administrator alone, as the last checked message carried it.
+    #[serde(default)]
+    pub phone_number: Option<String>,
+}
+
+/// Nobody's ID or number is shown by accident.
+impl fmt::Debug for PendingEntry {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PendingEntry")
+            .field("seconds_since_seen", &self.seconds_since_seen)
+            .field("count", &self.count)
+            .field("is_this_account", &self.is_this_account)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A group that someone trusted wrote in and that is not approved.
@@ -33,6 +52,8 @@ pub struct ContactEntry {
     pub alias: String,
     pub account_id: String,
     pub is_suspended: bool,
+    /// Signal's Note to Self.
+    pub is_this_account: bool,
 }
 
 /// An approved group.
@@ -103,15 +124,30 @@ pub struct AudienceCheck {
 pub struct SafetyCheck {
     pub alias: String,
     pub account_id: String,
-    pub safety_number: String,
+    /// `None` for the own account: both ends are one, so there is nothing to compare.
+    pub safety_number: Option<String>,
     pub is_suspended: bool,
+    pub is_this_account: bool,
 }
 
 /// What helps to tell who a waiting account is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingCheck {
     pub account_id: String,
-    pub safety_number: String,
+    /// `None` for the own account: both ends are one, so there is nothing to compare.
+    pub safety_number: Option<String>,
+    pub is_this_account: bool,
+    #[serde(default)]
+    pub phone_number: Option<String>,
+}
+
+impl fmt::Debug for PendingCheck {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PendingCheck")
+            .field("is_this_account", &self.is_this_account)
+            .finish_non_exhaustive()
+    }
 }
 
 /// How `verify` ended.

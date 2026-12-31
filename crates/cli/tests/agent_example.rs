@@ -5,6 +5,7 @@ mod support;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use sig_comm_contract::notification::Notification;
 use support::{Behaviour, Daemon, message};
 
 fn run(daemon: &Daemon, arguments: &[&str]) -> Output {
@@ -44,6 +45,26 @@ fn prints_what_waits_for_one_chat_takes_it_over_and_ends() {
     assert_eq!(behaviour.hello_apps, ["agent"]);
     assert_eq!(behaviour.hello_chats, [Some("alex".to_owned())]);
     assert_eq!(behaviour.acknowledged, ["e-1"]);
+}
+
+#[test]
+fn prints_and_takes_over_the_owners_text_without_answering_it() {
+    let mut own = message("e-1", "alex", "on my way");
+    if let Notification::Message(notice) = &mut own {
+        notice.sender_alias = None;
+        notice.is_own = true;
+    }
+    let daemon = Daemon::with_waiting(vec![own, message("e-2", "alex", "see you")]);
+
+    let printed = agent(&daemon, &["alex"]);
+
+    assert_eq!(
+        printed,
+        "[alex] 2026-12-21 09:14:02 me: on my way\n[alex] 2026-12-21 09:14:02 alex: see you\nInbox complete.\n"
+    );
+    let behaviour = daemon.behaviour();
+    assert_eq!(behaviour.sends.len(), 0);
+    assert_eq!(behaviour.acknowledged, ["e-1", "e-2"]);
 }
 
 #[test]

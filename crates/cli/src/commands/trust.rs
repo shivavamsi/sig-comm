@@ -9,7 +9,9 @@ use sig_comm_core::link::AccountId;
 use sig_comm_core::phone_number::PhoneNumber;
 use sig_comm_core::safe_text::printable;
 
-use crate::commands::{Outcome, agreed, confirmation, grouped, members_listed, needs_a_terminal};
+use crate::commands::{
+    OWN_ACCOUNT, Outcome, agreed, confirmation, grouped, members_listed, needs_a_terminal,
+};
 use crate::terminal::{Terminal, YES};
 
 fn question(check: &SafetyCheck) -> String {
@@ -18,13 +20,20 @@ fn question(check: &SafetyCheck) -> String {
     } else {
         ""
     };
+    let to_compare = check.safety_number.as_deref().map_or_else(
+        || OWN_ACCOUNT.to_owned(),
+        |safety_number| {
+            format!(
+                "Safety number:\n{}{still_suspended}\
+                 Compare the number with the one on your contact's phone, if you can.\n",
+                grouped(safety_number),
+            )
+        },
+    );
     format!(
-        "Account ID: {}\nName:       {}\nSafety number:\n{}{still_suspended}\
-         Compare the number with the one on your contact's phone, if you can.\n\
-         Type {YES} to trust this account: ",
+        "Account ID: {}\nName:       {}\n{to_compare}Type {YES} to trust this account: ",
         printable(&check.account_id),
         printable(&check.alias),
-        grouped(&check.safety_number),
     )
 }
 

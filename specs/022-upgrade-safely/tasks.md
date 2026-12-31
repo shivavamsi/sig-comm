@@ -1,18 +1,19 @@
 # Tasks: Safe Upgrades
 
-**M3 macOS service** · RS-8 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/upgrade.md](contracts/upgrade.md), [quickstart.md](quickstart.md)
+**M3 macOS service** · RS-8 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [021](../021-install-macos-service/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/upgrade.md](contracts/upgrade.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [021](../021-install-macos-service/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 021.
 
 ## Phase 1: Setup
 
-- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M2 gate in `docs/evidence/m2.md`. Check `specs/022-upgrade-safely/spec.md` and `specs/022-upgrade-safely/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [ ] T001 Verify prerequisites in `specs/README.md`. Verify the M2 gate in `docs/validation.md`. Check `specs/022-upgrade-safely/spec.md` and `specs/022-upgrade-safely/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
 - [ ] T002 Confirm the installed 021 version, its data layout and the newer test build in `specs/022-upgrade-safely/contracts/upgrade.md`. Identify the administrator-supplied manifest digest and supported layout ranges before modifying the service.
 
 ## Phase 2: Foundation (blocking)
@@ -22,17 +23,17 @@ Use isolated tests until preflight, rollback and interrupted recovery pass. Only
 - [X] T003 Write sequence and failure tests for every upgrade stage in `crates/core/tests/upgrade_stages.rs`.
 - [X] T004 Implement the ordered transition rules in `crates/core/src/upgrade.rs` including the durable traffic-allowed boundary and preflight refusal before any service stop.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test upgrade`, then repeat with `--test held_start` and `--test upgrade_recovery`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test upgrade`, then repeat with `--test held_start` and `--test upgrade_recovery`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Upgrade in one step (Priority: P1) — MVP
+## Phase 3: User Story 1 - Upgrade in one step (Priority: P1)
 
-**Goal** — The administrator runs one operation and the new version continues with existing trust and messages.
+**Goal** The administrator runs one operation and the new version continues with existing trust and messages.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-009, FR-010, FR-011
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-009, FR-010, FR-011
 
-**Independent test** — Upgrade an installation with waiting work and compare its state.
+**Independent test** Upgrade an installation with waiting work and compare its state.
 
 ### Tests for User Story 1
 
@@ -48,11 +49,11 @@ Use isolated tests until preflight, rollback and interrupted recovery pass. Only
 
 ## Phase 4: User Story 2 - Return after a failure (Priority: P1)
 
-**Goal** — A new version does not become ready and the previous one is restored.
+**Goal** A new version does not become ready and the previous one is restored.
 
-**Requirements** — FR-004, FR-005, FR-007, FR-008, FR-011
+**Requirements** FR-004, FR-005, FR-007, FR-008, FR-011
 
-**Independent test** — Make each upgrade step fail once.
+**Independent test** Make each upgrade step fail once.
 
 ### Tests for User Story 2
 
@@ -67,11 +68,11 @@ Use isolated tests until preflight, rollback and interrupted recovery pass. Only
 
 ## Phase 5: User Story 3 - Refuse an unsafe upgrade (Priority: P2)
 
-**Goal** — The administrator is told in advance when an upgrade cannot be undone safely.
+**Goal** The administrator is told in advance when an upgrade cannot be undone safely.
 
-**Requirements** — FR-002, FR-003, FR-006, FR-009
+**Requirements** FR-002, FR-003, FR-006, FR-009
 
-**Independent test** — Try an upgrade without a safe way back.
+**Independent test** Try an upgrade without a safe way back.
 
 ### Tests for User Story 3
 
@@ -87,29 +88,17 @@ Use isolated tests until preflight, rollback and interrupted recovery pass. Only
 
 - [X] T020 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Review protected staging, interruption recovery and the ban on restoring stale state once traffic is permitted.
 - [ ] T021 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/022-upgrade-safely/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/022-upgrade-safely/spec.md`. List failures and skipped checks with reasons.
-- [ ] T022 Measure a real upgrade, forced interruption recovery and rollback in `docs/evidence/m3.md`. Follow `specs/022-upgrade-safely/quickstart.md` to verify less than two minutes of disruption and no automatic update traffic over one day.
+- [ ] T022 Measure a real upgrade, forced interruption recovery and rollback in `docs/validation.md`. Follow `specs/022-upgrade-safely/quickstart.md` to verify less than two minutes of disruption and no automatic update traffic over one day.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use the successful upgrade as the control for each interruption. Check invalid input at preflight from the first change.
 
-## Parallel Examples
+## Implementation notes
 
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T005 in `upgrade.rs` | T006 in `held_start.rs` |
-| US2 | T011 in `upgrade.rs` | T012 in `upgrade_recovery.rs` |
-| US3 | T016 in `upgrade.rs` | T017 in `upgrade_recovery.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Upgrade in one step). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.
-
-**Done differently on 2026-12-24** — The file steps of T008, T013 and T014 are in
+**Done differently on 2026-12-24** The file steps of T008, T013 and T014 are in
 `crates/cli/src/commands/upgrade.rs`, beside the installer's, not in `upgrade_recovery.rs`. There is one data
 layout, so `migration.rs` does not exist. T010, T015 and T019 ran against the simulated Mac only. T001, T002,
 T021 and T022 are not met: they need the owner and an installed service on a real Mac.

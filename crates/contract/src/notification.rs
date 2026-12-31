@@ -27,6 +27,8 @@ pub struct MessageNotice {
     pub sent_at_ms: Option<u64>,
     pub received_at_ms: u64,
     pub delayed: bool,
+    /// Whether the account's owner wrote it on another device.
+    pub is_own: bool,
 }
 
 /// What it says, and who said it, is never shown.

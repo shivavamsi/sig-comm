@@ -8,10 +8,10 @@ mod service_files;
 pub mod terminal;
 
 use std::fs;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{ExitCode, Stdio};
 
 use clap::error::ErrorKind as UsageErrorKind;
 use clap::{Parser, Subcommand};
@@ -25,14 +25,16 @@ use sig_comm_platform::Host;
 use sig_comm_platform::accounts::user_id_of;
 use sig_comm_platform::awake_time::uptime_with_sleep;
 use sig_comm_platform::private_files::effective_user_id;
+use sig_comm_platform::terminal::show_typed_line_again;
 
+use crate::commands::chat::AboveTyping;
 use crate::commands::{
     Outcome, chat, confirm_group, inbox, install, link, list, listen, pending, reload, rename,
     send, status, trust, uninstall, untrust, upgrade, verify,
 };
 use crate::machine::ThisMac;
 use crate::messaging_session::{APP_NAME, Failure, Session};
-use crate::terminal::StandardTerminal;
+use crate::terminal::{StandardTerminal, Terminal};
 
 const PROGRAM: &str = sig_comm_core::PRODUCT;
 const REFUSED: u8 = 1;
@@ -144,8 +146,10 @@ enum AdminCommand {
         /// Show the safety number of this account, to check who it is. Nothing changes.
         account_id: Option<String>,
     },
-    /// List the approved contacts and groups.
-    List,
+    /// List the approved contacts.
+    ListContacts,
+    /// List the approved groups, and suspended members who are not contacts.
+    ListGroups,
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -270,7 +274,8 @@ fn administer(base_folder: Option<PathBuf>, command: AdminCommand) -> Result<Out
         AdminCommand::Pending {
             account_id: Some(account_id),
         } => pending::inspect(&mut control()?, &account_id),
-        AdminCommand::List => list::run(&mut control()?),
+        AdminCommand::ListContacts => list::contacts(&mut control()?),
+        AdminCommand::ListGroups => list::groups(&mut control()?),
     }
 }
 
@@ -293,9 +298,27 @@ fn exchange(base_folder: Option<PathBuf>, command: MessagingCommand) -> Result<(
         MessagingCommand::Listen => listen::run(open(None)?, &mut output),
         MessagingCommand::Chat { alias } => {
             let chat = named(&alias)?;
-            let session = open(Some(&chat))?;
-            chat::run(session, &chat, io::stdin(), &mut output, &mut io::stderr())
+            converse(open(Some(&chat))?, &chat, &mut output)
         }
+    }
+}
+
+/// Talks in one chat. In a terminal, what arrives goes above the line being typed.
+fn converse(session: Session, chat: &Name, output: &mut dyn Write) -> Result<(), Failure> {
+    let mut errors = io::stderr();
+    if !StandardTerminal.is_interactive() {
+        return chat::run(session, chat, io::stdin(), output, &mut errors);
+    }
+    // Where the system cannot, Ctrl-R still shows the line.
+    let show_again = || {
+        let _is_shown = show_typed_line_again(Stdio::inherit());
+    };
+    let mut output = AboveTyping::new(output, show_again);
+    if errors.is_terminal() {
+        let mut errors = AboveTyping::new(errors, show_again);
+        chat::run(session, chat, io::stdin(), &mut output, &mut errors)
+    } else {
+        chat::run(session, chat, io::stdin(), &mut output, &mut errors)
     }
 }
 

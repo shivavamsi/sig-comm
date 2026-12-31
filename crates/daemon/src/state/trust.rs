@@ -13,6 +13,7 @@ use sig_comm_core::group::{
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::name::Name;
+use sig_comm_core::phone_number::PhoneNumber;
 use sig_comm_core::readiness::BlockReason;
 use sig_comm_core::signal_service::GroupFailure;
 use sig_comm_core::trust::{
@@ -81,7 +82,7 @@ type Reply<Done> = oneshot::Sender<Result<Done, TrustDenial>>;
 #[derive(Debug)]
 pub enum TrustCommand {
     ProposeApproval(AccountId, Name, Reply<Subject>),
-    ProposeInspection(AccountId, Reply<Subject>),
+    ProposeInspection(AccountId, Reply<(Subject, Option<PhoneNumber>)>),
     /// Approves what was proposed, with the identity that was shown.
     Approve(Subject, Name, Identity, Reply<ContactEntry>),
     ProposeVerification(Name, Reply<Verification>),
@@ -348,14 +349,19 @@ impl DaemonState {
         self.subject(account)
     }
 
-    /// Whom a safety number may be shown of, to someone who has not decided to trust them.
-    fn propose_inspection(&self, account: AccountId) -> Result<Subject, TrustDenial> {
+    /// Whom a safety number may be shown of, to someone who has not decided to trust them, and
+    /// the number they last wrote with.
+    fn propose_inspection(
+        &self,
+        account: AccountId,
+    ) -> Result<(Subject, Option<PhoneNumber>), TrustDenial> {
         let (store, link) = self.linked()?;
         let waiting = store.pending_senders(link.number).map_err(unavailable)?;
-        if !waiting.iter().any(|entry| entry.account == account) {
+        let entry = waiting.into_iter().find(|entry| entry.account == account);
+        let Some(entry) = entry else {
             return Err(TrustDenial::Refused(ApprovalRefusal::NotPending));
-        }
-        self.subject(account)
+        };
+        Ok((self.subject(account)?, entry.phone_number))
     }
 
     fn approve(
@@ -383,6 +389,7 @@ impl DaemonState {
             alias: contact.name.to_string(),
             account_id: contact.account.to_string(),
             is_suspended,
+            is_this_account: contact.account == subject.ours,
         })
     }
 
@@ -770,9 +777,12 @@ impl DaemonState {
         waiting.sort_by_key(|entry| std::cmp::Reverse(entry.recency));
         let now = self.clock.now();
         let seconds_since = |seen| now.duration_since(seen).unwrap_or_default().as_secs();
+        let ours = link.credentials.account;
         let pending = waiting
             .into_iter()
             .map(|entry| PendingEntry {
+                is_this_account: entry.account == ours,
+                phone_number: entry.phone_number.map(|number| number.as_str().to_owned()),
                 account_id: entry.account.to_string(),
                 seconds_since_seen: seconds_since(entry.last_seen),
                 count: entry.count,
@@ -823,6 +833,7 @@ impl DaemonState {
                     alias: contact.name.to_string(),
                     account_id: contact.account.to_string(),
                     is_suspended: self.is_suspended(ours, contact.account)?,
+                    is_this_account: contact.account == ours,
                 })
             })
             .collect::<Result<_, TrustDenial>>()?;

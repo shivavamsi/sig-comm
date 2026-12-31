@@ -74,6 +74,8 @@ fn timed_send(receiving: &Receiving, agent: &mut App, scope: &str, number: usize
                 assert_eq!(delivery.outcome, Outcome::Sent, "send {number}");
                 result = Some(delivery.event_id);
             }
+            // The chat stopped being blocked when its timer was learned, and the app is told.
+            Some(ServerLine::Notification(Notification::Health { .. })) => {}
             other => panic!("send {number}: {other:?}"),
         }
     }

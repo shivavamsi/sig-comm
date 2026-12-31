@@ -1,20 +1,18 @@
 # Feature Specification: App Connections and Chat Assignment
 
-**Feature Branch**: `feature/014-connect-local-apps` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Let Terminal and other apps receive messages from the same trusted conversation.
 Each app can access only the chats the administrator assigned to it.
 
-**Scope check**: Part 14 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 14 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [006-setup-privileges](../006-setup-privileges/spec.md),
 [009-setup-trust](../009-setup-trust/spec.md),
 [013-define-message-contract](../013-define-message-contract/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Connect as the right app (Priority: P1)
 
@@ -80,7 +78,7 @@ An app that stops reading is disconnected without affecting others or losing sav
 - A program tries to replace the connection point with its own.
 - The connection point is left behind after a crash.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -112,7 +110,7 @@ An app that stops reading is disconnected without affecting others or losing sav
   warning raised and processing resumed when space returns.
 - **FR-014**: An interruption shared by all apps MUST be reported as shared.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: IN-5, IPC-1, IPC-2, IPC-6
 - **Trust boundaries**: An account reaches only the apps set up for it. Any program running under it can act
@@ -128,12 +126,12 @@ An app that stops reading is disconnected without affecting others or losing sav
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **App**: A named local program that runs under one computer account.
 - **Chat assignment**: One link per trusted chat and assigned app.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

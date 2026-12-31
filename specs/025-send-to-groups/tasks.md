@@ -1,18 +1,19 @@
 # Tasks: Group Sending
 
-**M4 Groups** · TR-4 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/confirm-group.md](contracts/confirm-group.md), [quickstart.md](quickstart.md)
+**M4 Groups** · TR-4 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [024](../024-approve-groups/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/confirm-group.md](contracts/confirm-group.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [024](../024-approve-groups/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 024. If its evidence fails, group sending stays off.
 
 ## Status on 2026-12-25
 
-Built against a simulated group service ([m4.md](../../docs/evidence/m4.md)). T002, T020 and T021 are open:
+Built against a simulated group service ([validation.md](../../docs/validation.md)). T002, T020 and T021 are open:
 they need a real group and a Linux machine. T021's measurement of 100 simulated members is in m4.md.
 
 - The `confirm-group` tests named for `confirm_group.rs` are in `group_commands.rs` and `group_sending.rs`.
@@ -24,24 +25,24 @@ they need a real group and a Linux machine. T021's measurement of 100 simulated 
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/evidence/m3.md`. Check `specs/025-send-to-groups/spec.md` and `specs/025-send-to-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Require 024 real-group evidence in `docs/evidence/m4.md`. Check fresh authenticated membership and exact audience enforcement against `specs/025-send-to-groups/contracts/confirm-group.md`. Keep sending disabled and report any missing proof.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M3 gate in `docs/validation.md`. Check `specs/025-send-to-groups/spec.md` and `specs/025-send-to-groups/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [ ] T002 Require 024 real-group evidence in `docs/validation.md`. Check fresh authenticated membership and exact audience enforcement against `specs/025-send-to-groups/contracts/confirm-group.md`. Keep sending disabled and report any missing proof.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Test rejection of unknown, stale and mismatched recipients in `crates/core/tests/audience.rs` before defining the exact approval ID, version, members and paused or blocked states in `crates/core/src/audience.rs`. Deny by default until all send safeguards pass.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test confirm_group` and `cargo test --locked --workspace --test group_sending`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test confirm_group` and `cargo test --locked --workspace --test group_sending`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 1 - Send to the approved audience (Priority: P1) — MVP
+## Phase 3: User Story 1 - Send to the approved audience (Priority: P1)
 
-**Goal** — An app sends a text and it reaches exactly the members the administrator approved.
+**Goal** An app sends a text and it reaches exactly the members the administrator approved.
 
-**Requirements** — FR-001, FR-002, FR-007, FR-008, FR-011, FR-013, FR-014
+**Requirements** FR-001, FR-002, FR-007, FR-008, FR-011, FR-013, FR-014
 
-**Independent test** — Send to a test group and compare recipients with the approved list. Use controlled transport here. Defer the live group exchange until all three stories pass.
+**Independent test** Send to a test group and compare recipients with the approved list. Use controlled transport here. Defer the live group exchange until all three stories pass.
 
 ### Tests for User Story 1
 
@@ -56,11 +57,11 @@ they need a real group and a Linux machine. T021's measurement of 100 simulated 
 
 ## Phase 4: User Story 2 - Pause when someone joins (Priority: P1)
 
-**Goal** — A person joins or rejoins and sending stops until the administrator approves the new audience.
+**Goal** A person joins or rejoins and sending stops until the administrator approves the new audience.
 
-**Requirements** — FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010
+**Requirements** FR-003, FR-004, FR-005, FR-006, FR-008, FR-009, FR-010
 
-**Independent test** — Add a member while messages are waiting.
+**Independent test** Add a member while messages are waiting.
 
 ### Tests for User Story 2
 
@@ -75,11 +76,11 @@ they need a real group and a Linux machine. T021's measurement of 100 simulated 
 
 ## Phase 5: User Story 3 - Report partial results (Priority: P2)
 
-**Goal** — Signal accepts a group message for only some members, and the app is told truthfully.
+**Goal** Signal accepts a group message for only some members, and the app is told truthfully.
 
-**Requirements** — FR-001, FR-011, FR-012, FR-013
+**Requirements** FR-001, FR-011, FR-012, FR-013
 
-**Independent test** — Make sending fail for some members.
+**Independent test** Make sending fail for some members.
 
 ### Tests for User Story 3
 
@@ -96,24 +97,10 @@ they need a real group and a Linux machine. T021's measurement of 100 simulated 
 
 - [X] T019 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Verify audience freshness, per-member uncertainty and interactive confirmation under races. Keep sending disabled without proof.
 - [ ] T020 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/025-send-to-groups/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003, SC-004 in `specs/025-send-to-groups/spec.md`. List failures and skipped checks with reasons.
-- [ ] T021 Use `specs/025-send-to-groups/quickstart.md` to verify a terminal conversation with an approved consenting group and simulated membership races. Record results or the reason sending stays disabled in `docs/evidence/m4.md`. Measure one part for 100 simulated members against 60 seconds.
+- [ ] T021 Use `specs/025-send-to-groups/quickstart.md` to verify a terminal conversation with an approved consenting group and simulated membership races. Record results or the reason sending stays disabled in `docs/validation.md`. Measure one part for 100 simulated members against 60 seconds.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US1 → US2 → US3 → Polish.
 
 Use the approved snapshot for join races. Inject per-member outcomes under the same authorization rules. Keep production sending disabled until the full gate passes.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US1 | T004 in `confirm_group.rs` | T005 in `group_sending.rs` |
-| US2 | T009 in `confirm_group.rs` | T010 in `group_sending.rs` |
-| US3 | T014 in `confirm_group.rs` | T015 in `group_sending.rs` |
-
-## Implementation Strategy
-
-Start with US1 (Send to the approved audience). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.

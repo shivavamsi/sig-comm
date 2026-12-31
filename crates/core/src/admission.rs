@@ -4,7 +4,6 @@
 use std::time::SystemTime;
 
 use crate::chat_timer::ChatTimer;
-use crate::link::AccountId;
 use crate::sender_rate;
 use crate::text_message::TextMessage;
 
@@ -108,11 +107,6 @@ pub enum Meaning {
     },
     /// Nothing for an app, and nothing worth counting.
     Control { timer: Option<ChatTimer> },
-    /// The account's own phone wrote to someone.
-    SentByUs {
-        to: AccountId,
-        timer: Option<ChatTimer>,
-    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +132,6 @@ pub fn admit(
             None => Admission::Discard(DiscardReason::RateLimited),
         },
         Meaning::Discard { reason, .. } => Admission::Discard(reason),
-        Meaning::Control { .. } | Meaning::SentByUs { .. } => Admission::Nothing,
+        Meaning::Control { .. } => Admission::Nothing,
     }
 }

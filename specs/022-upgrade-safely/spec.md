@@ -1,15 +1,13 @@
 # Feature Specification: Safe Upgrades
 
-**Feature Branch**: `feature/022-upgrade-safely` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Upgrade sig-comm with one administrator operation that either works or returns to the previous
 version.
 
-**Scope check**: Part 22 of 25 in the [implementation order](../README.md). Milestone: M3 macOS service.
+**Scope check**: Part 22 of 25 in the [specification index](../README.md). Milestone: M3 macOS service.
 Depends on: [021-install-macos-service](../021-install-macos-service/spec.md).
 
 ## Clarifications
@@ -18,7 +16,7 @@ Depends on: [021-install-macos-service](../021-install-macos-service/spec.md).
 
 - Q: How are upgrades initiated? → A: Manual upgrades only. Warn locally when the pinned libsignal release is over 30 days old.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Upgrade in one step (Priority: P1)
 
@@ -77,7 +75,7 @@ The administrator is told in advance when an upgrade cannot be undone safely.
 - The new program is damaged or not from the expected source.
 - The administrator selects an older version.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -100,7 +98,7 @@ The administrator is told in advance when an upgrade cannot be undone safely.
 - **FR-011**: While an upgrade is unfinished and `traffic allowed` is not saved, every start of the daemon MUST
   stay without traffic, including a restart by the operating system.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: RS-8
 - **Trust boundaries**: Only an administrator may upgrade. New program files are untrusted until verified.
@@ -114,7 +112,7 @@ The administrator is told in advance when an upgrade cannot be undone safely.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

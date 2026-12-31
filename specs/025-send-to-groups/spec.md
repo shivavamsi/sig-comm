@@ -1,14 +1,12 @@
 # Feature Specification: Group Sending
 
-**Feature Branch**: `feature/025-send-to-groups` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Send to an approved group only when its exact audience was approved, and pause when people join.
 
-**Scope check**: Part 25 of 25 in the [implementation order](../README.md). Milestone: M4 Groups. Depends
+**Scope check**: Part 25 of 25 in the [specification index](../README.md). Milestone: M4 Groups. Depends
 on: [024-approve-groups](../024-approve-groups/spec.md). Completes M4 and version 1.
 
 ## Clarifications
@@ -17,7 +15,7 @@ on: [024-approve-groups](../024-approve-groups/spec.md). Completes M4 and versio
 
 - Q: How is an identity change handled for a group-only member? → A: Suspend their input and sends to affected groups until verified by account ID. Verification grants no direct access.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Send to the approved audience (Priority: P1)
 
@@ -82,7 +80,7 @@ Signal accepts a group message for only some members, and the app is told truthf
 - The audience includes a contact whose trust was removed.
 - Membership information is old or unavailable.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -111,7 +109,7 @@ Signal accepts a group message for only some members, and the app is told truthf
   it with membership before every send and retry. A timer that becomes active stops waiting sends with a
   final result.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: TR-4
 - **Trust boundaries**: Every current member can read a group reply, including people who may not trigger
@@ -126,11 +124,11 @@ Signal accepts a group message for only some members, and the app is told truthf
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Approved audience**: The exact membership version that the administrator confirmed for sending.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

@@ -1,19 +1,17 @@
 # Feature Specification: Message Input and Output Contract
 
-**Feature Branch**: `feature/013-define-message-contract` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Define exactly what apps send to sig-comm and what they receive, with examples that both sides
 can test against.
 
-**Scope check**: Part 13 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 13 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [012-send-direct-messages](../012-send-direct-messages/spec.md). Defines and checks the format.
 Connections belong to 014 and message flow to 015 and 016.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Build an app from the contract (Priority: P1)
 
@@ -71,7 +69,7 @@ An app and the daemon agree on version 1 before exchanging anything else.
 - An incoming message quotes someone else or contains a misleading profile name.
 - A line arrives in many small pieces or never ends.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -98,7 +96,7 @@ An app and the daemon agree on version 1 before exchanging anything else.
   that permanent chat ID. End that session if the assignment changes.
   Return an opaque `scope_id` for the authenticated app and link. Require it on every `send`.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: IN-1, IPC-3, IPC-4
 - **Trust boundaries**: Everything an app sends is untrusted input. Message text from Signal is untrusted
@@ -112,12 +110,12 @@ An app and the daemon agree on version 1 before exchanging anything else.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-### Key Entities *(include if feature involves data)*
+### Key Entities
 
 - **Request**: Something an app asks, answered on the same connection by its request ID.
 - **Event**: A message or send result with a lasting ID that the app must acknowledge.
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

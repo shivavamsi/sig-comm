@@ -34,7 +34,7 @@ one UTF-8 JSON object on one line that ends with LF. A line has at most 1,048,57
 
 | Method | Fields | Needs `ack` |
 | --- | --- | --- |
-| `message` | `event_id`, `chat_kind` (`direct` or `group`), `chat_id`, `chat`, `sender_id`, `sender_alias` or `null`, `text`, `sent_at_ms` or `null`, `received_at_ms`, `delayed` | Yes |
+| `message` | `event_id`, `chat_kind` (`direct` or `group`), `chat_id`, `chat`, `sender_id`, `sender_alias` or `null`, `text`, `sent_at_ms` or `null`, `received_at_ms`, `delayed`, `is_own` | Yes |
 | `delivery` | `event_id`, `send_id`, `client_id`, `outcome` (`sent`, `failed` or `unknown`), `reason` or `null`, `confirmed_parts`, `total_parts` | Yes |
 | `health` | `health` | No |
 | `replay_end` | None | No |
@@ -43,6 +43,10 @@ one UTF-8 JSON object on one line that ends with LF. A line has at most 1,048,57
 For groups, `total_members` counts distinct intended recipients at dispatch, excluding our account.
 Before any dispatch, use the intended audience at acceptance and zero accepted members.
 `accepted_members` counts those with every part confirmed. Retries never increase the denominator.
+
+`is_own` is `true` for a text the account's owner wrote on another linked device. `chat` then names the
+destination, `sender_id` is the owner's and `sender_alias` is `null`
+([030](../../030-show-own-messages/contracts/own-messages.md)).
 
 ## Health object
 
@@ -97,7 +101,7 @@ Before any dispatch, use the intended audience at acceptance and zero accepted m
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hello","params":{"app":"agent","version":1}}
-{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-7f3a","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"alex","sender_id":"5b0c9a52-0000-4000-8000-000000000001","sender_alias":"alex","text":"Is the build done?","sent_at_ms":1798000000000,"received_at_ms":1798000000450,"delayed":false}}
+{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-7f3a","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"alex","sender_id":"5b0c9a52-0000-4000-8000-000000000001","sender_alias":"alex","text":"Is the build done?","sent_at_ms":1798000000000,"received_at_ms":1798000000450,"delayed":false,"is_own":false}}
 {"jsonrpc":"2.0","id":2,"method":"ack","params":{"event_id":"e-7f3a"}}
 {"jsonrpc":"2.0","id":3,"method":"send","params":{"scope_id":"scope-7","client_id":"reply-1","chat":"alex","text":"Yes, all checks passed."}}
 ```
@@ -112,3 +116,4 @@ Before any dispatch, use the intended audience at acceptance and zero accepted m
   Never replace it on a retry. Missing scope gives `invalid_params`, mismatched scope gives
   `stale_scope`. Neither creates work or reveals a prior result.
 - Do not treat `delayed: false` as proof that a message is fresh.
+- An app that replies must not answer a message with `is_own: true`, and still acknowledges it.

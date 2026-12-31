@@ -17,7 +17,7 @@ messaging and broadcasts are outside the project.
 
 > **Before linking a phone**, remember that sig-comm is an unofficial client. Signal does not endorse or
 > support it. Read the [account and automation risks](docs/requirements.md#deployment-risks).
-> [Release verification](docs/evidence/m3.md#evidence-index) is still open. Use a dedicated
+> [Release verification](docs/validation.md#results) is still open. Use a dedicated
 > test account and keep important conversations elsewhere.
 
 ## First time here?
@@ -28,9 +28,9 @@ release is for macOS. Linux compatibility is planned for later releases.
 
 | Step | What to do | How you know it worked |
 | --- | --- | --- |
-| 1 | [Install the Mac package](docs/install.md#install) from [GitHub Releases](https://github.com/shivavamsi/sig-comm/releases). If none is available yet, [build from source](docs/install.md#build-from-source). | On a fresh install, status says `Not linked.` |
+| 1 | [Install the Mac package](docs/install.md#install), downloaded in Terminal. If there is no release yet, [build from source](docs/install.md#build-from-source). | On a fresh install, status says `This Mac is not linked to a Signal account.` |
 | 2 | [Link the phone](docs/account.md#link) | The terminal prints `Linked to` and the expected account |
-| 3 | [Approve a contact](docs/contacts.md#approve-a-contact) | Their short name appears in `sudo sig-comm list` |
+| 3 | [Approve a contact](docs/contacts.md#approve-a-contact) | Their short name appears in `sudo sig-comm list-contacts` |
 | 4 | Set up [Terminal](docs/terminal.md#set-it-up), [your own app](docs/app-guide.md), or both | Reload succeeds. Start `sig-comm chat alex` or connect your app and keep it open. |
 | 5 | Ask the contact to send a **new** short text | You can read it and send a reply using your chosen app |
 
@@ -54,8 +54,8 @@ user_id = 502
 chats = ["sam", "alex"]
 ```
 
-Run `sig-comm listen` and connect `agent` to both chats. Just opening a Terminal window
-doesn't start a listener. Here's what happens when Sam writes.
+Run `sig-comm listen` and connect `agent` to both chats. The command must be running
+when Sam writes. Opening a Terminal window alone does not start a listener.
 
 | Who is listening when sig-comm receives Sam's text? | Who receives it? |
 | --- | --- |
@@ -63,6 +63,10 @@ doesn't start a listener. Here's what happens when Sam writes.
 | Only the agent | Only the agent. Opening Terminal later won't retrieve it. |
 | Terminal is running `sig-comm chat alex` and the agent listens for Sam | Only the agent. |
 | Nobody is listening for Sam | Nobody. The service counts one `no_listener` discard, even if only one app is assigned to Sam. |
+
+Apps also get the texts you write in their chats on your phone, marked as yours, so an app that replies has
+to skip them. `receive_own_messages = false` in an app's section turns this off. See the
+[app guide](docs/app-guide.md#texts-you-write-yourself).
 
 Each app can reply. If two apps reply, Sam gets two replies. Only the sending app gets
 its send result. If an app disconnects **after** sig-comm saved its event but before
@@ -88,13 +92,13 @@ the outcome is uncertain.
 
 ## Guides
 
-- **Manage contacts** — [approve, rename or remove a contact](docs/contacts.md),
+- **Manage contacts** [approve, rename or remove a contact](docs/contacts.md),
   [verify a changed identity](docs/contacts.md#when-an-identity-changes) or
   [link again](docs/account.md#link-again).
-- **Use a group** — [approve a group, read and reply, and follow its changes](docs/groups.md).
-- **Connect software** — [run the example client](docs/app-guide.md#3-run-the-example), read the
+- **Use a group** [approve a group, read and reply, and follow its changes](docs/groups.md).
+- **Connect software** [run the example client](docs/app-guide.md#3-run-the-example), read the
   [JSON protocol](docs/app-protocol.md) or check the [settings reference](specs/006-setup-privileges/contracts/settings-file.md).
-- **Maintain the Mac** — [understand status warnings](specs/019-report-health/contracts/status-format.md#warnings),
+- **Maintain the Mac** [understand status warnings](specs/019-report-health/contracts/status-format.md#warnings),
   [upgrade or recover](docs/upgrade.md) or [uninstall](docs/install.md#remove).
 
 ## Develop sig-comm

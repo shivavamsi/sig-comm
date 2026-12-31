@@ -3,9 +3,8 @@
 [Link the dedicated phone](account.md#link) first. sig-comm reads and writes only the groups you approve,
 under a short name you choose. It never creates, joins, leaves or changes a group.
 
-> **Not yet tried with Signal.** Group support has run only against a simulated group service
-> ([record](evidence/m4.md)). Try it with a test group first. If a step here is refused when it should work,
-> that is the likely cause.
+> Group support has been tested against a simulated service. Real Signal testing is still open
+> in the [validation record](validation.md#part-4-a-real-group). Use a test group first.
 
 ## Approve a group
 
@@ -31,7 +30,8 @@ under a short name you choose. It never creates, joins, leaves or changes a grou
 
 5. Read the title and every member, then type `yes`.
    **Everyone listed can reach the apps that have `crew`, and those apps can write to all of them.**
-   People who join later can reach those apps too, without your approval. Only sending waits for you.
+   People who join later can reach those apps too, without your approval. Sending pauses until you
+   approve the new audience.
 6. Add `crew` to the `chats` list of each app and run `sudo sig-comm reload`. See
    [Give a chat to an app](contacts.md#give-a-chat-to-an-app).
 7. Start a listener, then ask a member for a new message. Earlier ones never reach an app.
@@ -41,9 +41,9 @@ under a short name you choose. It never creates, joins, leaves or changes a grou
 `sig-comm chat crew` works as it does for a contact. Each message names its sender by your name for them, or
 by account ID when they are not a contact. A member who is not a contact gets no direct chat.
 
-A reply goes to every member, and the result says how many took it, for example
+A reply goes to every member. The result reports how many members Signal accepted it for, such as
 `sent s-91c2d3e4f5a64b7c8d9e0f1a2b3c4d5e (1 of 1 parts, 4 of 4 members)`. Do not send it again after
-`partly_accepted` or `unknown`: some members have it already.
+`partly_accepted` or `unknown`. Some members may already have it.
 
 ## When the group changes
 
@@ -55,10 +55,10 @@ A reply goes to every member, and the result says how many took it, for example
 | You remove a member from your contacts | What they write stops reaching apps, and sending pauses | The same. They stay in the group and read what is sent |
 | A member's identity changes | What they write is dropped, and nothing is sent to any group they are in | Compare the safety number in person or in a call, then run `sudo sig-comm verify <name or account ID>` |
 | Someone turns on disappearing messages | Nothing is delivered or sent | Turn them off in Signal |
-| The account is removed from the group | `list` shows `left` | Run `sudo sig-comm untrust crew` |
+| The account is removed from the group | `list-groups` shows `left` | Run `sudo sig-comm untrust crew` |
 
-`sudo sig-comm list` shows which groups are paused and which members are suspended. Cancelled sends are not
-sent again.
+`sudo sig-comm list-groups` shows which groups are paused, and suspended members who are not contacts.
+`sudo sig-comm list-contacts` shows suspended contacts. Cancelled sends are not sent again.
 
 ## Remove a group
 

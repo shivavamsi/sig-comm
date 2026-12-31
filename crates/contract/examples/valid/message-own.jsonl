@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-00000000000000000000000000000001","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"alex","sender_id":"5b0c9a52-0000-4000-8000-000000000002","sender_alias":null,"text":"I will check this evening.","sent_at_ms":1798678800000,"received_at_ms":1798678800100,"delayed":false,"is_own":true}}

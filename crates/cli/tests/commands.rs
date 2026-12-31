@@ -75,7 +75,27 @@ fn shows_why_the_daemon_cannot_work_and_what_to_do() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         text(&output.stdout),
-        "sig-comm is blocked.\n- Not linked.\n  Next: Link it.\nWarning: Disk encryption is off.\n"
+        "sig-comm is not ready to send or receive messages.\n- Not linked.\n  Next: Link it.\n\
+         Warning: Disk encryption is off.\n"
+    );
+}
+
+#[test]
+fn sets_the_next_step_apart_from_the_details() {
+    let base = Base::telling(concat!(
+        r#"{"answer":"ok","result":{"ready":false,"blocked":[{"reason":"Not linked.","#,
+        r#""next_step":"Link it."}],"warnings":[],"facts":{"connection":"blocked","#,
+        r#""connection_since_ms":null,"daemon_version":"0.1.0","libsignal_version":"0.9","#,
+        r#""libsignal_released_ms":1796083200000,"started_ms":null,"previous_exit":"none","#,
+        r#""restarts_in_last_day":0,"own":[],"totals":null}}}"#
+    ));
+    let output = base.run(&["status"]);
+    assert!(
+        text(&output.stdout).starts_with(
+            "sig-comm is not ready to send or receive messages.\n- Not linked.\n  Next: Link it.\n\
+             \nConnection: not connected\n"
+        ),
+        "{output:?}"
     );
 }
 
@@ -140,6 +160,25 @@ fn exits_with_two_for_a_wrong_command() {
 }
 
 #[test]
+fn offers_the_two_lists_and_refuses_the_old_command() {
+    let base = Base::new();
+    let help = base.run(&["--help"]);
+    let help = text(&help.stdout);
+    assert!(
+        help.contains("\n  list-contacts ") && help.contains("\n  list-groups "),
+        "{help}"
+    );
+    assert!(!help.contains("\n  list "), "{help}");
+    let output = base.run(&["list"]);
+    assert_eq!(output.status.code(), Some(2));
+    let refusal = text(&output.stderr);
+    assert!(
+        refusal.contains("unrecognized subcommand 'list'"),
+        "{refusal}"
+    );
+}
+
+#[test]
 fn prints_each_fact_on_its_own_line_and_says_what_is_unknown() {
     let base = Base::telling(concat!(
         r#"{"answer":"ok","result":{"ready":true,"blocked":[],"warnings":["Old library."],"#,
@@ -164,7 +203,7 @@ Signal library: 0.9\\u{1b}
 Signal library released: 2026-12-01
 Started: unknown
 Previous run: unknown
-Restarts in 24 hours: unknown
+Restarts in the last 24 hours: unknown
 Storage used: 10 bytes
 Storage limit: 50 bytes
 Storage reserve: 5 bytes

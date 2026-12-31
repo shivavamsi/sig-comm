@@ -1,20 +1,18 @@
 # Feature Specification: Safe Trust and Assignment Changes
 
-**Feature Branch**: `feature/018-handle-trust-changes` (created by the project owner)
-
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: Make changes to trust and chat assignments take effect at once, without delivering or sending old
 work to the wrong place.
 
-**Scope check**: Part 18 of 25 in the [implementation order](../README.md). Milestone: M2 Apps and terminal.
+**Scope check**: Part 18 of 25 in the [specification index](../README.md). Milestone: M2 Apps and terminal.
 Depends on: [009-setup-trust](../009-setup-trust/spec.md),
 [015-deliver-to-apps](../015-deliver-to-apps/spec.md),
 [016-accept-app-sends](../016-accept-app-sends/spec.md).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing
 
 ### User Story 1 - Cut off a contact with waiting work (Priority: P1)
 
@@ -72,7 +70,7 @@ A change with an error leaves everything as it was.
 - The daemon stops halfway through a change.
 - A removed contact is still a member of a group.
 
-## Requirements *(mandatory)*
+## Requirements
 
 ### Functional Requirements
 
@@ -90,7 +88,7 @@ A change with an error leaves everything as it was.
 - **FR-010**: Removing a contact MUST NOT claim to remove them from a Signal group. The effect on group
   sends is delivered in 025.
 
-### Security and Failure Behavior *(mandatory)*
+### Security and Failure Behavior
 
 - **Requirements covered**: TR-6
 - **Trust boundaries**: Only the administrator changes trust and assignments. Apps see the effects on their
@@ -104,7 +102,7 @@ A change with an error leaves everything as it was.
 - **Tests**: Automated tests are explicitly requested for every requirement and denied case above
   (Constitution VI).
 
-## Success Criteria *(mandatory)*
+## Success Criteria
 
 ### Measurable Outcomes
 

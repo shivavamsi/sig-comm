@@ -40,8 +40,8 @@
 - **Alternatives considered**: macOS's network monitor needs a framework binding
 - **Limit**: A return is seen only when the computer's own network returns. If Signal alone is down while
   the network stays up, the next attempt comes with the next wait, which can be 60 seconds. NF-4 asks for
-  30 seconds after restoration and for waits up to 60 seconds; both hold only for restorations the
-  computer can see.
+  30 seconds after restoration and for waits up to 60 seconds. Both limits apply only to restorations
+  the computer can detect.
 
 ## R5. Uncertain clock
 

@@ -11,7 +11,7 @@ Complete 020. Use a Mac that can be restarted, with FileVault on.
 | Step | Do this | Expected result |
 | --- | --- | --- |
 | 1 | Follow `docs/install.md` | `status` answers within 10 minutes. The account is not on the login screen |
-| 2 | Restart the Mac 20 times without opening a desktop session after unlocking | The service runs each time. The list is in `docs/evidence/m3.md` |
+| 2 | Restart the Mac 20 times without opening a desktop session after unlocking | The service runs each time. The list is in `docs/validation.md` |
 | 3 | Log out, switch users and close all apps | The service continues |
 | 4 | Trigger the prepared stall | The process ends and runs again within 90 seconds |
 | 5 | Let the Mac sleep for an hour | No restart occurs |

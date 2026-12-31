@@ -1,35 +1,36 @@
 # Tasks: Message Formatting and Splitting
 
-**M2 Apps and terminal** · OUT-6 · [Implementation order](../README.md) · [Constitution](../../.specify/memory/constitution.md)
+This is the implementation record. Unchecked items require verification in the
+[release validation guide](../../docs/validation.md).
 
-**Inputs** — [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
+**M2 Apps and terminal** · OUT-6 · [Specification index](../README.md) · [Constitution](../../.specify/memory/constitution.md)
 
-**Prerequisites** — [016](../016-accept-app-sends/tasks.md). Paths in tasks are relative to the repository root.
+**Inputs** [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [quickstart.md](quickstart.md)
 
-**Before coding** — Resolve the pending checks in the plan.
+**Prerequisites** [016](../016-accept-app-sends/tasks.md). Paths in tasks are relative to the repository root.
 
 - Complete 016.
 
 ## Phase 1: Setup
 
-- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/evidence/m1.md`. Check `specs/017-format-messages/spec.md` and `specs/017-format-messages/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
-- [ ] T002 Verify the 016 reservation path against `specs/016-accept-app-sends/plan.md`. Verify the measured part size in `docs/evidence/m1.md` and resolve any disagreement with the owner over the five-part limit. Vet unicode-segmentation in `docs/dependencies.md` before adding it to `crates/core/Cargo.toml`.
+- [X] T001 Verify prerequisites in `specs/README.md`. Verify the M1 record and post-M1 plan review in `docs/validation.md`. Check `specs/017-format-messages/spec.md` and `specs/017-format-messages/plan.md` against `docs/requirements.md`. Resolve conflicts and obtain owner confirmation for any open behavior, security or storage assumptions before coding.
+- [ ] T002 Verify the 016 reservation path against `specs/016-accept-app-sends/plan.md`. Verify the measured part size in `docs/validation.md` and resolve any disagreement with the owner over the five-part limit. Vet unicode-segmentation in `docs/dependencies.md` before adding it to `crates/core/Cargo.toml`.
 
 ## Phase 2: Foundation (blocking)
 
 - [X] T003 Write failing input and expected-part fixtures in `crates/core/examples-formatting/parts.json` for composed characters, styles, hostile patterns and the fifth-part boundary. Load the fixtures in `crates/core/tests/formatting.rs`. Define the common styled-text and part types in `crates/core/src/formatting/mod.rs` after test failure.
 
-**Rules** — Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
+**Rules** Principles III, VI and VII and [After Every Code Change](../../.specify/memory/constitution.md#after-every-code-change) apply to every task.
 
-**Focused checks** — Run `cargo test --locked --workspace --test formatting` and `cargo test --locked --workspace --test formatted_sends`. Limit each run to implemented stories and the current failing case while developing.
+**Focused checks** Run `cargo test --locked --workspace --test formatting` and `cargo test --locked --workspace --test formatted_sends`. Limit each run to implemented stories and the current failing case while developing.
 
-## Phase 3: User Story 2 - Send longer text (Priority: P1) — MVP
+## Phase 3: User Story 2 - Send longer text (Priority: P1)
 
-**Goal** — The daemon submits a longer text in order as up to five readable parts.
+**Goal** The daemon submits a longer text in order as up to five readable parts.
 
-**Requirements** — FR-001, FR-005, FR-006, FR-007, FR-008
+**Requirements** FR-001, FR-005, FR-006, FR-007, FR-008
 
-**Independent test** — Send texts needing one, five and six parts.
+**Independent test** Send texts needing one, five and six parts.
 
 ### Tests for User Story 2
 
@@ -44,11 +45,11 @@
 
 ## Phase 4: User Story 1 - Send styled text (Priority: P2)
 
-**Goal** — An app sends text with simple markup and the recipient sees Signal's own styles.
+**Goal** An app sends text with simple markup and the recipient sees Signal's own styles.
 
-**Requirements** — FR-001, FR-002, FR-003, FR-004, FR-006, FR-007
+**Requirements** FR-001, FR-002, FR-003, FR-004, FR-006, FR-007
 
-**Independent test** — Send every style and compare it on an official Signal app.
+**Independent test** Send every style and compare it on an official Signal app.
 
 ### Tests for User Story 1
 
@@ -65,23 +66,10 @@
 
 - [X] T014 Check `docs/threat-model.md` against the refusal tests and update any changed trust boundaries. Review limits on adversarial markup, Unicode boundaries and all-or-nothing admission of split parts.
 - [ ] T015 Run `scripts/check.sh` on macOS and Linux with locked builds and network-free tests. Follow `specs/017-format-messages/quickstart.md` on the designated targets and report measured results for SC-001, SC-002, SC-003 in `specs/017-format-messages/spec.md`. List failures and skipped checks with reasons.
-- [ ] T016 Time worst-case formatting below 5 ms, compare input-size scaling and run the official app visual checks in `specs/017-format-messages/quickstart.md`. Record observed style and Unicode behavior in `docs/evidence/m2.md`.
+- [ ] T016 Time worst-case formatting below 5 ms, compare input-size scaling and run the official app visual checks in `specs/017-format-messages/quickstart.md`. Record observed style and Unicode behavior in `docs/validation.md`.
 
-## Dependencies & Execution Order
+## Implementation dependencies
 
 Setup → Foundation → US2 → US1 → Polish.
 
 Split plain text first. Reuse the verified boundaries for styled runs. Coordinate shared admission changes with 018 if they overlap.
-
-## Parallel Examples
-
-After the foundation, write each row’s two `[P]` tests in parallel. Run both before implementation. Finish one row before the next because the stories reuse test files.
-
-| Story | First test task | Second test task |
-| --- | --- | --- |
-| US2 | T004 in `formatting.rs` | T005 in `formatted_sends.rs` |
-| US1 | T009 in `formatting.rs` | T010 in `formatted_sends.rs` |
-
-## Implementation Strategy
-
-Start with US2 (Send longer text). Demonstrate its independent test, then add one story at a time. Keep incomplete paths disabled. Finish all stories before closing this spec. Record its evidence before advancing to the next milestone.
