@@ -16,7 +16,8 @@ fn question(check: &SafetyCheck) -> String {
          Compare it with the one on their phone, in person or in a call and not over \
          Signal.\nType {YES} only if the numbers are the same: ",
         printable(&check.alias),
-        grouped(&check.safety_number),
+        // Only the own account has none, and it is never verified.
+        grouped(check.safety_number.as_deref().unwrap_or_default()),
     )
 }
 

@@ -20,8 +20,8 @@ If you're starting from scratch, [install the service](install.md#install),
 [link the phone](account.md#link) and [approve Alex](contacts.md#approve-a-contact) first.
 
 ```sh
-sudo sig-comm status
-sudo sig-comm list
+sig-comm status
+sudo sig-comm list-contacts
 id -u
 ```
 
@@ -83,8 +83,15 @@ Only one `terminal` messaging command can run at a time, even across Terminal wi
    [alex] 2026-12-21 09:14:02 alex: Is the build done?
    ```
 
-3. Type `Yes, the build passed.` and press Return. This sends a real reply. Look for
-   `queued` and a send ID, then a result with that ID. Type `/quit` to exit.
+3. Type `Yes, the build passed.` and press Return. This sends a real reply. sig-comm shows your
+   line again with the time and `me`, then `queued` and a send ID, and later a result with that ID:
+
+   ```text
+   [alex] 2026-12-21 09:14:30 me: Yes, the build passed.
+   queued s-91c3
+   ```
+
+   Type `/quit` to exit.
 4. For a one-off send outside chat, run these commands separately.
 
    ```sh
@@ -103,6 +110,22 @@ Only one `terminal` messaging command can run at a time, even across Terminal wi
 | `failed` | The complete message could not be sent. | Check the reason and how many parts were accepted before trying again. |
 | `unknown` | Signal may have accepted a part. sig-comm stopped sending. | Check with Alex before deciding whether to send a new message. |
 
+## What you write on your phone
+
+`listen`, `chat` and `inbox` also show what you write on your phone or another linked device in a chat that
+`terminal` has, marked `me`:
+
+```text
+[alex] 2026-12-21 09:20:11 me: On my way.
+```
+
+As with other texts, `terminal` has to be listening when it arrives. Replies that other apps send through
+sig-comm are not shown. To leave your own texts out, add `receive_own_messages = false` under
+`[apps.terminal]` and run `sudo sig-comm reload`.
+
+To talk to your apps or yourself through Signal's Note to Self, [approve it](contacts.md#note-to-self)
+first. It then works like any other chat, under the name you gave it.
+
 ## Commands
 
 ### Have a conversation
@@ -114,6 +137,16 @@ sig-comm chat alex
 Type one line and press Return to send it. Each nonempty line is a separate message, so
 take care when pasting. Type `/quit` on its own line to leave. Ctrl-D or Ctrl-C also ends
 the session. A received `/quit` is displayed as text. This session receives new texts only for Alex.
+
+If a text arrives while you're typing, it appears on a row of its own. Your unfinished line comes back
+at your next key, and Return sends all of it. If it does not come back, press Ctrl-R. A long line may
+leave its first rows above the new text until then.
+
+`chat` gets your text only when you press Return. Your Mac keeps the unfinished line, shows it and
+edits it. sig-comm only asks the Mac to show it again, and never reads what you are typing.
+
+Each line you send stays on screen as you typed it, followed by the same line with the time and `me`.
+The time is when sig-comm accepted it, which does not mean that Signal has it yet.
 
 ### Watch all terminal chats
 
@@ -162,9 +195,9 @@ instead of parsing human-readable terminal output.
 | Empty inbox | Check `sig-comm status`. Confirm the chat is assigned to `terminal`, run `sig-comm listen`, then ask for a fresh text. Already displayed items do not form a history. |
 | Wrong account or access refused | Run `id -u` without `sudo`. Compare it with `apps.terminal.user_id`, then reload any edits. |
 | Another command is running | Exit `chat` with `/quit` or stop `listen` with Ctrl-C in the other window. |
-| Chat refused | Check the alias in `sudo sig-comm list` and in `chats`. [Verify a suspended contact](contacts.md#when-an-identity-changes). |
+| Chat refused | Check the alias in `sudo sig-comm list-contacts` or `sudo sig-comm list-groups`, and in `chats`. [Verify a suspended contact](contacts.md#when-an-identity-changes). |
 | Timer unknown or active | Turn off disappearing messages in Signal and ask Alex for a fresh text. The service needs to learn the timer before it can send. |
-| Too much waiting | Read `sig-comm inbox` and check storage and connection warnings in `sudo sig-comm status`. |
+| Too much waiting | Read `sig-comm inbox` and check storage and connection warnings in `sig-comm status`. |
 | `unavailable` | Check status. If the clock is uncertain, correct the Mac's time and wait for Signal to confirm it. |
 | Connection closed | Check for a service restart or a changed assignment. Reopen the command. If a send's outcome is unknown, check with the contact first. |
 

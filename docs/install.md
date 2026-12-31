@@ -1,7 +1,7 @@
 # Install and remove the service
 
 Start here to run sig-comm on a Mac. You only need to install it once. If it's already
-installed, check `sudo sig-comm status` and [continue setup](#then) or [upgrade](upgrade.md).
+installed, check `sig-comm status` and [continue setup](#then) or [upgrade](upgrade.md).
 
 ## Install
 
@@ -21,49 +21,46 @@ planned for later releases. Windows is deferred.
 
 ### 2. Download and check the Mac package
 
-Open [GitHub Releases](https://github.com/shivavamsi/sig-comm/releases). Choose the
-version you want. Under **Assets**, download the file ending in `-macos-arm64.zip` and
-`SHA256SUMS`. The **Source code** links contain no ready-to-run programs. If there
-are no releases yet, [build from source](#build-from-source) or wait for the first release.
+Download in Terminal, not with your browser. Current builds have no Apple Developer ID
+signature or notarization. A browser tags what it downloads, and macOS then blocks the
+programs. `curl` adds no tag, so macOS does not check them with Apple. The checksum below
+is your check. If that is not enough for you, [build from source](#build-from-source).
 
-The package holds ready-built programs, so you need no Rust or developer tools to run them.
-
-A **Pre-release** is for testing only. Current builds have ad hoc signatures, with no
-Apple Developer ID signature or notarization, so macOS is likely to block them. If it does,
-keep your security settings in place and [build from trusted source](#build-from-source),
-which needs Rust and Apple's tools, or wait for a signed release.
-
-Save the ZIP in Downloads. Keep the original ZIP if your browser extracts it automatically.
-These commands use the example version `0.1.0-preview.1`. Substitute the actual version
-from the filename everywhere below.
+These commands download the newest stable release, or the newest preview while there is no
+stable one. A preview is for testing only. The package holds ready-built programs, so you
+need no Rust or developer tools to run them. Run the lines as they are, in one Terminal
+window.
 
 ```sh
-cd ~/Downloads
-/usr/bin/openssl dgst -sha256 sig-comm-0.1.0-preview.1-macos-arm64.zip
+folder=~/Downloads/sig-comm-$(date +%Y%m%d-%H%M%S)
+mkdir "$folder" && cd "$folder"
+curl -fsSL https://api.github.com/repos/shivavamsi/sig-comm/releases |
+  jq -r '(map(select(.prerelease | not))[0] // .[0]).assets[].browser_download_url' |
+  xargs -n 1 curl -fLO
+grep '\.zip' SHA256SUMS | shasum -a 256 -c -
 ```
 
-Compare all 64 digits after the equals sign with the ZIP entry in the release notes and
-`SHA256SUMS`. Stop if they differ. A matching checksum verifies the file against the
-download page. It cannot identify the publisher.
+The last line must end in `OK`. Stop if it does not. A matching checksum verifies the file
+against the release page. It cannot identify the publisher. If there is no release yet,
+`jq` reports an error. Build from source or wait for the first release.
 
 ### 3. Install both programs
 
-Extract the verified ZIP into a fresh folder. Keep the two programs together. If the folder
-already exists, move it aside first so you cannot mix two builds.
+In the same Terminal window, extract the ZIP. Keep the two programs together.
 
 ```sh
-cd ~/Downloads
-unzip sig-comm-0.1.0-preview.1-macos-arm64.zip
-cd sig-comm-0.1.0-preview.1-macos-arm64
-./sig-comm --version
-./sig-commd --version
+unzip -q sig-comm-*-macos-arm64.zip
+cd sig-comm-*-macos-arm64
 ```
 
-Check that both report the same base version (`0.1.0` in this example). Install from this folder using the following command.
+Install from this folder using the following command.
 
 ```sh
 sudo ./sig-comm install
 ```
+
+If macOS says it could not verify `sig-comm`, that copy came from a browser. Delete it and
+download it as in step 2.
 
 If asked, type your Mac login password and press Return. Terminal hides the characters.
 The installer creates the service, starts it and waits up to 30 seconds for status. You do
@@ -73,15 +70,18 @@ not need to start `sig-commd` in a second window.
 
 ```sh
 sig-comm --version
-sudo sig-comm status
+sig-comm status
 ```
+
+`status` needs no `sudo` on an administrator login or one set up for an app. With `sudo` it
+also shows storage, waiting senders and every app's counts.
 
 On a fresh install, expect the first lines to look like this.
 
 ```text
-sig-comm is blocked.
-- The daemon is not linked to a Signal account.
-  Next: Link the daemon with `sudo sig-comm link`.
+sig-comm is not ready to send or receive messages.
+- This Mac is not linked to a Signal account.
+  Next: Run `sudo sig-comm link`, then scan the code in Signal on your phone: Settings > Linked devices.
 ```
 
 This means the service is running and waiting for a phone. A test daemon's link does not
@@ -90,10 +90,10 @@ starting a new one.
 
 | If you see… | What to do |
 | --- | --- |
-| `command not found` | Try `sudo /usr/local/bin/sig-comm status`. If it works, use the full path or add `/usr/local/bin` to your shell's `PATH`. |
+| `command not found` | Try `/usr/local/bin/sig-comm status`. If it works, use the full path or add `/usr/local/bin` to your shell's `PATH`. |
 | Installation stopped halfway | Correct the reported problem. Run the same install command again from the same build. It keeps your settings. |
 | Unsafe path or unrelated `_sigcomm` account | Stop and investigate who owns the item. The installer refuses unsupported Macs, conflicting accounts and unsafe destinations. |
-| Another block or warning | Follow the `Next` line and check the [status guide](../specs/019-report-health/contracts/status-format.md#warnings). |
+| Another problem or warning | Follow the `Next` line and check the [status guide](../specs/019-report-health/contracts/status-format.md#warnings). |
 
 ## Then
 
@@ -157,7 +157,7 @@ This includes texts sent while the Mac or service was stopped.
 
 macOS restarts the service after it exits, at most once every 10 seconds. If the daemon makes
 no progress for 60 seconds while the Mac is awake, it exits so macOS can restart it. A process
-suspended by the system cannot do this. Check `sudo sig-comm status` and the logs under
+suspended by the system cannot do this. Check `sig-comm status` and the logs under
 `/Library/Application Support/sig-comm/logs/`.
 
 ## Remove
@@ -205,11 +205,12 @@ as GitHub Release assets.
    It creates the tag only after the required checks pass and verifies the tag before
    uploading. Preview and stable builds with the same base version
    cannot upgrade one another. Increase the base version for an in-place upgrade.
-4. Open the returned URL. Confirm both assets are present and check the ZIP as in step 2
-   of the installation guide. If publication fails, check GitHub for the tag and any
-   draft or completed release. A failed upload can leave the tag in place. The script
-   stops on an existing tag. To finish an interrupted upload, inspect the tag and draft
-   on GitHub before completing the release or choosing a new version.
+4. Open the returned URL and confirm both assets are present. Then run
+   [step 2](#2-download-and-check-the-mac-package) of this guide. It takes the new release,
+   unless that is a preview and a stable release exists. If publication fails, check GitHub
+   for the tag and any draft or completed release. A failed upload can leave the tag in
+   place. The script stops on an existing tag. To finish an interrupted upload, inspect the
+   tag and draft on GitHub before completing the release or choosing a new version.
 
 To test locally without publishing, run `bash scripts/tests/publish-release-test.sh`.
 It uses a simulated publisher and temporary files under `target/`.

@@ -282,6 +282,85 @@ fn discards_what_waits_when_a_contact_is_suspended() {
     assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 10)]);
 }
 
+/// The owner's text waits under the chat it was written to, not under its writer.
+fn own_text(number: u8, chat: AccountId) -> IncomingEvent {
+    IncomingEvent {
+        chat: chat.into(),
+        ..event(number, OURS, "mine")
+    }
+}
+
+/// A text of the owner's to each of alex and sam, and one from sam.
+fn owners_and_theirs(name: &str) -> (Folder, Store, LinkNumber, [IncomingEvent; 3]) {
+    let (folder, mut store, link) = linked(name);
+    for account in [ALEX, SAM] {
+        store.approve(link, &contact(account)).expect("approved");
+    }
+    let events = [own_text(1, ALEX), own_text(2, SAM), event(3, SAM, "theirs")];
+    save(&mut store, link, &events);
+    (folder, store, link, events)
+}
+
+#[test]
+fn keeps_the_owners_texts_while_their_chat_is_trusted() {
+    let (folder, mut store, link, events) = owners_and_theirs("own-kept");
+
+    store.withdraw_untrusted(link, OURS, at(50)).expect("swept");
+    drop(store);
+
+    assert_eq!(open(&folder).waiting_events(link), Ok(events.to_vec()));
+}
+
+#[test]
+fn discards_the_owners_texts_with_the_chat_they_are_in() {
+    let (_folder, mut store, link, [_, to_sam, theirs]) = owners_and_theirs("own-untrust");
+
+    store
+        .remove_contact(link, OURS, ALEX, at(50))
+        .expect("removed");
+    assert_eq!(store.waiting_events(link), Ok(vec![to_sam, theirs]));
+
+    let seen = Identity::from_bytes(&[2; 33]).expect("an identity");
+    store
+        .suspend(link, OURS, SAM, seen, at(50))
+        .expect("suspended");
+
+    assert_eq!(store.waiting_events(link), Ok(Vec::new()));
+    assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 3)]);
+}
+
+#[test]
+fn sweeps_away_the_owners_texts_of_a_chat_that_is_no_longer_trusted() {
+    let (_folder, mut store, link, [_, to_sam, theirs]) = owners_and_theirs("own-sweep");
+    store
+        .write(Purpose::Completion, |transaction| {
+            transaction.delete_record(Collection::Contacts, &link.key(ALEX.bytes()))
+        })
+        .expect("removed without the sweep");
+
+    store.withdraw_untrusted(link, OURS, at(50)).expect("swept");
+
+    assert_eq!(store.waiting_events(link), Ok(vec![to_sam, theirs]));
+}
+
+#[test]
+fn discards_the_owners_texts_of_the_named_assignments_alone() {
+    let (_folder, mut store, link, events) = owners_and_theirs("own-disabled");
+    let elsewhere = IncomingEvent {
+        assignment: Some(AssignmentId::from_bytes([4; 16])),
+        ..own_text(4, ALEX)
+    };
+    save(&mut store, link, std::slice::from_ref(&elsewhere));
+
+    let disabled = [AssignmentId::from_bytes([3; 16])];
+    let discarded = store.withdraw_own(link, OURS, &disabled, at(50));
+
+    assert_eq!(discarded, Ok(2));
+    let [_, _, theirs] = events;
+    assert_eq!(store.waiting_events(link), Ok(vec![theirs, elsewhere]));
+    assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 2)]);
+}
+
 #[test]
 fn sweeps_away_what_waits_from_anyone_no_longer_trusted() {
     let (_folder, mut store, link) = two_chats("sweep");

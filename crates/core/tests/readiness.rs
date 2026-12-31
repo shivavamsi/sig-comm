@@ -120,6 +120,14 @@ fn logs_connection_events_with_durations_and_nothing_else() {
 }
 
 #[test]
+fn says_in_plain_words_how_to_link_when_nothing_is_linked() {
+    let reason = BlockReason::NotLinked;
+    assert!(!reason.description().contains("daemon"), "{reason:?}");
+    assert!(reason.next_step().contains("sig-comm link"), "{reason:?}");
+    assert!(reason.next_step().contains("Linked devices"), "{reason:?}");
+}
+
+#[test]
 fn asks_for_a_new_link_once_the_phone_removed_the_device() {
     let reason = BlockReason::DeviceRemoved;
     assert!(reason.next_step().contains("sig-comm link"), "{reason:?}");

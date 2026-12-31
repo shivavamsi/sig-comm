@@ -53,6 +53,9 @@ agent_session() {
 `agent`'s. `agent_session` connects as `agent`, shows every line the service sends, and forwards what you
 paste. Ctrl-C ends it. It acknowledges nothing, so messages it shows stay waiting.
 
+`sig-comm status` runs without `sudo`. A step adds it where it needs the lines only root sees, or
+where broken settings leave root as the only one answered.
+
 ## Part 1. Checks on this computer
 
 ### Step 1. Automated tests
@@ -65,6 +68,12 @@ bash scripts/check.sh --all && bash scripts/check-traceability.sh && bash script
 
 **Pass:** you see `check: passed`, and the command ends without an error. Note the date and the commit.
 
+**Done 2026-12-30.** All ten checks of `check.sh` passed (1,218 tests, 0 failed, 14 ignored), as did the
+traceability check and the measure test. Run offline, with advisory data from 2026-12-22, on uncommitted
+changes on `feature/beta-testing`. The first run failed
+`warns_of_the_pinned_release_only_once_it_is_more_than_30_days_old`, a 10-second wait for the daemon's keys,
+while the Mac kept going to sleep. It passed three times alone and in the full rerun.
+
 ### Step 2. Two checks that need this Mac
 
 Rows: C-16, C-21. Tasks: 005 T013, 006 T008.
@@ -76,6 +85,9 @@ cargo test --locked -p sig-comm-platform --test disk_encryption -- --ignored
 
 `nobody` is an account macOS already has. **Pass:** both end with `test result: ok`.
 
+**Half done 2026-12-30.** `disk_encryption` ended `test result: ok`, with FileVault on. `private_files` needs
+`sudo` and has not run.
+
 ### Step 3. Linux
 
 Rows: PF-2.
@@ -84,6 +96,9 @@ On GitHub, open **Actions**, then **checks**, then the latest run on `main`.
 
 **Pass:** both `macos-26` and `ubuntu-26.04` are green. Put the run's address in Evidence for PF-2. PF-2
 also needs step 5.
+
+**Not done 2026-12-30.** GitHub started neither job in the latest run on `main` (2026-12-28). Its note names
+failed account payments or a spending limit.
 
 ## Part 2. The installed service, before linking
 
@@ -97,22 +112,30 @@ cp target/release/examples/agent "$build/"
 
 **Pass:** all three finish without an error. Keep the checksum that the first command prints.
 
+**Done 2026-12-30.** All three finished without an error. The folder is `target/validation-build-1` here, with the
+checksum in its `release.json`. To use it, set `build="$PWD/target/validation-build-1"`.
+
 ### Step 5. Install
 
 Rows: RS-1, PF-2, Q-2. Tasks: 021 T009, 021 T020.
 
 ```sh
 time sudo "$build/sig-comm" install
-sudo sig-comm status
+sig-comm status
 dscl . -read /Users/_sigcomm UniqueID
 ```
 
 **Pass:**
 
 - `sig-comm is installed.` appears within 10 minutes.
-- Status starts `sig-comm is blocked.` and says `The daemon is not linked to a Signal account.`
+- Status starts `sig-comm is not ready to send or receive messages.` and says
+  `This Mac is not linked to a Signal account.`
 - The number for `_sigcomm` is between 450 and 499.
 - Log out. No sig-comm account is on the login screen. Log in again.
+
+**Partly done.** The install of the preview reported `sig-comm is installed.` (2026-12-29), and `_sigcomm` is
+number 450. Not checked: the 10 minutes, the not-linked status (the service is linked now) and the login
+screen.
 
 ### Step 6. Who can read what
 
@@ -133,6 +156,10 @@ sudo -u nobody ls "$app/data"
 - Every file in `data` and `logs` shows `-rw-------`.
 - `sig-comm reload` without `sudo` tells you to use it.
 - All three `nobody` commands are refused. The last says `Permission denied`.
+
+**Partly done 2026-12-30,** on the installed preview. `data` and `logs` show `drwx------` and `_sigcomm`, the
+settings file shows `-rw-r-----`, `root`, `_sigcomm`, `sig-comm reload` without `sudo` says to use it, and
+your own login cannot list `data`. The file modes inside and the `nobody` commands need `sudo`.
 
 ### Step 7. Damaged settings and unreadable data
 
@@ -172,13 +199,13 @@ sudo sig-comm reload
 sudo chown root "$app/data"
 sudo launchctl kickstart -k system/com.sig-comm.daemon
 sleep 15
-sudo sig-comm status
+sig-comm status
 sleep 60
-sudo sig-comm status
+sig-comm status
 sudo chown _sigcomm "$app/data"
 sudo launchctl kickstart -k system/com.sig-comm.daemon
 sleep 15
-sudo sig-comm status
+sig-comm status
 ```
 
 **Pass:** the first two status reports name the data folder and show the same `Started` time, so the
@@ -209,7 +236,7 @@ Rows: RS-5, RS-7, NF-4, C-20, Q-3.
 
 ```sh
 sudo -u _sigcomm "$app/bin/sig-commd"
-sudo sig-comm status
+sig-comm status
 ```
 
 **Pass:** the first command prints `another daemon is using the folder` and ends. Status still answers.
@@ -222,7 +249,7 @@ sleep 2
 sudo pkill -9 -x sig-commd
 sleep 15
 sudo grep ' started' "$log" | tail -2
-sudo sig-comm status
+sig-comm status
 ```
 
 **Pass:** the first numbers of the two log lines differ by 10 or more. Status shows `Previous run: unknown`
@@ -237,7 +264,7 @@ sudo kill -TERM "$pid"
 while sudo kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
 echo "$(($(date +%s) - from)) seconds"
 sleep 15
-sudo sig-comm status
+sig-comm status
 ```
 
 **Pass:** 5 seconds or less, and status shows `Previous run: stopped`.
@@ -258,7 +285,7 @@ for round in $(seq 100); do
 done
 printf '' | sudo tee "$settings" > /dev/null
 sudo sig-comm reload
-sudo sig-comm status
+sig-comm status
 ```
 
 **Pass:** the last status says only that it is not linked.
@@ -267,20 +294,20 @@ sudo sig-comm status
 
 Rows: RS-1, RS-2, Q-2. Tasks: 021 T020.
 
-1. Restart the Mac, log in and run `sudo sig-comm status`. **Pass:** `Started` is after the restart.
+1. Restart the Mac, log in and run `sig-comm status`. **Pass:** `Started` is after the restart.
 2. Note `sudo grep -c ' started' "$log"`. Restart 20 times: unlock the disk, wait a minute at the login
    window, choose **Restart** there. Then log in and run the count again. **Pass:** it grew by 20 or more.
 3. Note the `Started` time. Log out, wait 5 minutes, log in. **Pass:** the time is the same.
 4. Turn on **Fast User Switching** (System Settings, Control Center), then choose **Login Window** from its
    menu. Wait 5 minutes and log back in. **Pass:** the time is the same. No second account is needed.
-5. Turn Wi-Fi off and unplug network cables. Restart, log in, run `sudo sig-comm status`. **Pass:** it
+5. Turn Wi-Fi off and unplug network cables. Restart, log in, run `sig-comm status`. **Pass:** it
    answers. Turn the network on again.
 
 ### Step 12. Restart for a macOS update
 
 Rows: Q-2.
 
-Do this whenever an update is waiting. Install it, log in and run `sudo sig-comm status`.
+Do this whenever an update is waiting. Install it, log in and run `sig-comm status`.
 
 **Pass:** it answers, and `Started` is after the update. Q-2 stays open until this is done.
 
@@ -293,14 +320,14 @@ Rows: NF-6, NF-7. Tasks: 008 T022.
 Make window B at least 55 columns by 30 lines.
 
 1. Run `sudo sig-comm link`. Scan the code with the test phone (Signal, Settings, Linked devices). When
-   asked, type `no`. **Pass:** `sudo sig-comm status` still says not linked.
+   asked, type `no`. **Pass:** `sig-comm status` still says not linked.
 2. Note the time. Run `sudo sig-comm link` again, scan, check the number shown is the test account's, type
    `yes`. **Pass:** status says `sig-comm is ready.` and `Connection: connected` within 3 minutes.
 3. Run:
 
    ```sh
    sudo grep -a -r "sgnl://" "$app/logs" "$app/data"
-   sudo sig-comm status
+   sig-comm status
    ```
 
    **Pass:** `grep` prints nothing. Status has no disk encryption warning.
@@ -320,7 +347,7 @@ Tasks: 009 T025, 027 T004.
    sudo sig-comm pending
    sudo sig-comm pending ACCOUNT_ID
    sudo sig-comm trust contact ACCOUNT_ID --as alex
-   sudo sig-comm list
+   sudo sig-comm list-contacts
    ```
 
 **Pass:** `pending` shows an ID and a count, no text or name. The numbers match. Approval takes under a
@@ -449,7 +476,7 @@ and last the text `done`.
 Rows: NF-7, C-21, Q-5. Tasks: 019 T019.
 
 A: `sig-comm listen`. The contact sends `purple walrus seven`. When it appears, press Ctrl-C. Then, with the
-contact's account ID from `sudo sig-comm list`:
+contact's account ID from `sudo sig-comm list-contacts`:
 
 ```sh
 sudo grep -a -r "purple walrus seven" "$app/logs"
@@ -481,14 +508,14 @@ Rows: RS-4, C-5, C-20.
 
 Rows: SL-1, Q-3. Tasks: 021 T020.
 
-1. A: `sig-comm listen`. B: note `sudo sig-comm status | grep -E 'Started|Restarts'`.
+1. A: `sig-comm listen`. B: note `sig-comm status | grep -E 'Started|Restarts'`.
 2. Unplug external displays and close the lid. After 2 minutes the contact sends `asleep 1` and `asleep 2`.
 3. After an hour open the lid, run `date +%s` in B at once, and wait 1 minute.
 4. Run:
 
    ```sh
    sudo grep -E ' (connected|disconnected)' "$log" | tail -3
-   sudo sig-comm status | grep -E 'Started|Restarts'
+   sig-comm status | grep -E 'Started|Restarts'
    ```
 
 **Pass:** A shows both texts once. The newest `connected` number is at most 30 above your `date`.
@@ -504,7 +531,7 @@ Rows: RS-2, NF-4, NF-5, Q-3.
    ```sh
    sig-comm send alex "queued offline"
    caffeinate -i -t 360
-   sudo sig-comm status
+   sig-comm status
    ```
 
 3. **Pass:** the send says `queued`. Status answers at once, does not say `Connection: connected` and warns
@@ -528,7 +555,7 @@ Rows: RS-2, NF-4, NF-5, Q-3.
 Rows: RS-2, C-15, Q-3.
 
 1. In System Settings, General, Date & Time, turn off automatic time and set the date one day ahead.
-2. Run `sudo sig-comm status`, then `sig-comm send alex "wrong clock"`. **Pass:** status warns that the
+2. Run `sig-comm status`, then `sig-comm send alex "wrong clock"`. **Pass:** status warns that the
    clock may be wrong. The send is refused with `unavailable` and the contact gets nothing.
 3. Turn automatic time on again and wait 1 minute. Run `sig-comm send alex "right clock"`.
    **Pass:** the warning is gone and the contact gets the text once.
@@ -579,7 +606,7 @@ Rows: C-8. Only if the contact's phone is yours. Otherwise skip it and use step 
 
 Reinstall Signal on the contact's phone with the same number, then send a text to the test account.
 
-**Pass:** `sudo sig-comm list` shows the contact as suspended and the text reaches no app. Run
+**Pass:** `sudo sig-comm list-contacts` shows the contact as suspended and the text reaches no app. Run
 `sudo sig-comm verify alex`, compare the numbers, type `yes`. New texts arrive again.
 
 ### Step 31. Idle memory and processor time
@@ -614,11 +641,11 @@ Rows: G-1, G-2. Tasks: 024 T002, 024 T023.
    date +%s
    sudo sig-comm trust group GROUP_ID --as crew
    date +%s
-   sudo sig-comm list
+   sudo sig-comm list-groups
    ```
 
 **Pass:** the question shows the right title and every member (G-1). The two times are under 120 apart.
-`list` shows `crew` with its members.
+`list-groups` shows `crew` with its members.
 
 ### Step 33. Receive from the group
 
@@ -655,7 +682,7 @@ Rows: G-3, C-9. Tasks: 024 T023.
 1. On the test phone remove the guest from the group. The contact writes in the group. Run
    `sig-comm send crew "without the guest"`. **Pass:** the contact gets it, the guest does not, and
    `sig-comm inbox` shows `1 of 1 members`.
-2. Add the guest back. The contact writes in the group. Run `sudo sig-comm list` and
+2. Add the guest back. The contact writes in the group. Run `sudo sig-comm list-groups` and
    `sig-comm send crew "before confirming"`. **Pass:** `crew` shows `paused` and the send is refused.
 3. Run `sudo sig-comm confirm-group crew`. **Pass:** it shows the guest under
    `Joined since the last approval`. Type `yes`.
@@ -677,7 +704,7 @@ This blocks Signal's group service on this Mac only. Remove the line again in it
    ```
 
 2. The guest writes `blocked` in the group. Wait 1 minute, then press Ctrl-C.
-3. Run `sig-comm send crew "must not go yet"`, then `sudo sig-comm status`.
+3. Run `sig-comm send crew "must not go yet"`, then `sig-comm status`.
    **Pass:** `blocked` never appeared, no member has `must not go yet`, and status shows
    `membership_unconfirmed` or a blocked chat.
 4. Run:
@@ -744,13 +771,13 @@ Rows: RS-8, Q-6. Tasks: 022 T022.
 
 2. A: `agent_session`. The contact sends `survives upgrade`. When it appears, press Ctrl-C.
 3. Try a wrong checksum: `sudo sig-comm upgrade ~/sig-comm-build-2 --sha256 0000`
-   **Pass:** `refused`, and `sudo sig-comm status` shows the same `Started` time.
+   **Pass:** `refused`, and `sig-comm status` shows the same `Started` time.
 4. Upgrade, with the checksum printed by item 1 in place of `CHECKSUM`.
 
    ```sh
    time sudo sig-comm upgrade ~/sig-comm-build-2 --sha256 CHECKSUM
    sig-comm --version
-   sudo sig-comm status
+   sig-comm status
    ```
 
    **Pass:** `upgraded: 0.1.0 -> 0.1.1` in under 2 minutes, then ready and connected.
@@ -760,10 +787,10 @@ Rows: RS-8, Q-6. Tasks: 022 T022.
 
 Tasks: 008 T022.
 
-1. On the test phone remove the linked device. **Pass:** within a minute `sudo sig-comm status` says
+1. On the test phone remove the linked device. **Pass:** within a minute `sig-comm status` says
    `The phone removed this device from the Signal account.`
 2. Run `sudo sig-comm link`. **Pass:** it lists what linking again discards. Type `yes`, scan, type `yes`.
-   `sudo sig-comm list` then shows no contacts.
+   `sudo sig-comm list-contacts` then shows no contacts.
 
 ### Step 41. Uninstall
 
@@ -777,7 +804,7 @@ Rows: RS-9, Q-6. Tasks: 021 T017.
    ```
 
    **Pass:** the account is not found, and what remains belongs to `root` with no access for others.
-2. Install again: `sudo ~/sig-comm-build-2/sig-comm install`. **Pass:** `sudo sig-comm status` shows it is
+2. Install again: `sudo ~/sig-comm-build-2/sig-comm install`. **Pass:** `sig-comm status` shows it is
    still linked.
 3. Run `sudo sig-comm uninstall` and type `delete`. Then:
 
@@ -796,7 +823,12 @@ Rows: RS-9, Q-6. Tasks: 021 T017.
 Tasks: 028 T004.
 
 This creates a tag and a release on GitHub. Run `bash scripts/publish-release.sh v0.1.0-preview.1`, then
-follow [install.md](install.md) with the ZIP. macOS is likely to block it, because it is not notarized.
+follow [install.md](install.md).
+
+**Pass:** the checksum line ends in `OK`, and macOS does not block the programs.
+
+**Done 2026-12-29** with `v0.1.0-preview.1`: the checksum line ended in `OK`, and the downloaded programs
+installed without a macOS block.
 
 ## Part 7. Sign off
 
@@ -847,11 +879,11 @@ bash scripts/check-evidence.sh
 ## Results
 
 `Simulated only` means automated tests passed with a stand-in for Signal or the Mac. Test paths are under
-`crates/`.
+`crates/`. The test files named below passed again on 2026-12-30 (step 1).
 
 | Case | What | Result | Date | Owner | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| PF-2 | Build and tests on macOS and Linux, service on macOS (steps 3, 5) | Not run | - | - | - |
+| PF-2 | Build and tests on macOS and Linux, service on macOS (steps 3, 5) | Not run | - | - | macOS tests passed (step 1), Linux not run |
 | RS-1 | Starts at boot and stays (steps 5, 11) | Simulated only | 2026-12-24 | - | `cli/tests/installation.rs` |
 | RS-2 | Stays up without a network or a valid clock (steps 11, 26, 27) | Simulated only | 2026-12-24 | - | `daemon/tests/send_admission.rs`, `core/tests/clock.rs` |
 | RS-3 | Watchdog (step 44) | Simulated only | 2026-12-24 | - | `daemon/tests/watchdog.rs`, `core/tests/progress.rs` |

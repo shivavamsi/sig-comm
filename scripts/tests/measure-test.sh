@@ -2,7 +2,8 @@
 # Known values for the release measurements, and the reports that must not pass.
 set -eu
 cd "$(dirname "$0")/../.."
-temp=$(mktemp -d)
+# Named after TMPDIR because plain `mktemp -d` ignores it on macOS.
+temp=$(mktemp -d "${TMPDIR:-/tmp}/sig-comm.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
 
 fail() {

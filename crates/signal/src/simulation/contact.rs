@@ -325,8 +325,16 @@ impl SimulatedContact {
     /// # Panics
     /// When no session was started.
     pub fn writes_openly(&mut self, message: &Written) -> Vec<u8> {
+        self.sends_openly(1, |sent| message.encoded(sent))
+    }
+
+    /// Delivers what `content` gives for the time of sending, unsealed, as if from `device`.
+    ///
+    /// # Panics
+    /// When no session was started.
+    pub fn sends_openly(&mut self, device: u8, content: impl FnOnce(u64) -> Vec<u8>) -> Vec<u8> {
         let sent = self.milliseconds_now();
-        let (encrypted, identity) = self.encrypted(&message.encoded(sent));
+        let (encrypted, identity) = self.encrypted(&content(sent));
         let kind = match encrypted {
             CiphertextMessage::PreKeySignalMessage(_) => envelope::Type::PrekeyMessage,
             _ => envelope::Type::DoubleRatchet,
@@ -334,7 +342,7 @@ impl SimulatedContact {
         let content = encrypted.serialize().to_vec();
         let mut envelope = self.delivered(kind, content);
         envelope.source_service_id = Some(self.account.to_string());
-        envelope.source_device_id = Some(1);
+        envelope.source_device_id = Some(u32::from(device));
         envelope.client_timestamp = Some(sent);
         addressed(&mut envelope, identity, &self.conversation_name());
         envelope.encode_to_vec()

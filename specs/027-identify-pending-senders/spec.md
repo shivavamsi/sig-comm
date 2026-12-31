@@ -97,3 +97,5 @@ the safety number with Sam over a known channel. Exit without trusting either ac
   no display name without decrypting a stranger's message. The safety-number check must work
   with no name. A name cannot be promised for every request.
 - The administrator has a separate way to reach Sam. Without one, leave the request pending.
+- The entry for your own account is the exception: it is named as yours and has no safety number to
+  compare ([032](../032-note-to-self/spec.md)).

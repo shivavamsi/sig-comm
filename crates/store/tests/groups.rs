@@ -195,7 +195,7 @@ fn keeps_waiting_senders_and_groups_apart_and_within_one_limit() {
         let mut bytes = [0; 16];
         bytes[..2].copy_from_slice(&number.to_be_bytes());
         store
-            .note_pending(link, AccountId::from_bytes(bytes), at(1))
+            .note_pending(link, AccountId::from_bytes(bytes), None, at(1))
             .expect("noted");
     }
 

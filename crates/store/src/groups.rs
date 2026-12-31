@@ -307,7 +307,8 @@ impl Store {
         Ok(withdrawn)
     }
 
-    fn withdraw_chat(
+    /// Discards and counts what waits in `chat`, whoever wrote it.
+    pub(crate) fn withdraw_chat(
         &mut self,
         link: LinkNumber,
         chat: ChatId,
@@ -442,7 +443,7 @@ fn member_identity(
         .transpose()
 }
 
-fn groups_waiting(
+pub(crate) fn groups_waiting(
     transaction: &Transaction<'_>,
     link: LinkNumber,
 ) -> Result<Vec<PendingGroup>, StoreError> {

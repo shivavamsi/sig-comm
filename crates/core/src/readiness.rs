@@ -128,7 +128,7 @@ impl BlockReason {
                 "The data budget is smaller than the data in use and its reserve."
             }
             Self::DataUnavailable => "The data folder cannot be used.",
-            Self::NotLinked => "The daemon is not linked to a Signal account.",
+            Self::NotLinked => "This Mac is not linked to a Signal account.",
             Self::DeviceRemoved => "The phone removed this device from the Signal account.",
             Self::SignalVersionExpired => "Signal no longer accepts this version of sig-comm.",
             Self::DenialUnsaved => {
@@ -169,7 +169,10 @@ impl BlockReason {
             Self::DataUnavailable => {
                 "Check the data folder and the disk, then run `sudo sig-comm reload`."
             }
-            Self::NotLinked => "Link the daemon with `sudo sig-comm link`.",
+            Self::NotLinked => {
+                "Run `sudo sig-comm link`, then scan the code in Signal on your phone: Settings > \
+                 Linked devices."
+            }
             Self::DeviceRemoved => "Link it again with `sudo sig-comm link`.",
             Self::SignalVersionExpired => "Upgrade sig-comm, then restart the daemon.",
             Self::DenialUnsaved => {

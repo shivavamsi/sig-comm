@@ -91,6 +91,12 @@ fn integer(setting: &str, value: &Value) -> Result<i64, SettingsProblem> {
         .ok_or_else(|| problem(setting, Problem::WrongType))
 }
 
+fn boolean(setting: &str, value: &Value) -> Result<bool, SettingsProblem> {
+    value
+        .as_bool()
+        .ok_or_else(|| problem(setting, Problem::WrongType))
+}
+
 fn table<'value>(setting: &str, value: &'value Value) -> Result<&'value Table, SettingsProblem> {
     value
         .as_table()
@@ -110,12 +116,14 @@ fn app(name: &str, entry: &Value) -> Result<DeclaredApp, SettingsProblem> {
         name: name.to_owned(),
         user_id: None,
         chats: Vec::new(),
+        receive_own_messages: None,
     };
     for (field, value) in table(&path, entry)? {
         let setting = format!("{path}.{field}");
         match field.as_str() {
             "user_id" => app.user_id = Some(integer(&setting, value)?),
             "chats" => app.chats = names(&setting, value)?,
+            "receive_own_messages" => app.receive_own_messages = Some(boolean(&setting, value)?),
             _ => return Err(problem(&setting, Problem::Unknown)),
         }
     }

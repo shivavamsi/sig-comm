@@ -46,7 +46,7 @@ the way.
 - **FR-001**: An administrator MUST be able to rename an approved contact with one command.
 - **FR-002**: The rename MUST keep the approval, identity, suspension, sessions, chat assignments, waiting
   messages and queued sends.
-- **FR-003**: A name is 1 to 32 lowercase letters, digits or hyphens, and no contact may already have it.
+- **FR-003**: A name is 1 to 32 lowercase letters, digits, hyphens or underscores, and no contact may already have it.
 - **FR-004**: The rename MUST be refused while the settings file gives an app the old name without the new
   one, or cannot be read.
 - **FR-005**: The daemon MUST NOT write the settings file.

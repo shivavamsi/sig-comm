@@ -49,6 +49,23 @@ fn exit(output: &Output) -> i32 {
     output.status.code().expect("it exits")
 }
 
+/// What a chat printed, with `WHEN` in place of the time each accepted line was taken.
+fn without_send_times(output: &[u8]) -> String {
+    let line_of = |line: &str| {
+        let Some((start, typed)) = line.split_once(" me: ") else {
+            return format!("{line}\n");
+        };
+        let (chat, when) = start.split_once(' ').expect("a time");
+        let shape: String = when
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '0' } else { c })
+            .collect();
+        assert_eq!(shape, "0000-00-00 00:00:00", "{line}");
+        format!("{chat} WHEN me: {typed}\n")
+    };
+    text(output).lines().map(line_of).collect()
+}
+
 #[test]
 fn inbox_prints_what_waits_once_and_ends() {
     let daemon = Daemon::with_waiting(vec![
@@ -145,8 +162,10 @@ fn chat_sends_each_line_to_its_chat_until_quit() {
     assert_eq!(exit(&output), 0, "{}", text(&output.stderr));
     // The text that says /quit is only shown.
     assert_eq!(
-        text(&output.stdout),
-        "[alex] 2026-12-21 09:14:02 alex: /quit\nqueued s-1\nqueued s-2\n"
+        without_send_times(&output.stdout),
+        "[alex] 2026-12-21 09:14:02 alex: /quit\n\
+         [alex] WHEN me: one\nqueued s-1\n\
+         [alex] WHEN me: two\nqueued s-2\n"
     );
     let behaviour = daemon.behaviour();
     let sent: Vec<String> = behaviour
@@ -272,6 +291,18 @@ fn leaves_no_file_behind() {
 
     let left: Vec<_> = std::fs::read_dir(&home).expect("read").collect();
     assert_eq!(left.len(), 0, "{left:?}");
+}
+
+#[test]
+fn chat_shows_control_characters_of_a_typed_line_as_text() {
+    let daemon = Daemon::start(Behaviour::default());
+
+    let output = typed(&daemon, &["chat", "alex"], b"a\x1b[2Jb\r\n/quit\n");
+
+    assert_eq!(
+        without_send_times(&output.stdout),
+        "[alex] WHEN me: a\\u{1b}[2Jb\\u{d}\nqueued s-1\n"
+    );
 }
 
 #[test]

@@ -20,13 +20,13 @@ to an app. Assignment chooses which apps may listen. Both steps are required.
    5b0c9a52-0000-4000-8000-000000000001  1 message, last 12 s ago
    ```
 
-   If nobody appears, check `sudo sig-comm status` for a connected account, confirm the
+   If nobody appears, check `sig-comm status` for a connected account, confirm the
    recipient on the phone and ask for a fresh text. Already approved contacts appear in
-   `sudo sig-comm list` instead.
+   `sudo sig-comm list-contacts` instead.
 
 3. Replace the example ID below with the one from **your** pending list. Choose a short
    local name, also called an alias. Use `alex` for the terminal walkthrough or `sam` for
-   the app walkthrough. A name uses 1–32 lowercase letters, digits or hyphens.
+   the app walkthrough. A name uses 1–32 lowercase letters, digits, hyphens or underscores.
 
    ```sh
    sudo sig-comm trust contact 5b0c9a52-0000-4000-8000-000000000001 --as alex
@@ -36,7 +36,7 @@ to an app. Assignment chooses which apps may listen. Both steps are required.
    asks for confirmation. Compare the safety number with your contact over a separate
    trusted channel. The software allows first approval without this check. If you are unsure,
    cancel with Ctrl-C. Type `yes` only for the intended account.
-5. Look for `alex is trusted.` and confirm the alias with `sudo sig-comm list`. If it says
+5. Look for `alex is trusted.` and confirm the alias with `sudo sig-comm list-contacts`. If it says
    `suspended`, [verify the new identity](#when-an-identity-changes) before continuing.
 
 Approval is immediate. [Assign the chat to an app](#give-a-chat-to-an-app) and open a listener before asking for
@@ -44,8 +44,8 @@ the next message. Earlier texts will never appear in the app.
 
 ### How do I know which ID is Sam's?
 
-`pending` shows the account ID, message count and time since the last message. It shows no
-message text or name. The key to a sender's profile is inside their message, which sig-comm
+`pending` shows the account ID, message count, time since the last message and, when the sender shares
+it, their phone number. It shows no message text or name. The key to a sender's profile is inside their message, which sig-comm
 does not open before approval. You can look for the message request in Signal on the linked account's
 **phone**. Anyone can choose that display name. Check the safety number to confirm the sender.
 
@@ -66,6 +66,12 @@ does not open before approval. You can look for the message request in Signal on
    If a digit differs or you cannot check, approve nobody. Approving the request on the phone
    and granting access to a sig-comm app are separate decisions.
 
+A number is marked `(last checked message)`. It comes from the certificate Signal's server signs for the
+sender, never from message text. `number not shared or unavailable` means the last message looked at
+carried none: Signal hides numbers by default, and you cannot tell from this which setting the sender
+chose. Usernames cannot be shown. A number helps you recognize someone; compare the safety number before
+you trust them.
+
 ### Can I use a phone number?
 
 Use the account ID from `pending`. sig-comm cannot approve someone by phone number.
@@ -73,9 +79,29 @@ If you supply a number in international format (`+`, country code and digits), t
 explains how to use `pending`. Your shell may keep the number in its history.
 Signal lets people [hide their phone number](https://support.signal.org/hc/en-us/articles/6712070553754-Phone-Number-Privacy-and-Usernames).
 
+## Note to Self
+
+Signal's Note to Self is your account's chat with itself. Approve it to use your own notes from an app or
+the terminal.
+
+1. Write any note on your phone or another linked device.
+2. `sudo sig-comm pending` lists it as `your own account (Note to Self)`. The text of that note is dropped.
+3. `sudo sig-comm trust contact <account ID> --as notes`, with the ID shown. There is no safety number,
+   because both ends are your account.
+4. [Give `notes` to an app](#give-a-chat-to-an-app), such as `terminal`, and reload.
+5. Turn disappearing messages off in Note to Self and write a new note. Until that note arrives, sending
+   to `notes` is refused with `timer_unknown`.
+
+Apps with `notes` then get what you write there, unless their `receive_own_messages` is `false`. What they
+send appears in Note to Self and never comes back to them. Anyone who can write on your account, from the
+phone or any linked device, can give text to those apps.
+
+`sudo sig-comm untrust notes` removes this chat only. Your other chats and groups are not touched.
+Linking again needs a new approval.
+
 ## Review and remove
 
-- `sudo sig-comm list` shows each contact, their account ID and whether they are suspended.
+- `sudo sig-comm list-contacts` shows each contact, their account ID and whether they are suspended.
 - To revoke Alex's access, run `sudo sig-comm untrust alex`. This immediately discards waiting
   messages and stops pending sends for Alex. Remove `alex` from every `chats` list before
   the next reload. A new message from Alex will appear in `pending`. Revoking access does
@@ -155,8 +181,8 @@ for counters and storage warnings.
 Each Signal account has an identity key, and the safety number is made from it. The key changes when the
 person reinstalls Signal or moves to a new phone. It also changes when someone else takes over their account.
 
-sig-comm then suspends the contact and drops what they write. `list` shows the suspension. A group member who
-is not a contact is suspended the same way and is verified by account ID, as `list` shows it. To resume:
+sig-comm then suspends the contact and drops what they write. `list-contacts` shows the suspension. A group member who
+is not a contact is suspended the same way and is verified by account ID, as `list-groups` shows it. To resume:
 
 1. Run `sudo sig-comm verify alex`, replacing `alex` with the suspended contact's alias.
 2. Compare the safety number with the one on your contact's phone, in person or in a call. Do not compare it
@@ -182,4 +208,4 @@ are.
 - 60 messages from strangers are looked at in any minute. The rest are dropped without being listed.
 - When storage is full, strangers are dropped without being listed and approvals are refused.
 
-If a suspension cannot be saved, sig-comm handles no messages until it can. `sudo sig-comm status` says so.
+If a suspension cannot be saved, sig-comm handles no messages until it can. `sig-comm status` says so.

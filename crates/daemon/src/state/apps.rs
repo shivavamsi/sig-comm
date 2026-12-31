@@ -29,6 +29,7 @@ use sig_comm_platform::random::random_bytes;
 use sig_comm_store::{LinkRecord, Owner, Store, StoreError, WaitingText};
 use tokio::sync::{oneshot, watch};
 
+use super::delivering::Line;
 use super::{Condition, DaemonState, Operation};
 use crate::log_files::record;
 
@@ -66,6 +67,9 @@ pub struct Admitted {
     pub identity: AccountIdentity,
     pub scope: ScopeId,
     pub chats: Vec<(ChatId, AssignmentId)>,
+    /// Set while the app is given its owner's texts: how often it has been told to take none, so
+    /// that a line chosen before that is not written after it.
+    pub own_messages: Option<u64>,
 }
 
 /// What a connection was opened as. It ends once the directory no longer holds it.
@@ -97,7 +101,7 @@ pub struct Welcome {
 }
 
 /// How far a connection has come, and the next line it is to be written.
-pub type Delivered = (Replay, Option<Vec<u8>>);
+pub type Delivered = (Replay, Option<Line>);
 
 #[derive(Debug)]
 pub enum AppCommand {
@@ -234,6 +238,32 @@ fn trusted_chats(store: &Store, link: LinkNumber) -> Result<Vec<(Name, ChatId)>,
         .into_iter()
         .map(|group| (group.name, group.id.chat()));
     Ok(contacts.chain(groups).collect())
+}
+
+/// Takes back the owner's texts that wait for apps that are no longer given them, and returns how
+/// many there were.
+pub(super) fn retire_own_messages(
+    store: &mut Store,
+    link: Option<&LinkRecord>,
+    settings: &Settings,
+    routes: &Routes,
+    now: SystemTime,
+) -> Result<u64, BlockReason> {
+    let Some(link) = link else {
+        return Ok(0);
+    };
+    let without: Vec<AssignmentId> = routes
+        .assignments
+        .iter()
+        .filter(|assignment| !settings.gives_own_messages(&assignment.app))
+        .map(|assignment| assignment.id)
+        .collect();
+    if without.is_empty() {
+        return Ok(0);
+    }
+    store
+        .withdraw_own(link.number, link.credentials.account, &without, now)
+        .map_err(|_cause| BlockReason::DataUnavailable)
 }
 
 /// Saves the assignments of `link`: the one step of a change that may still refuse it.
@@ -378,6 +408,12 @@ impl DaemonState {
             self.admitted = Vec::new();
         }
         self.account_names = account_names;
+        for app in settings.apps() {
+            if !settings.gives_own_messages(app.name()) {
+                let told = self.own_disabled.entry(app.name().clone()).or_default();
+                *told = told.saturating_add(1);
+            }
+        }
         self.held_apps.clear();
         self.warnings.record_app_queue_full(false);
         self.admit_to_run_folder();
@@ -488,6 +524,11 @@ impl DaemonState {
         self.directory.send_replace(Arc::new(directory));
     }
 
+    fn gives_own_messages(&self, app: &Name) -> bool {
+        self.settings()
+            .is_some_and(|settings| settings.gives_own_messages(app))
+    }
+
     fn admitted_app(&self, app: &App) -> Option<Admitted> {
         let binding = self.routes.binding(app.name())?;
         let (_, account_name) = self
@@ -508,6 +549,9 @@ impl DaemonState {
             identity: binding.identity,
             scope: binding.scope.clone(),
             chats,
+            own_messages: self
+                .gives_own_messages(app.name())
+                .then(|| self.own_disabled.get(app.name()).copied().unwrap_or(0)),
         })
     }
 

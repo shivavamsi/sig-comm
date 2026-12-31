@@ -25,7 +25,8 @@ use sig_comm_core::installation::{FoundAccount, System};
 use sig_comm_core::layout::{InstallPaths, Layout};
 use sig_comm_platform::private_files::effective_user_id;
 
-pub const ANSWER: &str = "sig-comm is blocked.\n- Not linked.\n  Next: run `sudo sig-comm link`.\n";
+pub const ANSWER: &str = "sig-comm is not ready to send or receive messages.\n- Not linked.\n  \
+                          Next: run `sudo sig-comm link`.\n";
 
 /// A program being started holds a copy of every open file for a moment, and so may still hold the
 /// lock another test's command has let go of. Commands run together; a program starts alone.

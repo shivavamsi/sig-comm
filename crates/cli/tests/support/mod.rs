@@ -37,6 +37,7 @@ pub fn message(event: &str, chat: &str, text: &str) -> Notification {
         sent_at_ms: Some(SENT_AT_MS),
         received_at_ms: SENT_AT_MS,
         delayed: false,
+        is_own: false,
     })
 }
 

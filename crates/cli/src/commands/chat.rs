@@ -1,6 +1,8 @@
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::mem;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
+use std::time::SystemTime;
 
 use sig_comm_contract::request::Request;
 use sig_comm_contract::response::Accepted;
@@ -8,10 +10,51 @@ use sig_comm_core::name::Name;
 use sig_comm_core::safe_text::printable;
 
 use crate::commands::send::LONGEST_TEXT_BYTES;
+use crate::display;
 use crate::messaging_session::{Arrived, Failure, Next, Session, Typed};
 
 /// Ends the chat when typed. A received text that says it is only shown.
 const QUIT: &str = "/quit";
+/// Goes to the start of the row and erases it.
+const CLEAR_ROW: &[u8] = b"\r\x1b[K";
+
+/// The output of a chat in a terminal, where a line may be half typed. Each text starts on a
+/// cleared row, and once it is flushed the system is asked to show that line again. The line
+/// itself never comes to this program.
+#[derive(Debug)]
+pub struct AboveTyping<Output, ShowAgain> {
+    output: Output,
+    show_typed_line_again: ShowAgain,
+    has_unflushed_text: bool,
+}
+
+impl<Output: Write, ShowAgain: FnMut()> AboveTyping<Output, ShowAgain> {
+    pub const fn new(output: Output, show_typed_line_again: ShowAgain) -> Self {
+        Self {
+            output,
+            show_typed_line_again,
+            has_unflushed_text: false,
+        }
+    }
+}
+
+impl<Output: Write, ShowAgain: FnMut()> Write for AboveTyping<Output, ShowAgain> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if !self.has_unflushed_text {
+            self.output.write_all(CLEAR_ROW)?;
+            self.has_unflushed_text = true;
+        }
+        self.output.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.output.flush()?;
+        if mem::take(&mut self.has_unflushed_text) {
+            (self.show_typed_line_again)();
+        }
+        Ok(())
+    }
+}
 
 fn typed_line(input: &mut impl BufRead) -> Typed {
     let mut line = Vec::new();
@@ -81,10 +124,19 @@ pub fn run(
         };
         if let Some(why) = refusal {
             is_all_sent = false;
-            writeln!(errors, "Not sent: {why}").map_err(|_cause| Failure::Output)?;
+            writeln!(errors, "Not sent: {why}")
+                .and_then(|()| errors.flush())
+                .map_err(|_cause| Failure::Output)?;
         }
     }
     is_all_sent.then_some(()).ok_or(Failure::NotAllSent)
+}
+
+/// The date and time of day now, as a received text is stamped.
+fn now() -> String {
+    let since_1970 = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let milliseconds = since_1970.map_or(0, |since| since.as_millis());
+    display::local_time(u64::try_from(milliseconds).unwrap_or(u64::MAX))
 }
 
 /// Sends one line. The reason comes back when the daemon refuses it.
@@ -96,10 +148,14 @@ fn send(
 ) -> Result<Option<&'static str>, Failure> {
     let request = session.send_request(chat, line)?;
     match session.ask::<Accepted>(Request::Send(request)) {
-        Ok(accepted) => writeln!(output, "queued {}", printable(&accepted.send_id))
-            .and_then(|()| output.flush())
-            .map(|()| None)
-            .map_err(|_cause| Failure::Output),
+        Ok(accepted) => {
+            let own = display::line(&chat.to_string(), &now(), "me", line);
+            let send_id = printable(&accepted.send_id);
+            writeln!(output, "{own}\nqueued {send_id}")
+                .and_then(|()| output.flush())
+                .map(|()| None)
+                .map_err(|_cause| Failure::Output)
+        }
         Err(Failure::Refused(refusal)) => Ok(Some(refusal.reason())),
         Err(Failure::Closed) => Err(Failure::Unknown),
         Err(other) => Err(other),

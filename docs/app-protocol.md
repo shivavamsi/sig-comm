@@ -66,7 +66,7 @@ account or removal and re-addition of the app.
 | --- | --- |
 | `scope_id` | 1 to 64 visible ASCII characters, as `hello` returned it |
 | `client_id` | 1 to 128 visible ASCII characters, without spaces |
-| `chat` | One alias of 1 to 32 lowercase letters, digits or hyphens |
+| `chat` | One alias of 1 to 32 lowercase letters, digits, hyphens or underscores |
 | `text` | 1 to 10,240 bytes after formatting, in at most five parts |
 | `format` | `plain` (default) or `markdown` |
 | `quote_id` | The `event_id` of a message of the same chat that is not yet acknowledged |
@@ -129,7 +129,7 @@ left.
 
 | Method | Fields | Needs `ack` |
 | --- | --- | --- |
-| `message` | `event_id`, `chat_kind`, `chat_id`, `chat`, `sender_id`, `sender_alias`, `text`, `sent_at_ms`, `received_at_ms`, `delayed` | Yes |
+| `message` | `event_id`, `chat_kind`, `chat_id`, `chat`, `sender_id`, `sender_alias`, `text`, `sent_at_ms`, `received_at_ms`, `delayed`, `is_own` | Yes |
 | `delivery` | `event_id`, `send_id`, `client_id`, `outcome`, `reason`, `confirmed_parts`, `total_parts`, `accepted_members`, `total_members` | Yes |
 | `health` | `health` | No |
 | `replay_end` | None | No |
@@ -138,7 +138,8 @@ Every field is always there. `sender_alias`, `sent_at_ms`, `reason`, `accepted_m
 `total_members` may be `null`.
 
 ```jsonl
-{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-7f3a2b1c9d8e4f5a6b7c8d9e0f1a2b3c","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"alex","sender_id":"5b0c9a52-0000-4000-8000-000000000001","sender_alias":"alex","text":"Is the build done?","sent_at_ms":1798000000000,"received_at_ms":1798000000450,"delayed":false}}
+{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-7f3a2b1c9d8e4f5a6b7c8d9e0f1a2b3c","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"alex","sender_id":"5b0c9a52-0000-4000-8000-000000000001","sender_alias":"alex","text":"Is the build done?","sent_at_ms":1798000000000,"received_at_ms":1798000000450,"delayed":false,"is_own":false}}
+{"jsonrpc":"2.0","method":"message","params":{"event_id":"e-00000000000000000000000000000001","chat_kind":"direct","chat_id":"5b0c9a52-0000-4000-8000-000000000001","chat":"alex","sender_id":"5b0c9a52-0000-4000-8000-000000000002","sender_alias":null,"text":"I will check this evening.","sent_at_ms":1798678800000,"received_at_ms":1798678800100,"delayed":false,"is_own":true}}
 {"jsonrpc":"2.0","method":"delivery","params":{"event_id":"e-1d2c3b4a5f6e4d8c9b0a1f2e3d4c5b6a","send_id":"s-91c2d3e4f5a64b7c8d9e0f1a2b3c4d5e","client_id":"reply-1","outcome":"sent","reason":null,"confirmed_parts":1,"total_parts":1,"accepted_members":null,"total_members":null}}
 {"jsonrpc":"2.0","method":"replay_end","params":{}}
 ```
@@ -148,6 +149,14 @@ Every field is always there. `sender_alias`, `sent_at_ms`, `reason`, `accepted_m
 - `sender_id` is the account that Signal authenticated. A name quoted in the text is not the sender. In a
   group, `sender_alias` is `null` for a member who is not a trusted contact. Being heard in a group gives
   that member no direct chat.
+- `is_own` is `true` for a text you wrote on your phone or another linked device. `chat` and `chat_id` then
+  name the chat you wrote in, `sender_id` is your own account and `sender_alias` is `null`. It says who
+  wrote the text, not that the text is safe to act on. An app that replies must skip these.
+- What an app sends through sig-comm never comes back as a message, to that app or to any other.
+- `receive_own_messages = false` in an app's settings keeps your texts from that app. A reload that sets it
+  discards and counts those still waiting for the app. If one is half written, sig-comm closes the
+  connection: drop the incomplete line and reconnect. A line already written cannot be taken back. Turning
+  the setting on again brings nothing back.
 - The daemon recalculates `delayed` on each delivery. It is true if the sender time is missing,
   either timestamp is in the future or more than five minutes old, or the Mac's clock is
   uncertain. The sender controls `sent_at_ms`. A false flag cannot prove freshness.
@@ -243,6 +252,7 @@ of the 30 attempts however many members there are.
 
 ## Duties of an app
 
+- Never answer a message with `is_own: true` on its own. Acknowledge it like any other.
 - Save an event before acknowledging it. Events can come again, so know an `event_id` you have seen before
   acting on it.
 - Send a quoting reply before acknowledging the message it quotes.

@@ -1,6 +1,6 @@
 //! Everything the state thread owns: the settings in force, the data and the warnings.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -194,6 +194,8 @@ pub struct DaemonState {
     directory: watch::Sender<Arc<apps::Directory>>,
     /// Apps with a message waiting at Signal for want of room.
     held_apps: BTreeSet<Name>,
+    /// How often each app has been told to take none of its owner's texts.
+    own_disabled: BTreeMap<Name, u64>,
     connection: Connection,
     /// Since when the connection has been there, or been gone.
     connected_since: SystemTime,
@@ -268,6 +270,7 @@ impl DaemonState {
             account_names: Vec::new(),
             directory: watch::Sender::default(),
             held_apps: BTreeSet::new(),
+            own_disabled: BTreeMap::new(),
             connection: Connection::Waiting,
             connected_since: started_at,
             lost_at: Some(awake),
@@ -399,6 +402,7 @@ impl DaemonState {
         let is_accepted = |removed: &[RemovedApp]| removed.is_empty() || removed == accepted;
         let unconfirmed = |apps| Ok(Reloaded::Unconfirmed(Removal { apps }));
         let now = self.signal_now();
+        let retired;
         let planned = match &mut self.operation {
             Operation::Running {
                 settings: in_force,
@@ -424,6 +428,14 @@ impl DaemonState {
                     let _restored = store.set_budget(previous);
                     return Err(refused);
                 }
+                // Gone before the new setting is in force, so that no later one brings them back.
+                let routes = &planned.plan.routes;
+                let now = self.clock.now();
+                let link = link.as_ref();
+                retired = apps::retire_own_messages(store, link, &settings, routes, now)
+                    .inspect_err(|_refused| {
+                        let _restored = store.set_budget(previous);
+                    })?;
                 *in_force = settings;
                 planned
             }
@@ -453,6 +465,9 @@ impl DaemonState {
                 if !is_accepted(&planned.removed) {
                     return unconfirmed(planned.removed);
                 }
+                let (link_now, routes) = (link.as_ref(), &planned.plan.routes);
+                let now = self.clock.now();
+                retired = apps::retire_own_messages(&mut store, link_now, &settings, routes, now)?;
                 self.operation = Operation::Running {
                     settings,
                     store,
@@ -461,7 +476,9 @@ impl DaemonState {
                 planned
             }
         };
-        Ok(Reloaded::Done(self.install_routes(planned)?))
+        let mut withdrawn = self.install_routes(planned)?;
+        withdrawn.discarded_messages = withdrawn.discarded_messages.saturating_add(retired);
+        Ok(Reloaded::Done(withdrawn))
     }
 
     /// Takes up the delay and the trusted time that were saved.

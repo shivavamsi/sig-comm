@@ -1,4 +1,5 @@
 use sig_comm_core::host::Account;
+use sig_comm_core::name::Name;
 use sig_comm_core::settings::{DeclaredApp, DeclaredSettings, Problem, Settings, SettingsProblem};
 
 fn ordinary(_user_id: u32) -> Account {
@@ -10,6 +11,7 @@ fn app(name: &str, user_id: i64, chats: &[&str]) -> DeclaredApp {
         name: name.to_owned(),
         user_id: Some(user_id),
         chats: chats.iter().map(|chat| (*chat).to_owned()).collect(),
+        receive_own_messages: None,
     }
 }
 
@@ -92,6 +94,23 @@ fn keeps_the_declared_apps() {
 }
 
 #[test]
+fn gives_each_app_the_owners_texts_unless_it_is_told_otherwise() {
+    let mut declared = with_apps(vec![
+        app("agent", 502, &["alex"]),
+        app("terminal", 503, &["alex"]),
+        app("notes", 504, &[]),
+    ]);
+    declared.apps[0].receive_own_messages = Some(false);
+    declared.apps[2].receive_own_messages = Some(true);
+    let settings = Settings::check(&declared, ordinary).expect("valid");
+
+    let gives = |name: &str| settings.gives_own_messages(&Name::parse(name).expect("a name"));
+    assert!(!gives("agent"));
+    assert!(gives("terminal") && gives("notes"));
+    assert!(!gives("nobody"), "an app there is none of is given nothing");
+}
+
+#[test]
 fn accepts_sixteen_apps_and_refuses_a_seventeenth() {
     let apps = |count: i64| {
         with_apps(
@@ -105,11 +124,12 @@ fn accepts_sixteen_apps_and_refuses_a_seventeenth() {
 }
 
 #[test]
-fn refuses_names_outside_one_to_thirty_two_lowercase_letters_digits_and_hyphens() {
+fn refuses_names_outside_one_to_thirty_two_lowercase_letters_digits_hyphens_and_underscores() {
     let longest = "a".repeat(32);
     assert!(Settings::check(&with_apps(vec![app(&longest, 600, &[&longest])]), ordinary).is_ok());
+    assert!(Settings::check(&with_apps(vec![app("my_app", 600, &["sam_r"])]), ordinary).is_ok());
     let too_long = "a".repeat(33);
-    for name in ["", "Agent", "a_b", "a b", "é", too_long.as_str()] {
+    for name in ["", "Agent", "a.b", "a b", "é", too_long.as_str()] {
         let app_name = with_apps(vec![app(name, 600, &[])]);
         assert_eq!(refusal(&app_name).problem, Problem::BadName, "app {name:?}");
         let chat_name = with_apps(vec![app("agent", 600, &[name])]);

@@ -55,10 +55,10 @@ A reply goes to every member. The result reports how many members Signal accepte
 | You remove a member from your contacts | What they write stops reaching apps, and sending pauses | The same. They stay in the group and read what is sent |
 | A member's identity changes | What they write is dropped, and nothing is sent to any group they are in | Compare the safety number in person or in a call, then run `sudo sig-comm verify <name or account ID>` |
 | Someone turns on disappearing messages | Nothing is delivered or sent | Turn them off in Signal |
-| The account is removed from the group | `list` shows `left` | Run `sudo sig-comm untrust crew` |
+| The account is removed from the group | `list-groups` shows `left` | Run `sudo sig-comm untrust crew` |
 
-`sudo sig-comm list` shows which groups are paused and which members are suspended. Cancelled sends are not
-sent again.
+`sudo sig-comm list-groups` shows which groups are paused, and suspended members who are not contacts.
+`sudo sig-comm list-contacts` shows suspended contacts. Cancelled sends are not sent again.
 
 ## Remove a group
 

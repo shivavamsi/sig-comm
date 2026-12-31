@@ -1,8 +1,9 @@
 # Specification index
 
-M1 through M4 and the follow-up features are implemented. Use this index to find requirements,
-contracts and implementation decisions. The [validation guide](../docs/validation.md) records the
-release checks and any outstanding evidence. Task checklists retain their original results.
+M1 through M4 and specs 026 to 028 are implemented. Specs 029 to 033 are drafts.
+Use this index to find requirements, contracts and implementation decisions.
+The [validation guide](../docs/validation.md) records the release checks and any outstanding evidence.
+Task checklists retain their original results.
 
 Requirement IDs refer to the [requirements baseline](../docs/requirements.md). Each ID has one
 owning specification.
@@ -77,6 +78,18 @@ section 10 is recorded.
 | [028-publish-releases](028-publish-releases/spec.md) | Tag the verified commit and publish the Mac build and checksums as GitHub Release assets. | 021, 022, 023 | Extends distribution for 021 and 022 |
 
 Specs 026 to 028 add contact renaming, pending-sender inspection and release publishing.
+
+## From first-use feedback (drafts)
+
+Listed in the order to build them.
+
+| Spec | Outcome | Depends on | Covers |
+| --- | --- | --- | --- |
+| [033-clarify-status-and-lists](033-clarify-status-and-lists/spec.md) | List contacts and groups separately, and word the restart count and the phone advice clearly. | 009, 019 | Extends 009, 019 and the account guide |
+| [031-improve-terminal-chat](031-improve-terminal-chat/spec.md) | Show typed text again after a message arrives, and show who wrote each line. | 020 | Extends 020 |
+| [030-show-own-messages](030-show-own-messages/spec.md) | Show and deliver the texts you send from other devices. | 015, 020 | Changes IN-1, IN-4, IN-5 and IN-6 |
+| [032-note-to-self](032-note-to-self/spec.md) | Let Note to Self be approved and assigned like a chat. | 009, 030 | Extends 009 and 030 |
+| [029-show-sender-number](029-show-sender-number/spec.md) | Show a pending sender's number when they share it. | 009, 027 | Changes TR-7 |
 
 ## Design records
 

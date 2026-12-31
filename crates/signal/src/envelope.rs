@@ -12,6 +12,7 @@ use sig_comm_core::account::DeviceId;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::limits::MAXIMUM_ENVELOPE_BYTES;
 use sig_comm_core::link::AccountId;
+use sig_comm_core::phone_number::PhoneNumber;
 use sig_comm_core::trust::IDENTITY_BYTES;
 
 use crate::proto::{Envelope, envelope};
@@ -63,6 +64,8 @@ pub struct FromDevice {
     pub form: Form,
     /// Still encrypted, except for a request to send again.
     pub content: Vec<u8>,
+    /// Only from the certificate Signal's server signed, and only when the sender shares it.
+    pub phone_number: Option<PhoneNumber>,
 }
 
 /// The content is never shown, not even encrypted.
@@ -190,6 +193,7 @@ fn unsealed(envelope: &Envelope, form: Form) -> Origin {
             device: DeviceId::new(device)?,
             form,
             content,
+            phone_number: None,
         })
     };
     from().map_or(Origin::Unidentified, Origin::Message)
@@ -231,5 +235,6 @@ fn sealed(
         device: DeviceId::new(device)?,
         form,
         content: message.contents().ok()?.to_vec(),
+        phone_number: certificate.sender_e164().ok()?.and_then(PhoneNumber::parse),
     })
 }

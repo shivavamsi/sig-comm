@@ -335,3 +335,132 @@ fn serves_each_app_of_ones_own_login_its_own_chats() {
     assert_eq!(own, ["agent", "terminal"]);
     assert_eq!(status.facts.totals, None);
 }
+
+/// Both apps have alex.
+const BOTH_APPS_ON_ALEX: &str = r#"
+[apps.agent]
+user_id = 502
+chats = ["alex"]
+
+[apps.terminal]
+user_id = 503
+chats = ["alex"]
+"#;
+
+fn without_own_for_agent() -> String {
+    BOTH_APPS_ON_ALEX.replace(
+        "user_id = 502\n",
+        "user_id = 502\nreceive_own_messages = false\n",
+    )
+}
+
+fn accepted(receiving: &Receiving, settings: &str) -> Answer {
+    receiving.base.write_settings(settings);
+    asks(&receiving.base, &receiving.host, &Request::Reload {}).1
+}
+
+/// A text of the owner's waits for each of the two apps.
+fn owners_text_waits_for_both(receiving: &mut Receiving, text: &str) {
+    let mut phone = receiving.phone();
+    let agent = receiving.introduced(AGENT, "agent", None);
+    let terminal = receiving.introduced(TERMINAL, "terminal", None);
+    receiving.owner_writes(&mut phone, ALEX, &Written::text(text));
+    drop((agent, terminal));
+}
+
+#[test]
+fn takes_the_owners_waiting_texts_from_an_app_that_is_told_to_take_none() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    owners_text_waits_for_both(&mut receiving, "mine");
+    receiving.leave_for_agent("theirs");
+
+    let answer = accepted(&receiving, &without_own_for_agent());
+
+    assert_eq!(answer, discarding(1));
+    assert_eq!(receiving.discarded().get("withdrawn"), Some(&1));
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), ["theirs"]);
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(terminal.replayed(), ["mine"]);
+    drop((agent, terminal));
+
+    // Turning it on again brings nothing back.
+    let again = accepted(&receiving, BOTH_APPS_ON_ALEX);
+    assert!(matches!(again, Answer::Ok { .. }), "{again:?}");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), ["theirs"]);
+}
+
+#[test]
+fn keeps_the_owners_waiting_texts_when_a_reload_is_refused() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    owners_text_waits_for_both(&mut receiving, "mine");
+    let refused = format!("{}shell = \"sh\"\n", without_own_for_agent());
+
+    let answer = accepted(&receiving, &refused);
+
+    assert!(matches!(answer, Answer::Refused { .. }), "{answer:?}");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), ["mine"]);
+}
+
+#[test]
+fn takes_the_owners_waiting_texts_at_start_from_an_app_told_meanwhile() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    owners_text_waits_for_both(&mut receiving, "mine");
+    receiving.stop();
+    receiving.base.write_settings(&without_own_for_agent());
+
+    receiving.restart();
+
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    assert_eq!(receiving.discarded().get("withdrawn"), Some(&1));
+}
+
+/// Writes a text far longer than a socket takes at once, and waits until the agent, which does
+/// not read on, has the start of its line.
+fn owners_long_text_half_written(receiving: &mut Receiving) -> App {
+    // So that the app is not given up for not reading.
+    receiving.limits.stall_time = Duration::from_secs(120);
+    receiving.restart();
+    let mut phone = receiving.phone();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    let long = "x".repeat(60_000);
+    receiving.owner_writes(&mut phone, ALEX, &Written::text(&long));
+    agent.receive_some();
+    agent
+}
+
+#[test]
+fn cuts_off_a_half_written_text_of_the_owners_before_a_reload_ends() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut agent = owners_long_text_half_written(&mut receiving);
+
+    assert_eq!(
+        accepted(&receiving, &without_own_for_agent()),
+        discarding(1)
+    );
+
+    assert_eq!(agent.next_bytes(), None, "the line was not finished");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+}
+
+#[test]
+fn does_not_finish_the_line_when_the_setting_is_turned_off_and_on_again_at_once() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut agent = owners_long_text_half_written(&mut receiving);
+
+    assert_eq!(
+        accepted(&receiving, &without_own_for_agent()),
+        discarding(1)
+    );
+    let again = accepted(&receiving, BOTH_APPS_ON_ALEX);
+    assert!(matches!(again, Answer::Ok { .. }), "{again:?}");
+
+    assert_eq!(agent.next_bytes(), None, "the line was not finished");
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+}

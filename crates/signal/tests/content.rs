@@ -6,8 +6,10 @@ use sig_comm_core::chat_timer::ChatTimer;
 use sig_comm_core::group::GroupKey;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::text_message::TextMessage;
-use sig_comm_signal::content::{GroupContext, Writer, pad, read, unpad};
-use sig_comm_signal::simulation::messages::{Carried, Flag, Other, Written, other, sent_by_phone};
+use sig_comm_signal::content::{GroupContext, Reading, SentCopy, Writer, pad, read, unpad};
+use sig_comm_signal::simulation::messages::{
+    Carried, Flag, Odd, Other, Written, odd_copy_by_phone, other, sent_by_phone,
+};
 
 const SENT: u64 = 1_798_000_000_000;
 const SAM: AccountId = AccountId::from_bytes([0x5a; 16]);
@@ -237,29 +239,99 @@ fn takes_receipts_typing_and_protocol_housekeeping_for_control() {
     }
 }
 
-#[test]
-fn learns_only_the_timer_from_what_the_accounts_phone_sent() {
-    let from_phone = |plaintext: &[u8]| read(plaintext, Some(SENT), Writer::OurDevice).meaning;
-    let echo = sent_by_phone(SAM, &Written::text("on my way"), SENT);
+fn from_own_device(plaintext: &[u8]) -> Reading {
+    read(plaintext, Some(SENT), Writer::OurDevice)
+}
 
+const fn copy_to(to: Option<AccountId>) -> SentCopy {
+    SentCopy {
+        to,
+        milliseconds: Some(SENT),
+    }
+}
+
+#[test]
+fn reads_what_the_accounts_phone_sent_as_it_reads_a_text() {
+    let reading = from_own_device(&sent_by_phone(SAM, &Written::text("on my way"), SENT));
+
+    assert_eq!(reading.meaning, text("on my way"));
+    assert_eq!(reading.sent_copy, Some(copy_to(Some(SAM))));
+    assert_eq!(reading.group, None);
+    // Neither what was written nor to whom shows by accident.
+    let shown = format!("{reading:?}");
+    assert!(
+        !shown.contains("on my way") && !shown.contains("90, 90"),
+        "{shown}"
+    );
+
+    for (written, expected) in [
+        (
+            Written::text("a caption").with(Carried::File),
+            discarded(DiscardReason::Unsupported),
+        ),
+        (
+            Written::text("gone soon").timer(60, 2),
+            Meaning::Discard {
+                reason: DiscardReason::Disappearing,
+                timer: Some(timer(60, 2)),
+            },
+        ),
+        (
+            Written::empty().flagged(Flag::TimerUpdate).timer(60, 4),
+            Meaning::Control {
+                timer: Some(timer(60, 4)),
+            },
+        ),
+    ] {
+        let reading = from_own_device(&sent_by_phone(SAM, &written, SENT));
+        assert_eq!(reading.meaning, expected);
+    }
+}
+
+#[test]
+fn names_no_chat_partner_for_what_the_phone_wrote_in_a_group() {
+    let written = Written::text("hi").in_group(FAMILY, 4);
+    let copy = odd_copy_by_phone(Odd::Unaddressed, SAM, &written, SENT);
+
+    let reading = from_own_device(&copy);
+
+    assert!(matches!(reading.meaning, Meaning::Text { .. }));
+    assert_eq!(reading.group.map(|group| group.key), Some(FAMILY));
+    assert_eq!(reading.sent_copy, Some(copy_to(None)));
+}
+
+#[test]
+fn takes_no_text_from_a_copy_that_is_not_of_a_message_to_a_chat() {
+    let written = Written::text("on my way");
+    for odd in [Odd::RecipientUpdate, Odd::ToPhoneNumber, Odd::Unaddressed] {
+        let reading = from_own_device(&odd_copy_by_phone(odd, SAM, &written, SENT));
+        assert_eq!(reading.meaning, NOTHING, "{odd:?}");
+        assert_eq!(reading.sent_copy, None, "{odd:?}");
+    }
+    // Two times that disagree give no text, and the chat's timer is still learned.
+    let reading = from_own_device(&odd_copy_by_phone(Odd::AnotherTime, SAM, &written, SENT));
     assert_eq!(
-        from_phone(&echo),
-        Meaning::SentByUs {
-            to: SAM,
-            timer: Some(timer(0, 1)),
+        reading.meaning,
+        Meaning::Control {
+            timer: Some(timer(0, 1))
         }
     );
-    let to_group = sent_by_phone(SAM, &Written::text("hi").in_group(FAMILY, 4), SENT);
-    assert_eq!(from_phone(&to_group), NOTHING);
-    let reading = read(&to_group, Some(SENT), Writer::OurDevice);
-    assert_eq!(reading.group.map(|group| group.key), Some(FAMILY));
-    assert_eq!(from_phone(&other(Other::SyncedContacts)), NOTHING);
-    // A message the account wrote to itself creates nothing either.
-    let to_self = Written::text("note").encoded(SENT);
-    assert_eq!(from_phone(&to_self), NOTHING);
+    assert_eq!(
+        reading.sent_copy,
+        Some(SentCopy {
+            to: Some(SAM),
+            milliseconds: None
+        })
+    );
+    // A text sent as if to us by our own device is housekeeping, and so is what else it syncs.
+    for plaintext in [written.encoded(SENT), other(Other::SyncedContacts)] {
+        let reading = from_own_device(&plaintext);
+        assert_eq!(reading.meaning, NOTHING);
+        assert_eq!(reading.sent_copy, None);
+    }
     // Only our own devices may tell us what we sent.
     assert_eq!(
-        meaning(&echo),
+        meaning(&sent_by_phone(SAM, &written, SENT)),
         Meaning::Discard {
             reason: DiscardReason::Unsupported,
             timer: None,

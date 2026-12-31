@@ -9,6 +9,7 @@ use prost::Message;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::limits::MAXIMUM_ENVELOPE_BYTES;
 use sig_comm_core::link::AccountId;
+use sig_comm_core::phone_number::PhoneNumber;
 use sig_comm_core::signal_service::SignalService;
 use sig_comm_signal::envelope::{self, Address, Delivery, Form, Malformed, Origin};
 use sig_comm_signal::sessions::MessageKind;
@@ -248,5 +249,38 @@ proptest! {
             message[place] = byte;
         }
         let _outcome = open(&signal, &message);
+    }
+}
+
+fn number_of(signal: &SimulatedSignal, envelope: &[u8]) -> Option<PhoneNumber> {
+    match open(signal, envelope).expect("an envelope").origin {
+        Origin::Message(message) => message.phone_number,
+        other => panic!("no message: {other:?}"),
+    }
+}
+
+#[test]
+fn takes_a_number_only_from_a_certificate_signals_server_signed() {
+    let (signal, alex) = alex();
+    let longest = "+123456789012345";
+
+    let signed = number_of(&signal, &alex.sealed_message_with_number(longest));
+
+    assert_eq!(signed.as_ref().map(PhoneNumber::as_str), Some(longest));
+    for envelope in [
+        alex.sealed_message(),
+        alex.later_message(),
+        alex.sealed_message_with_number("+1234567890123456"),
+        alex.sealed_message_with_number("12025550123"),
+        alex.sealed_message_with_number("+1 202 555 0123"),
+    ] {
+        assert_eq!(number_of(&signal, &envelope), None);
+    }
+    for refused in [
+        alex.sealed_with_expired_certificate(),
+        alex.sealed_by_another_server(),
+    ] {
+        let delivery = open(&signal, &refused).expect("an envelope");
+        assert_eq!(delivery.origin, Origin::Unidentified);
     }
 }

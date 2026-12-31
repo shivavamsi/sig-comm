@@ -8,8 +8,8 @@ on its phone, and the phone decides which devices are linked.
 - Register Signal on a phone with the account that sig-comm will use. Do not use your personal account:
   whoever controls the daemon's computer can read what that account receives.
 - Update Signal on the phone.
-- [Install the service](install.md#install) and run `sudo sig-comm status`. Continue if it
-  says `The daemon is not linked to a Signal account.` If the Mac is already linked, [read what relinking changes](#link-again)
+- [Install the service](install.md#install) and run `sig-comm status`. Continue if it
+  says `This Mac is not linked to a Signal account.` If the Mac is already linked, [read what relinking changes](#link-again)
   before you run `link` again.
 
 ## Link
@@ -26,7 +26,7 @@ sudo sig-comm link
 2. On the phone with the dedicated account, open Signal → Settings → Linked devices.
    Choose the option to link a new device, scan the current code on the Mac and confirm on the phone.
 3. Compare the phone number and account ID on the terminal with the account you meant. Type `yes`.
-4. Wait for `Linked to` and the phone number. Run `sudo sig-comm status`. Look for
+4. Wait for `Linked to` and the phone number. Run `sig-comm status`. Look for
    `Connection: connected` before asking your contact to write.
 
 Anyone who can see the code while it is on offer can answer it with their own account. The comparison in
@@ -43,17 +43,25 @@ Linking alone gives no contact access to an app.
 Signal can add the device although sig-comm never saves the link. This happens when the reply is lost, or
 the daemon stops at that moment. The command says so when it can.
 
-1. Run `sudo sig-comm status`.
+1. Run `sig-comm status`.
 2. If the link failed, check Linked devices on the phone. Remove only the unused device
    you can identify as belonging to this attempt.
 3. Link again if the status asks for it.
 
 ## Keep the account usable
 
-- Open Signal on the phone at least every 30 days. Signal can unlink devices after 45 days without activity.
+- Open Signal on the phone at least once every 30 days. If you don't, linked devices show a warning, and
+  continued inactivity can lead to the account being deleted. sig-comm being connected does not replace
+  opening Signal on the phone.
+- Linked devices are also unlinked "after 45 days of inactivity". Signal does not say whose inactivity counts.
+  Both rules are on [Signal's page](https://support.signal.org/hc/en-us/articles/360007320551-Linked-Devices),
+  checked on 2026-12-30.
 - Keep the daemon's computer on and online. Signal keeps undelivered messages for a limited time, up to
   45 days, and in limited amounts.
 - Messages sent during a long absence may never arrive. Neither limit above guarantees redelivery.
+
+Every device linked to the account can write as you. What they write reaches your apps in the chats you
+assigned to them, including [Note to Self](contacts.md#note-to-self) once you approve it.
 
 ## What linking changes on the account
 
@@ -64,11 +72,11 @@ Linked devices ends this.
 
 ## If the phone removes sig-comm
 
-Sending and receiving stop, also after a restart. `sudo sig-comm status` asks you to link again.
+Sending and receiving stop, also after a restart. `sig-comm status` asks you to link again.
 
 ## Link again
 
-Check `sudo sig-comm status` first. If you intend to replace the link, run `sudo sig-comm link`.
+Check `sig-comm status` first. If you intend to replace the link, run `sudo sig-comm link`.
 Before it shows a code, it lists what the current link holds.
 
 - approved contacts and groups

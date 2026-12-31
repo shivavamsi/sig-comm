@@ -8,7 +8,8 @@ mod support;
 use sig_comm_cli::commands::{Outcome, confirm_group, list, pending, trust, verify};
 use sig_comm_contract::control::Answer;
 use sig_comm_contract::trust::{
-    AudienceCheck, ContactList, GroupCheck, GroupEntry, MemberEntry, PendingGroupEntry, PendingList,
+    AudienceCheck, ContactEntry, ContactList, GroupCheck, GroupEntry, MemberEntry,
+    PendingGroupEntry, PendingList,
 };
 use support::admin::{ACCOUNT, Base, FakeTerminal, completed, converse, daemon, done};
 
@@ -218,7 +219,12 @@ fn lists_groups_and_suspended_members_and_those_waiting() {
         has_left,
     };
     let trusted = ContactList {
-        contacts: Vec::new(),
+        contacts: vec![ContactEntry {
+            is_this_account: false,
+            alias: "alex".to_owned(),
+            account_id: ACCOUNT.to_owned(),
+            is_suspended: true,
+        }],
         groups: vec![
             group("crew", true, false),
             group("old", false, true),
@@ -226,8 +232,10 @@ fn lists_groups_and_suspended_members_and_those_waiting() {
         ],
         suspended_members: vec![OTHER.to_owned()],
     };
-    let (outcome, _) = converse(vec![done(trusted.into_value())], list::run);
+    let (outcome, _) = converse(vec![done(trusted.into_value())], list::groups);
     let text = completed(outcome);
+    assert!(!text.contains("alex"), "{text}");
+    assert!(text.contains(GROUP), "{text}");
     for part in [
         "crew",
         "3 members",
@@ -253,6 +261,22 @@ fn lists_groups_and_suspended_members_and_those_waiting() {
         format!(
             "group {GROUP}  4 messages, last 2 min ago\n\
              Next: sudo sig-comm trust group <group ID> --as <name>\n"
+        )
+    );
+}
+
+#[test]
+fn shows_a_suspended_member_when_no_group_is_trusted() {
+    let trusted = ContactList {
+        suspended_members: vec![OTHER.to_owned()],
+        ..ContactList::default()
+    };
+    let (outcome, _) = converse(vec![done(trusted.into_value())], list::groups);
+    assert_eq!(
+        completed(outcome),
+        format!(
+            "No groups are trusted.\n\
+             {OTHER}  suspended group member: run `sudo sig-comm verify {OTHER}`\n"
         )
     );
 }

@@ -17,7 +17,7 @@ use sig_comm_core::limits::Collection;
 use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::signal_service::GroupFailure;
-use sig_comm_signal::simulation::messages::{Written, sent_by_phone};
+use sig_comm_signal::simulation::messages::{Odd, Written, odd_copy_by_phone, sent_by_phone};
 use support::apps::{ALEX, App, Receiving, SAM, wait_until};
 use support::groups::{BLAKE, Crew, DANA, KEY, WITH_CREW, in_crew, other_member};
 use support::{FIRST_ACCOUNT, asks, decide};
@@ -610,6 +610,30 @@ fn learns_of_a_group_from_what_the_accounts_own_phone_wrote_in_it() {
     let waiting = PendingList::from_value(result).expect("a list").groups;
     assert_eq!(waiting.len(), 1);
     assert_eq!(waiting[0].group_id, id.to_string());
+    assert!(receiving.discarded().is_empty(), "the owner's own words");
+}
+
+#[test]
+fn shows_what_the_owner_wrote_in_an_approved_group_as_theirs() {
+    let mut crew = Crew::trusted();
+    crew.phone
+        .start_session(FIRST_ACCOUNT, OurIdentity::Account);
+    let mut agent = crew.agent();
+    let written = in_crew("from my phone");
+
+    let copy = crew
+        .phone
+        .seals(|sent| odd_copy_by_phone(Odd::Unaddressed, ALEX, &written, sent));
+    crew.receiving.delivers(&copy);
+
+    let message = next_of(&mut agent);
+    assert_eq!(message.text, "from my phone");
+    assert_eq!(message.chat_kind, ChatKind::Group);
+    assert_eq!(message.chat, "crew");
+    assert_eq!(message.chat_id, crew.id.to_string());
+    assert_eq!(message.sender_id, FIRST_ACCOUNT.to_string());
+    assert_eq!(message.sender_alias, None);
+    assert!(message.is_own);
 }
 
 #[test]

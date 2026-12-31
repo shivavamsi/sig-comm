@@ -8,7 +8,8 @@ use sig_comm_contract::control::{Answer, Details};
 use sig_comm_contract::reload::{OneAttempt, Removal, RemovedApp, Withdrawal};
 use sig_comm_contract::status::{Facts, StatusReport};
 use sig_comm_contract::trust::{
-    ContactEntry, ContactList, PendingCheck, PendingEntry, PendingList, SafetyCheck, Verified,
+    ContactEntry, ContactList, GroupEntry, PendingCheck, PendingEntry, PendingList, SafetyCheck,
+    Verified,
 };
 use support::admin::{ACCOUNT, Base, FakeTerminal, completed, converse, daemon, done};
 
@@ -21,8 +22,9 @@ fn asking(is_suspended: bool) -> Answer {
     let check = SafetyCheck {
         alias: "alex".to_owned(),
         account_id: ACCOUNT.to_owned(),
-        safety_number: SAFETY_NUMBER.to_owned(),
+        safety_number: Some(SAFETY_NUMBER.to_owned()),
         is_suspended,
+        is_this_account: false,
     };
     Answer::Confirm {
         token: "t0ken".to_owned(),
@@ -35,6 +37,7 @@ fn contact(alias: &str, is_suspended: bool) -> ContactEntry {
         alias: alias.to_owned(),
         account_id: ACCOUNT.to_owned(),
         is_suspended,
+        is_this_account: false,
     }
 }
 
@@ -221,14 +224,15 @@ fn says_who_waits_and_what_to_do_about_it() {
         account_id: ACCOUNT.to_owned(),
         seconds_since_seen,
         count,
+        is_this_account: false,
+        phone_number: None,
+    };
+    let shared = PendingEntry {
+        phone_number: Some("+14155550111".to_owned()),
+        ..waiting(260_000, 9)
     };
     let answer = PendingList {
-        pending: vec![
-            waiting(5, 1),
-            waiting(600, 3),
-            waiting(7_200, 2),
-            waiting(260_000, 9),
-        ],
+        pending: vec![waiting(5, 1), waiting(600, 3), waiting(7_200, 2), shared],
         groups: Vec::new(),
     };
 
@@ -238,10 +242,10 @@ fn says_who_waits_and_what_to_do_about_it() {
     assert_eq!(
         completed(outcome),
         format!(
-            "{ACCOUNT}  1 message, last 5 s ago\n\
-             {ACCOUNT}  3 messages, last 10 min ago\n\
-             {ACCOUNT}  2 messages, last 2 h ago\n\
-             {ACCOUNT}  9 messages, last 3 days ago\n\
+            "{ACCOUNT}  1 message, last 5 s ago, number not shared or unavailable\n\
+             {ACCOUNT}  3 messages, last 10 min ago, number not shared or unavailable\n\
+             {ACCOUNT}  2 messages, last 2 h ago, number not shared or unavailable\n\
+             {ACCOUNT}  9 messages, last 3 days ago, +14155550111 (last checked message)\n\
              No names are shown, because sig-comm opens no stranger's message.\n\
              To check who one is: sudo sig-comm pending <account ID>\n\
              Next: sudo sig-comm trust contact <account ID> --as <name>\n"
@@ -253,7 +257,9 @@ fn says_who_waits_and_what_to_do_about_it() {
 fn shows_a_waiting_senders_safety_number_and_how_to_compare_it() {
     let check = PendingCheck {
         account_id: ACCOUNT.to_owned(),
-        safety_number: "123450".repeat(10),
+        safety_number: Some("123450".repeat(10)),
+        is_this_account: false,
+        phone_number: Some("+14155550111".to_owned()),
     };
 
     let (outcome, received) = converse(vec![done(check.into_value())], |client| {
@@ -264,7 +270,7 @@ fn shows_a_waiting_senders_safety_number_and_how_to_compare_it() {
     assert_eq!(received, [asked]);
     let text = completed(outcome);
     assert!(text.starts_with(&format!(
-        "Account ID: {ACCOUNT}\nSafety number:\n  12345 01234 "
+        "Account ID: {ACCOUNT}\nNumber: +14155550111 (last checked message)\nSafety number:\n  12345 01234 "
     )));
     assert!(text.contains("View Safety Number"), "{text}");
     assert!(
@@ -279,13 +285,21 @@ fn shows_a_waiting_senders_safety_number_and_how_to_compare_it() {
 }
 
 #[test]
-fn lists_contacts_and_marks_the_suspended() {
+fn lists_only_contacts_and_marks_the_suspended() {
+    let group = GroupEntry {
+        alias: "crew".to_owned(),
+        group_id: "A".repeat(43),
+        member_count: 3,
+        is_paused: false,
+        has_left: false,
+    };
     let answer = ContactList {
         contacts: vec![contact("alex", false), contact("sam", true)],
-        ..ContactList::default()
+        groups: vec![group],
+        suspended_members: vec!["9f8e7d6c-5b4a-3928-1706-f5e4d3c2b1a0".to_owned()],
     };
 
-    let (outcome, received) = converse(vec![done(answer.into_value())], list::run);
+    let (outcome, received) = converse(vec![done(answer.into_value())], list::contacts);
 
     assert_eq!(received, [r#"{"command":"list"}"#]);
     assert_eq!(
@@ -306,13 +320,11 @@ fn says_when_there_is_nobody_to_show() {
     let (outcome, _) = converse(vec![done(nobody.into_value())], pending::run);
     assert_eq!(completed(outcome), "Nobody is waiting for approval.\n");
 
-    let none = ContactList {
-        contacts: Vec::new(),
-        groups: Vec::new(),
-        suspended_members: Vec::new(),
-    };
-    let (outcome, _) = converse(vec![done(none.into_value())], list::run);
+    let none = ContactList::default().into_value();
+    let (outcome, _) = converse(vec![done(none.clone())], list::contacts);
     assert_eq!(completed(outcome), "No contacts are trusted.\n");
+    let (outcome, _) = converse(vec![done(none)], list::groups);
+    assert_eq!(completed(outcome), "No groups are trusted.\n");
 }
 
 #[test]
@@ -380,13 +392,14 @@ fn shows_control_characters_as_text() {
         alias: "a\u{1b}[2J".to_owned(),
         account_id: "b\u{202e}c".to_owned(),
         is_suspended: false,
+        is_this_account: false,
     };
     let answer = ContactList {
         contacts: vec![entry],
         ..ContactList::default()
     };
 
-    let (outcome, _) = converse(vec![done(answer.into_value())], list::run);
+    let (outcome, _) = converse(vec![done(answer.into_value())], list::contacts);
 
     let text = completed(outcome);
     assert!(
@@ -403,7 +416,13 @@ fn ends_without_an_answer_when_the_daemon_says_something_else() {
             matches!(outcome, Ok(Outcome::NoUsableAnswer)),
             "{outcome:?}"
         );
-        let (outcome, _) = converse(vec![answer], list::run);
+        for view in [list::contacts, list::groups] {
+            let (outcome, _) = converse(vec![answer.clone()], view);
+            assert!(
+                matches!(outcome, Ok(Outcome::NoUsableAnswer)),
+                "{outcome:?}"
+            );
+        }
         assert!(
             matches!(outcome, Ok(Outcome::NoUsableAnswer)),
             "{outcome:?}"
@@ -425,10 +444,16 @@ fn runs_each_command_from_the_command_line() {
             "Nobody is waiting",
         ),
         (
-            &["list"],
+            &["list-contacts"],
             done(ContactList::default().into_value()),
             r#"{"command":"list"}"#,
             "No contacts",
+        ),
+        (
+            &["list-groups"],
+            done(ContactList::default().into_value()),
+            r#"{"command":"list"}"#,
+            "No groups",
         ),
         (
             &["untrust", "alex"],
@@ -579,4 +604,105 @@ fn says_that_sending_stays_held_when_nobody_can_be_asked() {
 
     assert!(completed(outcome).contains("Sending is held"));
     assert_eq!(received, [r#"{"command":"reload"}"#.to_owned()]);
+}
+
+#[test]
+fn names_the_own_account_among_those_who_wait() {
+    let own = PendingEntry {
+        account_id: ACCOUNT.to_owned(),
+        seconds_since_seen: 5,
+        count: 1,
+        is_this_account: true,
+        phone_number: None,
+    };
+    let answer = PendingList {
+        pending: vec![own],
+        groups: Vec::new(),
+    };
+
+    let (outcome, _) = converse(vec![done(answer.into_value())], pending::run);
+
+    assert_eq!(
+        completed(outcome),
+        format!(
+            "{ACCOUNT}  your own account (Note to Self)  1 message, last 5 s ago\n\
+             Next: sudo sig-comm trust contact <account ID> --as <name>\n"
+        )
+    );
+}
+
+#[test]
+fn says_of_the_own_account_that_there_is_no_safety_number_to_compare() {
+    let check = PendingCheck {
+        account_id: ACCOUNT.to_owned(),
+        safety_number: None,
+        is_this_account: true,
+        phone_number: None,
+    };
+
+    let (outcome, _) = converse(vec![done(check.into_value())], |client| {
+        pending::inspect(client, ACCOUNT)
+    });
+
+    assert_eq!(
+        completed(outcome),
+        format!(
+            "Account ID: {ACCOUNT}\n\
+             This is your own account: its chat is Signal's Note to Self. There is no safety number to compare.\n\
+             Nothing was changed. To trust it: sudo sig-comm trust contact {ACCOUNT} --as <name>\n"
+        )
+    );
+}
+
+#[test]
+fn asks_to_trust_the_own_chat_without_a_safety_number() {
+    let asking = Answer::Confirm {
+        token: "t0ken".to_owned(),
+        details: SafetyCheck {
+            alias: "notes".to_owned(),
+            account_id: ACCOUNT.to_owned(),
+            safety_number: None,
+            is_suspended: false,
+            is_this_account: true,
+        }
+        .into_value(),
+    };
+    let approved = ContactEntry {
+        is_this_account: true,
+        ..contact("notes", false)
+    };
+    let mut terminal = FakeTerminal::typing(&["yes"]);
+
+    let (outcome, _) = converse(vec![asking, done(approved.into_value())], |client| {
+        trust::contact(client, &mut terminal, ACCOUNT, "notes")
+    });
+
+    assert_eq!(
+        terminal.written,
+        format!(
+            "Account ID: {ACCOUNT}\n\
+             Name:       notes\n\
+             This is your own account: its chat is Signal's Note to Self. There is no safety number to compare.\n\
+             Type yes to trust this account: "
+        )
+    );
+    assert_eq!(completed(outcome), "notes is trusted.\n");
+}
+
+#[test]
+fn marks_the_own_chat_in_the_contact_list() {
+    let answer = ContactList {
+        contacts: vec![ContactEntry {
+            is_this_account: true,
+            ..contact("notes", false)
+        }],
+        ..ContactList::default()
+    };
+
+    let (outcome, _) = converse(vec![done(answer.into_value())], list::contacts);
+
+    assert_eq!(
+        completed(outcome),
+        format!("notes  {ACCOUNT}  Note to Self\n")
+    );
 }

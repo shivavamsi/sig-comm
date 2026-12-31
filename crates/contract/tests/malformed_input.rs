@@ -43,6 +43,7 @@ fn text_comes_back_byte_for_byte_with_its_sender() {
         sent_at_ms: None,
         received_at_ms: 7,
         delayed: true,
+        is_own: false,
     });
     let line = notification_line(&notice);
     assert_eq!(line.split(|&byte| byte == b'\n').count(), 2, "one line");

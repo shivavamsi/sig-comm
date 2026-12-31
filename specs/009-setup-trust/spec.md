@@ -125,15 +125,16 @@ The administrator lists trusted contacts and removes one.
   MUST direct the administrator to have the contact write first, then explicitly approve that pending ID.
 - **FR-008**: Phone numbers MUST NOT be logged or kept after the command ends.
 - **FR-009**: Short names MUST be unique across contacts and groups, and ambiguous IDs MUST be refused.
-- **FR-010**: `trust contact`, `untrust`, `verify`, `pending` and `list` MUST be administrator commands.
+- **FR-010**: `trust contact`, `untrust`, `verify`, `pending` and `list-contacts` (033) MUST be administrator
+  commands.
   Use `verify <alias>` for contacts. In M4, spec 024 extends verification to group-only members
   by authenticated account ID without creating a contact.
 - **FR-011**: Approval MUST take effect immediately and record the identity presented at that moment.
 - **FR-012**: An identity change MUST suspend the contact until an administrator verifies the current
   identity.
 - **FR-013**: Re-adding, reconnecting, relinking or resetting a session MUST NOT clear a suspension.
-- **FR-014**: For unknown senders, only account ID, optional cleaned display name, last seen time and count
-  MUST be kept.
+- **FR-014**: For unknown senders, only account ID, optional cleaned display name, last seen time, count and
+  the authenticated phone number, when shared ([029](../029-show-sender-number/spec.md)), MUST be kept.
 - **FR-015**: The pending list MUST hold at most 100 entries and remove the least recently seen first.
 - **FR-016**: Pending entries MUST NOT contain message text or cause a replay on approval.
 - **FR-017**: The daemon MUST NOT send replies, receipts, typing indicators or recovery messages to

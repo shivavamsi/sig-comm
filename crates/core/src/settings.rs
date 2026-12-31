@@ -26,6 +26,7 @@ pub struct DeclaredApp {
     pub name: String,
     pub user_id: Option<i64>,
     pub chats: Vec<String>,
+    pub receive_own_messages: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +42,7 @@ pub struct App {
     name: Name,
     user_id: u32,
     chats: Vec<Name>,
+    receive_own_messages: bool,
 }
 
 impl App {
@@ -91,9 +93,9 @@ impl fmt::Display for Problem {
             Self::WrongType => formatter.write_str("has the wrong type"),
             Self::OutOfRange => formatter.write_str("is out of range"),
             Self::Missing => formatter.write_str("is missing"),
-            Self::BadName => {
-                formatter.write_str("needs a name of 1 to 32 lowercase letters, digits or hyphens")
-            }
+            Self::BadName => formatter.write_str(
+                "needs a name of 1 to 32 lowercase letters, digits, hyphens or underscores",
+            ),
             Self::Repeated => formatter.write_str("is used more than once"),
             Self::TooMany => formatter.write_str("has more entries than are allowed"),
             Self::UntrustedChat => formatter.write_str("names a chat that is not trusted"),
@@ -184,6 +186,7 @@ fn check_app(
         name,
         user_id,
         chats,
+        receive_own_messages: declared.receive_own_messages.unwrap_or(true),
     })
 }
 
@@ -254,5 +257,14 @@ impl Settings {
     #[must_use]
     pub fn apps(&self) -> &[App] {
         &self.apps
+    }
+
+    /// Whether `app` is given what its owner writes on other devices. False of an app there is
+    /// none of.
+    #[must_use]
+    pub fn gives_own_messages(&self, app: &Name) -> bool {
+        self.apps
+            .iter()
+            .any(|held| held.name == *app && held.receive_own_messages)
     }
 }

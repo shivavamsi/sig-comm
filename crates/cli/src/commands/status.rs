@@ -54,8 +54,12 @@ pub fn run(stream: UnixStream, within: Duration) -> Result<Outcome, ClientError>
 }
 
 fn describe(report: &StatusReport) -> String {
-    let state = if report.ready { "ready" } else { "blocked" };
-    let mut text = format!("sig-comm is {state}.\n");
+    let headline = if report.ready {
+        "sig-comm is ready."
+    } else {
+        "sig-comm is not ready to send or receive messages."
+    };
+    let mut text = format!("{headline}\n");
     for problem in &report.blocked {
         let reason = printable(&problem.reason);
         let next_step = printable(&problem.next_step);
@@ -63,6 +67,10 @@ fn describe(report: &StatusReport) -> String {
         let _written = writeln!(text, "- {reason}\n  Next: {next_step}");
     }
     if !report.facts.daemon_version.is_empty() {
+        if !report.blocked.is_empty() {
+            // The next step must not run into the details.
+            text.push('\n');
+        }
         describe_facts(&mut text, &report.facts);
     }
     for warning in &report.warnings {
@@ -76,7 +84,7 @@ fn describe_facts(text: &mut String, facts: &Facts) {
         Connection::Connected => "connected",
         Connection::Connecting => "connecting",
         Connection::Waiting => "waiting",
-        Connection::Blocked => "blocked",
+        Connection::Blocked => "not connected",
     });
     fact(text, "Connection", known(connection));
     fact(
@@ -94,7 +102,7 @@ fn describe_facts(text: &mut String, facts: &Facts) {
     fact(text, "Previous run", known(previous));
     fact(
         text,
-        "Restarts in 24 hours",
+        "Restarts in the last 24 hours",
         known(facts.restarts_in_last_day),
     );
     if let Some(totals) = &facts.totals {

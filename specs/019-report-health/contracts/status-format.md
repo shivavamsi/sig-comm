@@ -16,7 +16,8 @@
 | Queue use of each app by app name | No | Yes |
 | Texts, account IDs, group IDs, numbers and aliases | No | No |
 
-A fact that cannot be read is shown as `unknown`. Root uses `sudo sig-comm list` for identities.
+A fact that cannot be read is shown as `unknown`. Root uses `sudo sig-comm list-contacts` and
+`sudo sig-comm list-groups` for identities.
 An account with apps gets the facts of each of them, the same through either socket. Only root sees
 totals. Administrators with no app see service facts only. If settings cannot be verified, only root may
 inspect the fault.

@@ -60,8 +60,9 @@ Only plain, standalone texts create events.
 
 1. **Given** an attachment with a caption, a reaction, an edit or a disappearing message, **When** it
    arrives, **Then** no app event is created
-2. **Given** a message sent from the account's own phone, **When** it is synchronized, **Then** it does not
-   appear as incoming
+2. **Given** a text the account's own phone sent to a chat that is not approved, **When** it is synchronized,
+   **Then** no app event is created. In an approved chat it is delivered and marked as the owner's
+   ([030](../030-show-own-messages/spec.md))
 
 ### Edge Cases
 
@@ -87,10 +88,12 @@ Only plain, standalone texts create events.
   time.
 - **FR-008**: Text MUST be limited to 65,536 bytes.
 - **FR-009**: Each sender MUST be limited to 20 accepted messages in any 60 seconds across chats, adjustable
-  by the administrator and counted by local arrival time. Count each distinct message once.
+  by the administrator and counted by local arrival time. Count each distinct message once. Texts from
+  the account's other devices are not counted (030).
 - **FR-010**: Work on senders that are not yet approved MUST also be limited.
-- **FR-011**: Only standalone text MUST create an event. Echoes, history, receipts, edits, deletions,
-  captions, unsupported content and disappearing messages MUST NOT.
+- **FR-011**: Only standalone text MUST create an event. Copies of what sig-comm sent, history, receipts,
+  edits, deletions, captions, unsupported content and disappearing messages MUST NOT. A text from another
+  device of the account creates one under 030.
 - **FR-012**: Necessary control messages MUST be processed separately without downloading media.
 
 ### Security and Failure Behavior

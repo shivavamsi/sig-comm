@@ -103,7 +103,7 @@ Try stale verification, then verify each current identity and test both direct a
 - **FR-013**: Existing message, sender and queue limits MUST apply to groups.
 - **FR-014**: A changed identity MUST suspend a group-only member across approved groups. Apply
   the pending-work rules in 018 and the outbound restriction in 025. Show the authenticated
-  account ID (ACI) and suspension to the administrator in `list`.
+  account ID (ACI) and suspension to the administrator in `list-groups` (033).
 - **FR-015**: For a suspended group-only member, `sudo sig-comm verify <aci>` MUST require the same
   independent safety-number comparison and confirmation of the current identity as in 009. Refuse
   unknown or ambiguous IDs and stale confirmations. Clear only that identity suspension. Never

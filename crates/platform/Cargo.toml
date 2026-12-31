@@ -10,5 +10,9 @@ publish.workspace = true
 sig-comm-core.workspace = true
 nix.workspace = true
 
+[dev-dependencies]
+# Only to give a test a pseudo-terminal.
+nix = { workspace = true, features = ["term"] }
+
 [lints]
 workspace = true

@@ -20,21 +20,23 @@ use sig_comm_core::formatting::Part;
 use sig_comm_core::health::Warnings;
 use sig_comm_core::limits::Collection;
 use sig_comm_core::link::{AccountId, LinkNumber};
+use sig_comm_core::name::Name;
 use sig_comm_core::protocol_records::{OurIdentity, ProtocolRecords as _, RecordKey};
 use sig_comm_core::send_permission::SendRefusal;
 use sig_comm_core::send_state::{FailureReason, SendId, SendOutcome, SendResult};
 use sig_comm_core::submission::DeviceLookupFailure;
 use sig_comm_core::submission_answer::SubmissionAnswer;
 use sig_comm_core::text_message::{EventId, TextMessage};
+use sig_comm_core::trust::Contact;
 use sig_comm_core::withdrawal::Withdrawn;
 use sig_comm_daemon::state::{DaemonState, Reloaded, SendCommand, SendStep, StateCommand};
 use sig_comm_daemon::state_thread::Worker as _;
 use sig_comm_signal::identity::public_identity;
 use sig_comm_signal::simulation::messages::{Flag, Written};
-use sig_comm_signal::simulation::{Received, is_phone_link};
+use sig_comm_signal::simulation::{Received, is_phone_link, our_identity};
 use sig_comm_store::{NewSend, Purpose, SendHold, Store};
 use support::connection::within;
-use support::gateway::{A_WHILE, ALEX, APPROVAL, BLAKE, Gateway, link_of};
+use support::gateway::{A_WHILE, ALEX, APPROVAL, BLAKE, Gateway, link_of, save_timer};
 use support::{Base, FIRST_ACCOUNT, FakeHost, fill_new_work, linked_to, report, run_again};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep, sleep_until};
@@ -1568,4 +1570,110 @@ async fn is_blocked_once_its_data_cannot_be_written_until_a_reload_opens_it_agai
     sleep(A_WHILE).await;
     let [result] = gateway.results([send]).await;
     assert_eq!(result, Some(sent(1)));
+}
+
+/// The own chat is approved as `notes` and known to have no timer, and there is no session with
+/// the owner's phone yet.
+async fn with_notes() -> Gateway {
+    let mut gateway = Gateway::quiet().await;
+    let mut store = gateway.stop().await;
+    let own = Contact {
+        approval: APPROVAL,
+        account: FIRST_ACCOUNT,
+        name: Name::parse("notes").expect("a name"),
+        identity: our_identity(),
+    };
+    store.approve(link_of(&store), &own).expect("approved");
+    save_timer(&mut store, FIRST_ACCOUNT);
+    drop(store);
+    gateway.start().await;
+    gateway
+}
+
+fn note(gateway: &Gateway, text: &str) -> SendId {
+    gateway.try_send(FIRST_ACCOUNT, text).expect("accepted")
+}
+
+#[tokio::test(start_paused = true)]
+async fn waits_before_trying_again_when_the_owners_devices_cannot_be_looked_up() {
+    let mut gateway = with_notes().await;
+    // Only the steps taken here are taken.
+    gateway.computer.set_network(false);
+    gateway.restart_offline().await;
+    let _send = note(&gateway, "note");
+    for looked_up in [Err(DeviceLookupFailure::Unavailable), Ok(Vec::new())] {
+        let step = gateway.step();
+        assert!(
+            matches!(step, SendStep::LookUp(account) if account == FIRST_ACCOUNT),
+            "{step:?}"
+        );
+
+        gateway.handle(StateCommand::Send(SendCommand::Devices {
+            link: LinkNumber::saved(1),
+            account: FIRST_ACCOUNT,
+            looked_up,
+        }));
+
+        let step = gateway.step();
+        assert!(matches!(step, SendStep::Wait(_)), "{step:?}");
+        // Past the wait, and well within the time the note has.
+        sleep(Duration::from_secs(60)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn holds_the_owners_notes_to_30_attempts_a_minute() {
+    let gateway = with_notes().await;
+    for number in 0..31 {
+        note(&gateway, &format!("note {number}"));
+    }
+
+    sleep(A_WHILE).await;
+    assert_eq!(gateway.signal().copies(), 30);
+
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(gateway.signal().copies(), 31);
+}
+
+#[tokio::test(start_paused = true)]
+async fn calls_a_note_unknown_when_the_answer_is_lost_and_never_sends_it_again() {
+    let mut gateway = with_notes().await;
+    gateway.signal().lose_next_submission_answer();
+
+    let send = note(&gateway, "only once");
+    sleep(A_WHILE).await;
+    gateway.restart().await;
+    sleep(AN_HOUR).await;
+
+    assert_eq!(gateway.signal().copies(), 1);
+    assert_eq!(texts(&gateway.phone.reads()), ["only once"]);
+    assert_eq!(gateway.results([send]).await, [Some(UNKNOWN)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn stops_a_waiting_note_when_the_own_chat_is_removed() {
+    let mut gateway = with_notes().await;
+    gateway.computer.set_network(false);
+    gateway.restart_offline().await;
+    let send = note(&gateway, "never sent");
+    let mut store = gateway.stop().await;
+
+    let withdrawn = store
+        .remove_contact(
+            link_of(&store),
+            FIRST_ACCOUNT,
+            FIRST_ACCOUNT,
+            gateway.computer.clock.true_time(),
+        )
+        .expect("removed");
+
+    assert_eq!(withdrawn.stopped_sends, 1);
+    drop(store);
+    gateway.computer.set_network(true);
+    gateway.start().await;
+    assert_eq!(
+        gateway.results([send]).await,
+        [Some(failed(FailureReason::AccessRemoved))]
+    );
+    assert_eq!(gateway.signal().copies(), 0);
 }

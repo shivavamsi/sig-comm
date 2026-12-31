@@ -11,7 +11,9 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::notification::Outcome;
 use sig_comm_core::assignment::AccountIdentity;
+use sig_comm_signal::simulation::SimulatedContact;
 use sig_comm_signal::simulation::messages::Written;
+use support::FIRST_ACCOUNT;
 use support::apps::{AGENT, ALEX, App, Moving, Receiving, TERMINAL, TWO_APPS, link_of, wait_until};
 
 /// The agent's connection once Alex has written, so that the chat is known to have no timer, with
@@ -363,4 +365,80 @@ fn forgets_no_client_id_while_the_time_is_in_doubt() {
 
     assert_eq!(another, Err("unavailable"));
     assert_eq!(repeated, first);
+}
+
+const AGENT_ON_NOTES: &str = r#"
+[apps.agent]
+user_id = 502
+chats = ["notes"]
+"#;
+
+/// The agent's connection to the approved own chat, its scope and the phone that writes there.
+fn on_notes() -> (Receiving, App, String, SimulatedContact) {
+    let mut receiving = Receiving::start(AGENT_ON_NOTES);
+    let phone = receiving.approve_notes();
+    let mut app = receiving.connect(AGENT);
+    let scope = app.introduce("agent").scope_id;
+    app.replayed();
+    (receiving, app, scope, phone)
+}
+
+/// The owner writes a note, and the agent is given it.
+fn noted(receiving: &Receiving, app: &mut App, phone: &mut SimulatedContact, written: &Written) {
+    receiving.owner_writes(phone, FIRST_ACCOUNT, written);
+    let note = app.message().event_id;
+    assert_eq!(app.ack(&note), Ok(()));
+}
+
+#[test]
+fn sends_a_note_to_the_owners_devices_once_after_learning_the_timer() {
+    let (receiving, mut app, scope, mut phone) = on_notes();
+    let early = app.send(&scope, "c-0", "notes", "too soon", "");
+    assert_eq!(early, Err("timer_unknown"));
+    noted(&receiving, &mut app, &mut phone, &Written::text("ping"));
+    // Longer than one part holds.
+    let long = "y".repeat(5_000);
+
+    app.send(&scope, "c-1", "notes", &long, "")
+        .expect("accepted");
+    let result = app.delivery();
+
+    assert_eq!(result.outcome, Outcome::Sent);
+    let parts = usize::from(result.total_parts);
+    assert!(parts > 1, "{result:?}");
+    let read: Vec<String> = phone.reads().into_iter().map(|read| read.text).collect();
+    assert_eq!((read.len(), read.concat()), (parts, long));
+    // Each part went out once, as the copy that it is, with nothing else after it.
+    assert_eq!(receiving.signal.copies(), parts);
+    assert_eq!(receiving.signal.submissions(), 0);
+}
+
+#[test]
+fn refuses_to_send_a_note_that_would_disappear() {
+    let (receiving, mut app, scope, mut phone) = on_notes();
+    let timed = Written::text("soon gone").timer(60, 2);
+
+    receiving.owner_writes(&mut phone, FIRST_ACCOUNT, &timed);
+
+    let refused = app.send(&scope, "c-1", "notes", "hi", "");
+    assert_eq!(refused, Err("timer_active"));
+    assert_eq!(receiving.signal.copies(), 0);
+}
+
+#[test]
+fn looks_the_owners_devices_up_again_once_when_signal_says_they_changed() {
+    let (receiving, mut app, scope, mut phone) = on_notes();
+    noted(&receiving, &mut app, &mut phone, &Written::text("ping"));
+    app.send(&scope, "c-1", "notes", "first", "")
+        .expect("accepted");
+    let first = app.delivery();
+    assert_eq!(app.ack(&first.event_id), Ok(()));
+    let lookups = receiving.signal.device_lookups();
+    phone.registers_device(3, 93);
+
+    app.send(&scope, "c-2", "notes", "second", "")
+        .expect("accepted");
+
+    assert_eq!(app.delivery().outcome, Outcome::Sent);
+    assert_eq!(receiving.signal.device_lookups(), lookups + 1);
 }

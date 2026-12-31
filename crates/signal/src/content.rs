@@ -46,6 +46,15 @@ pub struct GroupContext {
     pub revision: u32,
 }
 
+/// Where another device of our account sent what it wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentCopy {
+    /// Whom a direct message was written to. `None` for one written in a group.
+    pub to: Option<AccountId>,
+    /// When it was written. `None` when the copy and the message disagree, and no app gets it.
+    pub milliseconds: Option<u64>,
+}
+
 /// What a decrypted message holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reading {
@@ -54,6 +63,8 @@ pub struct Reading {
     pub group: Option<GroupContext>,
     /// What the writer's later messages to groups are read with, to be kept for their device.
     pub sender_key: Option<Vec<u8>>,
+    /// Set for the copy of a message that our account wrote on another device.
+    pub sent_copy: Option<SentCopy>,
 }
 
 /// Adds the padding that hides how long a message is.
@@ -90,6 +101,7 @@ const fn of_no_group(meaning: Meaning) -> Reading {
         meaning,
         group: None,
         sender_key: None,
+        sent_copy: None,
     }
 }
 
@@ -202,7 +214,7 @@ fn timer_of(message: &DataMessage) -> Option<ChatTimer> {
     says_something.then_some(timer)
 }
 
-/// A message someone else wrote, to this account or to a group it is in.
+/// A message that was written to be read, by someone else or on another device of ours.
 fn meaning_of(message: DataMessage) -> Meaning {
     let timer = timer_of(&message);
     if has_flag(&message, END_SESSION | PROFILE_KEY_UPDATE | TIMER_UPDATE) {
@@ -234,21 +246,8 @@ fn meaning_of(message: DataMessage) -> Meaning {
         })
 }
 
-/// The copy of a message the account's phone sent: only the timer of that chat, or the group it
-/// was written in, is learned from it.
-fn sent_by_us(content: Option<sync_message::Content>) -> Reading {
-    let Some(sync_message::Content::Sent(sent)) = content else {
-        return of_no_group(HOUSEKEEPING);
-    };
-    let Some(message) = sent.message else {
-        return of_no_group(HOUSEKEEPING);
-    };
-    if message.group_v2.is_some() {
-        return Reading {
-            group: group_of(&message).unwrap_or_default(),
-            ..of_no_group(HOUSEKEEPING)
-        };
-    }
+/// Whom a direct message was sent to, when that is an account.
+fn recipient(sent: &sync_message::Sent) -> Option<AccountId> {
     let to = match sent.destination_service_id_binary.as_deref() {
         Some(bytes) if !bytes.is_empty() => ServiceId::parse_from_service_id_binary(bytes),
         _ => sent
@@ -256,13 +255,49 @@ fn sent_by_us(content: Option<sync_message::Content>) -> Reading {
             .as_deref()
             .and_then(ServiceId::parse_from_service_id_string),
     };
-    of_no_group(match to {
-        Some(id @ ServiceId::Aci(_)) => Meaning::SentByUs {
-            to: AccountId::from_bytes(id.raw_uuid().into_bytes()),
+    match to {
+        Some(id @ ServiceId::Aci(_)) => Some(AccountId::from_bytes(id.raw_uuid().into_bytes())),
+        _ => None,
+    }
+}
+
+/// The copy of a message another device of our account sent.
+fn sent_by_us(content: Option<sync_message::Content>) -> Reading {
+    let nothing = of_no_group(HOUSEKEEPING);
+    let Some(sync_message::Content::Sent(mut sent)) = content else {
+        return nothing;
+    };
+    // An update only says whom an earlier message has reached since.
+    if sent.is_recipient_update == Some(true) {
+        return nothing;
+    }
+    let Some(message) = sent.message.take() else {
+        return nothing;
+    };
+    let Ok(group) = group_of(&message) else {
+        return nothing;
+    };
+    let to = match group {
+        Some(_) => None,
+        None => match recipient(&sent) {
+            Some(account) => Some(account),
+            None => return nothing,
+        },
+    };
+    let milliseconds = message
+        .timestamp
+        .filter(|&stated| sent.timestamp == Some(stated));
+    let meaning = match milliseconds {
+        Some(_) => meaning_of(message),
+        None => Meaning::Control {
             timer: timer_of(&message),
         },
-        _ => HOUSEKEEPING,
-    })
+    };
+    Reading {
+        group,
+        sent_copy: Some(SentCopy { to, milliseconds }),
+        ..of_no_group(meaning)
+    }
 }
 
 /// The signature with which the phone number's identity vouches for the account's, so that someone

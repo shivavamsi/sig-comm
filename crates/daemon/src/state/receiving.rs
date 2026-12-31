@@ -16,6 +16,7 @@ use sig_comm_core::limits::{
 use sig_comm_core::link::{AccountId, LinkNumber, Moment};
 use sig_comm_core::log_event::LogEvent;
 use sig_comm_core::name::Name;
+use sig_comm_core::phone_number::PhoneNumber;
 use sig_comm_core::protocol_error::{ProtocolFailure, StepFailure};
 use sig_comm_core::protocol_records::{
     OurIdentity, PeerDevice, ProtocolRecords, RecordKey, RecordsFailure,
@@ -180,6 +181,7 @@ fn reading_of(
         meaning,
         group: None,
         sender_key: None,
+        sent_copy: None,
     };
     let unreadable = alone(Meaning::Discard {
         reason: DiscardReason::Unreadable,
@@ -257,15 +259,11 @@ fn keep_keys(
 fn learn_timer(
     change: &mut LinkChange<'_, '_>,
     meaning: &Meaning,
-    sender: AccountId,
+    chat: AccountId,
 ) -> Result<(), StoreError> {
-    let (chat, seen) = match meaning {
-        Meaning::SentByUs { to, timer } => (*to, *timer),
-        Meaning::Text { timer, .. }
-        | Meaning::Discard { timer, .. }
-        | Meaning::Control { timer } => (sender, *timer),
-    };
-    let Some(seen) = seen else {
+    let (Meaning::Text { timer, .. } | Meaning::Discard { timer, .. } | Meaning::Control { timer }) =
+        meaning;
+    let Some(seen) = *timer else {
         return Ok(());
     };
     if change.contact(chat)?.is_none() {
@@ -398,6 +396,8 @@ struct Rules<'a> {
     limit: u32,
     shares: Shares<'a>,
     listening: &'a [(Name, Option<ChatId>)],
+    /// Those among them that are given what their owner wrote.
+    listening_to_owner: &'a [(Name, Option<ChatId>)],
     memberships: &'a Memberships,
     now: Moment,
 }
@@ -483,7 +483,8 @@ fn group_of_message(
             .note_pending_group(id, context.key, rules.now.now)
             .map_err(unsaved)?;
     }
-    if says_something {
+    // What the owner writes to a chat that is not approved is not even counted.
+    if says_something && !matches!(heard.correspondent, Correspondent::OurDevice(_)) {
         let reason = DiscardReason::GroupNotApproved;
         change
             .count_discard(reason, &[], heard.arrived)
@@ -498,13 +499,17 @@ fn save_for_apps(
     change: &mut LinkChange<'_, '_>,
     heard: &Heard,
     rules: &Rules<'_>,
-    (chat, approval): (ChatId, ApprovalId),
+    (chat, approval, written): (ChatId, ApprovalId, Option<u64>),
     text: TextMessage,
     placed: &mut Placed,
 ) -> Result<bool, StepFailure> {
     let sent = heard.server_milliseconds.and_then(time_of);
     let shares = rules.shares;
-    let (recipients, reason) = recipients_for(shares.routes, chat, sent, rules.listening);
+    let listening = match heard.correspondent {
+        Correspondent::OurDevice(_) => rules.listening_to_owner,
+        Correspondent::Contact(_) | Correspondent::Member(_) => rules.listening,
+    };
+    let (recipients, reason) = recipients_for(shares.routes, chat, sent, listening);
     let Some((first, others)) = recipients.split_first() else {
         change
             .count_discard(reason, &[], heard.arrived)
@@ -546,7 +551,7 @@ fn save_for_apps(
         chat,
         approval,
         assignment: Some(first.id),
-        sent_at: heard.sent_milliseconds.and_then(time_of),
+        sent_at: written.and_then(time_of),
         received_at: heard.arrived,
         text,
     };
@@ -568,11 +573,14 @@ fn save(
         mut meaning,
         group: context,
         sender_key,
+        sent_copy,
     } = reading_of(change, us, heard)?;
     keep_keys(change, rules.ours, heard, sender_key.as_deref())?;
     let sender = heard.from.sender.account;
-    learn_timer(change, &meaning, sender).map_err(unsaved)?;
-    // Housekeeping and what our own phone sent are nothing to count or to deliver.
+    let is_own = matches!(heard.correspondent, Correspondent::OurDevice(_));
+    let written_to = sent_copy.and_then(|copy| copy.to);
+    learn_timer(change, &meaning, written_to.unwrap_or(sender)).map_err(unsaved)?;
+    // Housekeeping is nothing to count or to deliver.
     let says_something = matches!(meaning, Meaning::Text { .. } | Meaning::Discard { .. });
     let group = match context {
         None => None,
@@ -606,17 +614,53 @@ fn save(
                 .count_discard(reason, &[], heard.arrived)
                 .map_err(unsaved);
         }
-        (None, _) => (ChatId::from(sender), None),
+        // The owner's words are for an app only in a chat with an approved contact.
+        (None, Correspondent::OurDevice(_)) => {
+            let contact = match written_to {
+                Some(account) => change.contact(account).map_err(unsaved)?,
+                None => None,
+            };
+            let Some(contact) = contact else {
+                // The own chat is offered for approval once something is written in it.
+                if written_to == Some(rules.ours) && says_something {
+                    change
+                        .note_pending(rules.ours, rules.now.now)
+                        .map_err(unsaved)?;
+                }
+                return Ok(());
+            };
+            let chat = ChatId::from(contact.account);
+            if change
+                .is_suspended(rules.ours, contact.account)
+                .map_err(unsaved)?
+            {
+                return if says_something {
+                    let reason = DiscardReason::Withdrawn;
+                    count(change, rules.shares.routes, chat, reason, heard.arrived)
+                } else {
+                    Ok(())
+                };
+            }
+            (chat, Some(contact.approval))
+        }
+        (None, Correspondent::Member(_)) => (ChatId::from(sender), None),
     };
     let accepted = change.accepted_times(sender).map_err(unsaved)?;
-    match admit(meaning, &accepted, heard.arrived, rules.limit) {
+    let admission = match meaning {
+        // The owner's own texts neither count toward the limit nor are held to it.
+        Meaning::Text { text, .. } if is_own => Admission::Save(text, Vec::new()),
+        meaning => admit(meaning, &accepted, heard.arrived, rules.limit),
+    };
+    match admission {
         Admission::Save(text, times) => {
-            // Only what someone else wrote can be a text for an app.
+            // Only a contact or a member can be given an approval.
             let Some(approval) = approval else {
                 return Ok(());
             };
+            let written = sent_copy.map_or(heard.sent_milliseconds, |copy| copy.milliseconds);
+            let kept = (chat, approval, written);
             // Only what an app is given counts against its sender's allowance.
-            if save_for_apps(change, heard, rules, (chat, approval), text, placed)? {
+            if save_for_apps(change, heard, rules, kept, text, placed)? && !is_own {
                 change
                     .save_accepted_times(sender, &times)
                     .map_err(unsaved)?;
@@ -683,7 +727,7 @@ impl DaemonState {
         if active.number != link || active.is_removed {
             return Ok(false);
         }
-        let ours = active.credentials.account;
+        let (ours, our_device) = (active.credentials.account, active.credentials.device);
         let Some(key) = store.protocol_record(link, RecordKind::AccountIdentity, 0)? else {
             return Ok(false);
         };
@@ -698,6 +742,10 @@ impl DaemonState {
         }
         let from = match delivery.origin {
             Origin::Receipt => return Ok(true),
+            // What sig-comm itself sent is nothing new, whoever hands it back.
+            Origin::Message(from) if from.sender.account == ours && from.device == our_device => {
+                return Ok(true);
+            }
             Origin::Unidentified => return self.discard(DiscardReason::Unreadable, arrived),
             Origin::Message(from) => from,
         };
@@ -729,7 +777,10 @@ impl DaemonState {
         } else {
             match self.gate(link, ours, from.sender, arrived)? {
                 Gate::Member(identity) => Correspondent::Member(identity),
-                Gate::Stranger => return self.note_stranger(link, sender, delivery.server_id),
+                Gate::Stranger => {
+                    let number = from.phone_number;
+                    return self.note_stranger(link, sender, number, delivery.server_id);
+                }
                 Gate::Wait => return Ok(false),
                 Gate::Refused(reason) => {
                     return self.refuse(link, delivery.server_id, reason, arrived);
@@ -843,11 +894,17 @@ impl DaemonState {
             return Ok(false);
         };
         let (link, us) = (active.number, addressed(active, address));
+        let listening_to_owner: Vec<_> = listening
+            .iter()
+            .filter(|(app, _)| settings.gives_own_messages(app))
+            .cloned()
+            .collect();
         let rules = Rules {
             ours: active.credentials.account,
             limit: settings.sender_messages_per_minute(),
             shares: Shares::new(routes, settings),
             listening: &listening,
+            listening_to_owner: &listening_to_owner,
             memberships,
             now,
         };
@@ -980,6 +1037,7 @@ impl DaemonState {
         &mut self,
         link: LinkNumber,
         account: AccountId,
+        phone_number: Option<PhoneNumber>,
         id: ServerId,
     ) -> Result<bool, StoreError> {
         let is_looked_at = self.stranger_checks.take(self.clock.awake());
@@ -989,7 +1047,7 @@ impl DaemonState {
         };
         // Listed first, so that a stop in between lists them again rather than not at all.
         if is_looked_at {
-            match store.note_pending(link, account, now) {
+            match store.note_pending(link, account, phone_number, now) {
                 Ok(()) | Err(StoreError::Full) => {}
                 Err(error) => return Err(error),
             }

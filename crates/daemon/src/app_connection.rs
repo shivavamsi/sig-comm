@@ -15,7 +15,7 @@ use sig_comm_contract::session::{Session, VERSION};
 use sig_comm_core::assignment::AssignmentId;
 use sig_comm_core::limits::APP_LINE_BYTES;
 use sig_comm_core::replay::Replay;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::net::UnixStream;
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use tokio::task::spawn_blocking;
@@ -23,7 +23,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 
 use crate::app_socket::Shared;
 use crate::connection_task::stop_requested;
-use crate::state::{AppCommand, Condition, SessionKey, StateCommand};
+use crate::state::{AppCommand, Condition, Directory, SessionKey, StateCommand};
 
 const READ_AT_ONCE: usize = 16 * 1024;
 
@@ -111,7 +111,7 @@ impl AppConnection {
                     if self.session.is_open() {
                         pending = None;
                     }
-                    if !self.write(&answer).await || must_close {
+                    if !self.write(&answer, None).await || must_close {
                         break;
                     }
                 }
@@ -278,7 +278,7 @@ impl AppConnection {
         };
         self.replay = replay;
         if let Some(line) = line {
-            return self.write(&line).await;
+            return self.write(&line.bytes, line.own_generation).await;
         }
         self.is_owed = false;
         true
@@ -308,7 +308,7 @@ impl AppConnection {
         };
         self.told = Some(Condition::of(&health));
         let notice = Notification::Health { health };
-        self.write(&notification_line(&notice)).await
+        self.write(&notification_line(&notice), None).await
     }
 
     /// The line to write back and whether to close after it. None closes at once.
@@ -435,9 +435,19 @@ impl AppConnection {
         Ok(result_line(id, &HealthResult { health }))
     }
 
-    /// Whether all of `bytes` was taken. An app that takes nothing for too long is given up, as is
-    /// one whose admission ends meanwhile.
-    async fn write(&mut self, bytes: &[u8]) -> bool {
+    /// Whether the app is still to be given a text of its owner's that was chosen when it had
+    /// been told `generation` times to take none.
+    fn takes_own(&self, directory: &Directory, generation: u64) -> bool {
+        self.opened
+            .as_ref()
+            .and_then(|session| directory.app_of(self.user_id, &session.app))
+            .is_some_and(|app| app.own_messages == Some(generation))
+    }
+
+    /// Whether the connection is to stay. All of `bytes` is taken by then, unless it is a text of
+    /// the owner's that the app is no longer given and none of it was. An app that takes nothing
+    /// for too long is given up, as is one whose admission ends meanwhile.
+    async fn write(&mut self, bytes: &[u8], own_generation: Option<u64>) -> bool {
         let mut written = 0;
         while written < bytes.len() {
             let limit = self.shared.limits.stall_time;
@@ -450,10 +460,22 @@ impl AppConnection {
                     }
                 }
                 () = stop_requested(&mut self.shared.stopping) => return false,
-                taken = timeout(limit, self.stream.write(&bytes[written..])) => match taken {
-                    Ok(Ok(length)) if length > 0 => written += length,
-                    _ => return false,
-                },
+                ready = timeout(limit, self.stream.writable()) => {
+                    if !matches!(ready, Ok(Ok(()))) {
+                        return false;
+                    }
+                }
+            }
+            // Held while writing, so that a reload that ends such a line ends after this write.
+            let directory = self.shared.directory.borrow();
+            if own_generation.is_some_and(|generation| !self.takes_own(&directory, generation)) {
+                // A line that has begun cannot be taken back, only cut off.
+                return written == 0;
+            }
+            match self.stream.try_write(&bytes[written..]) {
+                Ok(length) if length > 0 => written += length,
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                Ok(_) | Err(_) => return false,
             }
         }
         true

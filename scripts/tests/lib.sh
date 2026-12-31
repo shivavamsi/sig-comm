@@ -1,5 +1,6 @@
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-temp=$(mktemp -d)
+# Named after TMPDIR because plain `mktemp -d` ignores it on macOS.
+temp=$(mktemp -d "${TMPDIR:-/tmp}/sig-comm.XXXXXX")
 trap 'rm -rf "$temp"' EXIT
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target/fault-copies}"
 # The copies differ from run to run, so incremental data takes gigabytes and saves little.

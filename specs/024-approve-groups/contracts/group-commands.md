@@ -8,7 +8,7 @@ They extend the [trust commands](../../009-setup-trust/contracts/trust-commands.
 | `untrust <alias>` | Removes permission for the group. Does not leave it on Signal | The alias is unknown |
 | `verify <account-id>` | Shows the safety number of a suspended member and ends the suspension after confirmation | The person is not suspended, is a contact (use the alias) or changed again |
 | `pending` | Also lists groups and invitations by ID | Never |
-| `list` | Also lists groups, member count and suspended members by account ID | Never |
+| `list-groups` | Lists groups, member count, and suspended members who are not contacts, by account ID ([033](../../033-clarify-status-and-lists/contracts/operator-commands.md)) | Never |
 
 - Members are shown by account ID, with the alias of known contacts.
 - Titles are shown as cleaned, untrusted text and grant nothing.

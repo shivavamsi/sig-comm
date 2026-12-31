@@ -4,21 +4,28 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use sig_comm_contract::notification::{ChatKind, Notification, Outcome};
+use sig_comm_contract::control::{Answer, Request};
+use sig_comm_contract::notification::{ChatKind, MessageNotice, Notification, Outcome};
+use sig_comm_contract::status::StatusReport;
 use sig_comm_core::assignment::AssignmentId;
 use sig_comm_core::client_request::{ClientId, ScopeId};
 use sig_comm_core::delivery_identity::ServerId;
+use sig_comm_core::limits::Collection;
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::send_state::{FailureReason, SendId, SendOutcome, SendResult};
 use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
 use sig_comm_core::trust::ApprovalId;
-use sig_comm_signal::simulation::messages::Written;
-use sig_comm_store::{AppResult, Store};
-use support::apps::{AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, installed};
-use support::{Base, RunningDaemon, report, surroundings};
+use sig_comm_signal::simulation::SimulatedContact;
+use sig_comm_signal::simulation::messages::{Written, sent_by_phone};
+use sig_comm_store::{AppResult, Purpose, Store};
+use support::apps::{
+    AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, an_identity, installed, wait_until,
+};
+use support::{Base, FIRST_ACCOUNT, RunningDaemon, asks, report, surroundings};
 
 /// The agent has both chats and the terminal has none.
 const BOTH_CHATS: &str = r#"
@@ -294,4 +301,308 @@ fn measures_the_time_from_arrival_to_a_reading_app() {
         at(99),
         at(100)
     ));
+}
+
+/// Both apps have alex.
+const BOTH_APPS_ON_ALEX: &str = r#"
+[apps.agent]
+user_id = 502
+chats = ["alex"]
+
+[apps.terminal]
+user_id = 503
+chats = ["alex", "sam"]
+"#;
+
+/// The next message, past the end of a replay.
+fn next_message(app: &mut App) -> MessageNotice {
+    loop {
+        match app.notification() {
+            Notification::Message(message) => return message,
+            Notification::ReplayEnd {} | Notification::Health { .. } => {}
+            other @ Notification::Delivery(_) => panic!("no message: {other:?}"),
+        }
+    }
+}
+
+fn counted(reasons: &[(&str, u64)]) -> BTreeMap<String, u64> {
+    reasons
+        .iter()
+        .map(|&(reason, count)| (reason.to_owned(), count))
+        .collect()
+}
+
+fn owners_text(receiving: &Receiving, phone: &mut SimulatedContact, text: &str) {
+    receiving.owner_writes(phone, ALEX, &Written::text(text));
+}
+
+#[test]
+fn shows_every_app_of_a_chat_what_the_owner_wrote_on_another_device() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+
+    owners_text(&receiving, &mut phone, "on my way");
+
+    let to_agent = next_message(&mut agent);
+    let to_terminal = next_message(&mut terminal);
+    for message in [&to_agent, &to_terminal] {
+        assert_eq!(message.text, "on my way");
+        assert_eq!(message.chat_kind, ChatKind::Direct);
+        assert_eq!(message.chat, "alex");
+        assert_eq!(message.chat_id, ALEX.to_string());
+        assert_eq!(message.sender_id, FIRST_ACCOUNT.to_string());
+        assert_eq!(message.sender_alias, None);
+        assert!(message.is_own && !message.delayed, "{message:?}");
+    }
+    assert_ne!(to_agent.event_id, to_terminal.event_id);
+    assert_eq!(agent.ack(&to_agent.event_id), Ok(()));
+
+    receiving.alex_writes("see you");
+    let theirs = next_message(&mut agent);
+    assert_eq!((theirs.text.as_str(), theirs.is_own), ("see you", false));
+    // What one app acknowledged the other still has.
+    drop(terminal);
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(terminal.replayed(), ["on my way", "see you"]);
+    assert_eq!(receiving.discarded(), counted(&[]));
+}
+
+#[test]
+fn keeps_the_owners_waiting_texts_through_a_restart() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+    let listener = receiving.introduced(AGENT, "agent", None);
+    owners_text(&receiving, &mut phone, "on my way");
+    drop(listener);
+
+    receiving.restart();
+
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), ["on my way"]);
+    assert_eq!(receiving.discarded(), counted(&[]));
+}
+
+#[test]
+fn holds_the_owners_own_texts_to_no_limit_a_minute() {
+    let settings = format!("sender_messages_per_minute = 2\n{BOTH_APPS_ON_ALEX}");
+    let mut receiving = Receiving::start(&settings);
+    let mut phone = receiving.phone();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+
+    for text in ["one", "two", "three"] {
+        owners_text(&receiving, &mut phone, text);
+    }
+    for text in ["four", "five", "six"] {
+        receiving.alex_writes(text);
+    }
+    owners_text(&receiving, &mut phone, "seven");
+
+    let texts: Vec<_> = (0..6).map(|_| next_message(&mut agent).text).collect();
+    assert_eq!(texts, ["one", "two", "three", "four", "five", "seven"]);
+    assert_eq!(receiving.discarded(), counted(&[("rate_limited", 1)]));
+}
+
+#[test]
+fn never_gives_back_what_the_daemons_own_device_is_said_to_have_sent() {
+    let receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    let echo = Written::text("sent by sig-comm");
+
+    // The daemon is the account's second device.
+    let envelope = phone.sends_openly(2, |sent| sent_by_phone(ALEX, &echo, sent));
+    receiving.delivers(&envelope);
+    owners_text(&receiving, &mut phone, "from the phone");
+
+    assert_eq!(next_message(&mut agent).text, "from the phone");
+    assert_eq!(receiving.discarded(), counted(&[]));
+}
+
+#[test]
+fn ignores_what_the_owner_writes_to_a_chat_that_is_not_approved() {
+    let receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    let stranger = AccountId::from_bytes([0x4d; 16]);
+
+    for unapproved in [stranger, FIRST_ACCOUNT] {
+        receiving.owner_writes(&mut phone, unapproved, &Written::text("private"));
+    }
+    owners_text(&receiving, &mut phone, "to alex");
+
+    assert_eq!(next_message(&mut agent).text, "to alex");
+    assert_eq!(receiving.discarded(), counted(&[]));
+}
+
+#[test]
+fn counts_what_the_owner_writes_while_no_app_listens_once() {
+    let receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+
+    owners_text(&receiving, &mut phone, "to nobody");
+
+    assert_eq!(receiving.discarded(), counted(&[("no_listener", 1)]));
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+}
+
+#[test]
+fn withholds_what_the_owner_writes_to_a_suspended_contact() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+    let listener = receiving.introduced(AGENT, "agent", None);
+    owners_text(&receiving, &mut phone, "queued");
+    drop(listener);
+    receiving.stop();
+    let mut store = receiving.base.store();
+    let link = link_of(&store);
+    store
+        .suspend(link, FIRST_ACCOUNT, ALEX, an_identity(), SystemTime::now())
+        .expect("suspended");
+    drop(store);
+    receiving.restart();
+
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    owners_text(&receiving, &mut phone, "while suspended");
+
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    assert_eq!(receiving.discarded(), counted(&[("withdrawn", 2)]));
+}
+
+#[test]
+fn keeps_the_owners_texts_from_an_app_that_does_not_take_them() {
+    let settings = BOTH_APPS_ON_ALEX.replace(
+        "user_id = 502\n",
+        "user_id = 502\nreceive_own_messages = false\n",
+    );
+    let mut receiving = Receiving::start(&settings);
+    let mut phone = receiving.phone();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+
+    // Only an app that does not take them is there.
+    owners_text(&receiving, &mut phone, "alone");
+    assert_eq!(receiving.discarded(), counted(&[("no_listener", 1)]));
+
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    owners_text(&receiving, &mut phone, "mine");
+    receiving.alex_writes("theirs");
+
+    assert_eq!(next_message(&mut terminal).text, "mine");
+    assert_eq!(next_message(&mut terminal).text, "theirs");
+    assert_eq!(next_message(&mut agent).text, "theirs");
+    assert_eq!(receiving.discarded(), counted(&[("no_listener", 1)]));
+}
+
+/// Fills the table of suspensions, so that no other can be saved.
+fn fill_suspensions(store: &mut Store) {
+    let numbers: Vec<u16> = (0..1_000).collect();
+    for batch in numbers.chunks(100) {
+        store
+            .write(Purpose::Completion, |transaction| {
+                for number in batch {
+                    let [high, low] = number.to_be_bytes();
+                    let other = AccountId::from_bytes([
+                        high, low, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9,
+                    ]);
+                    let key = Store::suspension_key(FIRST_ACCOUNT, other);
+                    transaction.put_record(Collection::Suspensions, &key, &[5; 33])?;
+                }
+                Ok(())
+            })
+            .expect("saved");
+    }
+}
+
+#[test]
+fn holds_back_the_owners_texts_to_a_contact_whose_suspension_cannot_be_saved() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+    let listener = receiving.introduced(AGENT, "agent", None);
+    owners_text(&receiving, &mut phone, "queued");
+    drop(listener);
+    receiving.stop();
+    fill_suspensions(&mut receiving.base.store());
+    receiving.restart();
+
+    receiving.alex.change_identity();
+    receiving.signal.send(&receiving.alex.first_message());
+    wait_until("the suspension to fail", || {
+        let (_, answer) = asks(&receiving.base, &receiving.host, &Request::Status {});
+        let Answer::Ok { result } = answer else {
+            panic!("no status: {answer:?}");
+        };
+        !StatusReport::from_result(result).expect("a status").ready
+    });
+
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+}
+
+/// Both apps have the own chat, and the agent takes none of the owner's texts.
+const BOTH_APPS_ON_NOTES: &str = r#"
+[apps.agent]
+user_id = 502
+chats = ["notes"]
+receive_own_messages = false
+
+[apps.terminal]
+user_id = 503
+chats = ["notes"]
+"#;
+
+#[test]
+fn gives_a_note_to_each_app_that_takes_the_owners_texts_once() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_NOTES);
+    let mut phone = receiving.approve_notes();
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(terminal.replayed(), Vec::<String>::new());
+
+    let written = Written::text("buy milk");
+    let envelope = phone.seals(|sent| sent_by_phone(FIRST_ACCOUNT, &written, sent));
+    receiving.delivers(&envelope);
+
+    let note = next_message(&mut terminal);
+    let own = FIRST_ACCOUNT.to_string();
+    assert_eq!(
+        (note.chat.as_str(), note.text.as_str()),
+        ("notes", "buy milk")
+    );
+    assert_eq!(
+        (note.chat_id.as_str(), note.sender_id.as_str()),
+        (own.as_str(), own.as_str())
+    );
+    assert_eq!(
+        (note.sender_alias, note.is_own, note.chat_kind),
+        (None, true, ChatKind::Direct)
+    );
+    drop(terminal);
+    // Delivered again, it is the same note, and it waits through a restart.
+    receiving.signal.send(&envelope);
+    receiving.restart();
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(terminal.replayed(), ["buy milk"]);
+    drop(agent);
+    let mut agent = receiving.introduced(AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    assert_eq!(receiving.discarded(), BTreeMap::new());
+}
+
+#[test]
+fn counts_a_note_that_no_app_listens_for_and_keeps_none_from_before_approval() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_NOTES);
+    let mut early = receiving.phone();
+    receiving.owner_writes(&mut early, FIRST_ACCOUNT, &Written::text("before approval"));
+    assert_eq!(receiving.discarded(), BTreeMap::new());
+    let mut phone = receiving.approve_notes();
+    let mut terminal = receiving.introduced(TERMINAL, "terminal", None);
+    assert_eq!(terminal.replayed(), Vec::<String>::new());
+    drop(terminal);
+
+    receiving.owner_writes(&mut phone, FIRST_ACCOUNT, &Written::text("to nobody"));
+
+    assert_eq!(receiving.discarded().get("no_listener"), Some(&1));
 }

@@ -1,12 +1,13 @@
 //! An app as the daemon sees it: a connection to its socket that writes and reads lines.
 
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use sig_comm_contract::control::Answer;
+use sig_comm_contract::control::{Answer, Request};
 
 use sig_comm_contract::lines::LineBuffer;
 use sig_comm_contract::notification::{DeliveryNotice, MessageNotice, Notification};
@@ -30,11 +31,11 @@ use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
 use sig_comm_core::trust::{ApprovalId, Contact, Identity};
 use sig_comm_daemon::app_socket::AppLimits;
 use sig_comm_daemon::serve::Surroundings;
-use sig_comm_signal::simulation::messages::Written;
+use sig_comm_signal::simulation::messages::{Written, sent_by_phone};
 use sig_comm_signal::simulation::{SimulatedContact, SimulatedSignal};
 use sig_comm_store::{NewSend, Store};
 
-use super::{Base, FIRST_ACCOUNT, FakeHost, RunningDaemon, set, surroundings};
+use super::{Base, FIRST_ACCOUNT, FakeHost, RunningDaemon, asks, set, surroundings};
 
 pub const AGENT: u32 = 502;
 pub const TERMINAL: u32 = 503;
@@ -287,6 +288,14 @@ impl App {
                 Err(error) => panic!("nothing came: {error}"),
             }
         }
+    }
+
+    /// Waits for the first bytes of what comes next, and keeps them for the line they belong to.
+    pub fn receive_some(&mut self) {
+        let mut chunk = [0; 64];
+        let length = self.stream.read(&mut chunk).expect("something comes");
+        assert!(length > 0, "closed");
+        self.received.push(&chunk[..length]);
     }
 
     pub fn next(&mut self) -> Option<ServerLine> {
@@ -588,6 +597,39 @@ impl Receiving {
     pub fn sam_writes(&mut self, text: &str) {
         let envelope = self.sam.writes(&Written::text(text));
         self.delivers(&envelope);
+    }
+
+    /// This account's own phone, which can copy to the daemon what it sends.
+    pub fn phone(&self) -> SimulatedContact {
+        let mut phone = self.signal.own_phone(FIRST_ACCOUNT);
+        phone.start_session(FIRST_ACCOUNT, OurIdentity::Account);
+        phone
+    }
+
+    /// Approves the account's own chat as `notes`, as the administrator would, and gives the
+    /// phone that writes there.
+    pub fn approve_notes(&mut self) -> SimulatedContact {
+        self.stop();
+        let ours = sig_comm_signal::simulation::our_identity();
+        approve(&self.base, &[(FIRST_ACCOUNT, "notes", ours)]);
+        self.restart();
+        self.phone()
+    }
+
+    /// The owner writes `written` to `to` on the phone.
+    pub fn owner_writes(&self, phone: &mut SimulatedContact, to: AccountId, written: &Written) {
+        let envelope = phone.seals(|sent| sent_by_phone(to, written, sent));
+        self.delivers(&envelope);
+    }
+
+    /// Everything discarded so far, by reason, as root is told.
+    pub fn discarded(&self) -> BTreeMap<String, u64> {
+        let (_, Answer::Ok { result }) = asks(&self.base, &self.host, &Request::Status {}) else {
+            panic!("no status");
+        };
+        let status = StatusReport::from_result(result).expect("a status");
+        let queue = status.facts.totals.and_then(|totals| totals.queue);
+        queue.expect("counts").discarded
     }
 
     pub fn connect(&self, user_id: u32) -> App {

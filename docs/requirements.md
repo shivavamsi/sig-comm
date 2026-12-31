@@ -100,6 +100,8 @@ Signal account  <-->  sig-commd (_sigcomm)  <-->  local apps via Unix socket
 - **TR-2** Identify a contact by authenticated Signal account ID (ACI, a UUID) and a group by its
   authenticated group ID. Names, numbers, aliases and text confer no authority. Reject ambiguous IDs.
   Aliases are unique across contacts and groups. Never resolve queued work through an alias alone.
+  The linked account's own chat (Note to Self) is denied like any other. The administrator approves
+  it from `pending` under the account's own ACI, which is never inferred from a number.
   `trust contact` accepts a phone number only as `+`, country code and digits, such as `+14155550123`.
   Official components cannot resolve a new number to an ACI. Check the format, leave trust unchanged and
   direct the administrator to approve the ACI from `pending` once the contact has written. Bind trust to
@@ -125,6 +127,8 @@ Signal account  <-->  sig-commd (_sigcomm)  <-->  local apps via Unix socket
   [safety number](https://support.signal.org/hc/en-us/articles/360007060632-What-is-a-safety-number-and-why-do-I-see-that-it-changed)
   and confirms the current identity with `verify`. Reject stale confirmations. Re-adding a contact,
   reconnecting or resetting a session must never clear an outstanding suspension.
+  Note to Self has no safety number to compare, since both ends are one account. Removing it ends
+  access to that chat only: it never blocks the account, pauses a group or forgets a device session.
 - **TR-6** Apply administrator trust and routing changes atomically without restarting. Reject invalid
   updates in full and retain the previous valid configuration. Recheck before every app delivery,
   network submission and retry. On revocation, identity change or route replacement, discard affected
@@ -133,7 +137,8 @@ Signal account  <-->  sig-commd (_sigcomm)  <-->  local apps via Unix socket
   data cannot be recalled. Revoking a contact does not remove them from a Signal group. Block
   group sends until the operator reviews any audience that still includes a revoked contact.
 - **TR-7** For unknown senders and invitations keep only authenticated ID, optional sanitized display
-  name, last seen time and count. Limit to 100 entries, evict least recently seen first. No body,
+  name, last seen time, count and, for a sender, the phone number Signal authenticates when they share
+  it. That number is shown to the administrator alone and decides nothing. Limit to 100 entries, evict least recently seen first. No body,
   automatic group join or replay on approval. Escape terminal control characters in CLI output.
 - **TR-8** No replies, delivery/read receipts, typing indicators or recovery messages to untrusted
   senders. Transport acknowledgements to Signal are separate. Approved group traffic is visible
@@ -154,7 +159,8 @@ sudo sig-comm trust group <group-id> --as <alias>
 sudo sig-comm confirm-group <alias>
 sudo sig-comm untrust <alias>
 sudo sig-comm rename <alias> <new-alias>
-sudo sig-comm list
+sudo sig-comm list-contacts
+sudo sig-comm list-groups
 sudo sig-comm reload
 ```
 
@@ -162,7 +168,8 @@ The contact messages first. Inspect the pending ACI, approve it with `trust cont
 route exists. New messages can flow immediately once both conditions hold. The initial request must
 be resent. Use `verify` after an identity change. Accept group invitations on the primary phone,
 review membership and trust the group. `confirm-group` shows changes and requires interactive
-confirmation before resuming group sends. `list` shows current trust, suspension and routing.
+confirmation before resuming group sends. `list-contacts` shows trusted contacts and any suspension.
+`list-groups` shows trusted groups, their state and suspended members who are not contacts.
 `reload` validates administrator-owned configuration (app names, UIDs, routes and limits).
 `status` is available to configured users and administrators. Only root sees global queue totals.
 No view includes message content, identities or pending names.
@@ -225,7 +232,8 @@ Three acknowledgements have different meanings.
 ### Inbound
 
 - **IN-1** Deliver the original UTF-8 text, stable event ID, sender ACI and optional alias, chat kind,
-  immutable chat ID and alias, sent time, first received time and `delayed`. Use UTC epoch milliseconds.
+  immutable chat ID and alias, sent time, first received time, `delayed` and `is_own`, which marks a text
+  written on another device of the linked account (030). Use UTC epoch milliseconds.
   Never treat a quoted author, forwarded content or profile name as the sender.
 - **IN-2** At each app delivery mark `delayed` if the message is over five minutes old, has waited
   locally over five minutes, or its time is missing, in the future or unreliable. Preserve original
@@ -238,15 +246,19 @@ Three acknowledgements have different meanings.
 - **IN-4** Accept at most 65,536 UTF-8 bytes per text and by default 20 eligible messages per sender
   across chats in a rolling 60 seconds, configurable by administrator. Count distinct messages using
   local arrival time. Discard excess or oversized messages with aggregate counters and no reply.
-  Bound parsing and pending-sender work even before authorization.
+  Bound parsing and pending-sender work even before authorization. Texts from the account's other devices
+  neither count toward this limit nor are discarded by it (030).
 - **IN-5** Assign each enabled chat to one or more apps. A chat may appear once in each
   app's list. Reject a repeated chat within one list. Disable unmapped chats. A group participant
   need not have a direct route. When processing an eligible message, deliver it to every
-  authorized app currently connected for that chat. Exclude assignments newer than the message.
+  authorized app currently connected for that chat. Exclude assignments newer than the message. For texts
+  from the account's other devices, also exclude apps whose `receive_own_messages` setting is off. It is on
+  by default (030).
   If the chat has a valid assignment but no matching listener, count one `no_listener` discard,
   delete the text and never replay it. Preserve arrival order per app and chat. Count a message
   once against the sender limit regardless of the number of listeners.
-- **IN-6** Only standalone text creates an app event. Ignore own-device echoes, history, receipts,
+- **IN-6** Only standalone text creates an app event. A text from another device of the account is one when
+  its chat is approved (030). Ignore copies of what sig-comm sent, history, receipts,
   edits, deletions and unsupported content, including captions on attachments. Process necessary
   protocol control traffic separately without downloading media. Suppress disappearing content and
   block sending into chats with active or unknown disappearance timers. One message in a direct chat, even
@@ -385,7 +397,7 @@ may delay access until the volume is unlocked. Do not promise uninterrupted over
 - **SL-2** Treat server storage as finite. Signal [describes a mailbox window of up to 45 days](https://signal.org/blog/a-synchronized-start-for-linked-devices/).
   Separately, [linked device guidance](https://support.signal.org/hc/en-us/articles/360007320551-Linked-Devices)
   calls for opening Signal on the phone at least every 30 days and warns of unlinking after 45 days
-  of device inactivity. Include these limits in setup instructions. Neither guarantees redelivery.
+  of inactivity. Include these limits in setup instructions. Neither guarantees redelivery.
 
 ## 6. Threat model and app obligations
 
