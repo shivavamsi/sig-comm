@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: "If I receive a message while I'm midway through typing, whatever is typed so far disappears from the
 screen, but is sent." and "It would be nice to see the name and timestamp of the sender as well."

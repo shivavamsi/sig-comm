@@ -44,7 +44,7 @@ Run T002 and T003 in parallel before T004. Run T005–T007 in parallel before T0
 032 changes the same pending record, so do not work on both at once.
 
 The recommended feature order is **033 → 031 → 030 → 032 → 029**, matching the
-[specification index](../README.md#from-first-use-feedback-drafts). Only 030 → 032 is a new hard
+[specification index](../README.md#from-first-use-feedback). Only 030 → 032 is a new hard
 feature dependency. Keep shared source/contract edits sequential and preserve earlier feature changes.
 
 ## Notes from implementation
@@ -54,6 +54,8 @@ feature dependency. Keep shared source/contract edits sequential and preserve ea
   `crates/contract/tests/messages.rs` and `crates/daemon/tests/contact_trust.rs`.
 - T005, T007: approval and the 101st entry delete the whole record, number included, through the tests that
   already cover them.
+
+**Not met on 2026-12-30** T013 has its automated checks. The official-app trials with number sharing on and off are not run.
 
 ## Requirement Coverage
 

@@ -207,6 +207,13 @@ impl FakeMac {
         self.state.borrow().owners.get(&inode).copied()
     }
 
+    /// For a file the test has just made: a file system may hand it the number of a deleted one,
+    /// whose owner this Mac still has.
+    pub fn forget_owner(&self, path: &Path) {
+        let inode = fs::symlink_metadata(path).expect("there").ino();
+        self.state.borrow_mut().owners.remove(&inode);
+    }
+
     /// Everything on the disk.
     pub fn tree(&self) -> Vec<Entry> {
         let mut entries = Vec::new();

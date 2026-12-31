@@ -20,7 +20,8 @@ use sig_comm_core::trust::{ApprovalId, Contact};
 use sig_comm_core::withdrawal::still_covered;
 
 use crate::account::milliseconds_since_1970;
-use crate::delivery::last_result_place;
+use crate::assignments::put_routes;
+use crate::delivery::{Owner, last_result_place, remember};
 use crate::protocol::{LinkChange, Reader, record_key};
 use crate::trust::contact_from;
 use crate::{Purpose, Store, StoreError, Transaction};
@@ -37,6 +38,8 @@ const RATES: Collection = Collection::SenderRates;
 const COUNTERS: Collection = Collection::DiscardCounters;
 /// An event may be 64 KiB, so few fit into one change.
 const WITHDRAWN_AT_ONCE: usize = 10;
+/// Stands for no app: what has it is already counted and waits only to be cleared.
+const RETIRED: AssignmentId = AssignmentId::from_bytes([0xff; 16]);
 
 /// Stands where a reason's code does, in the key of the count of messages that could not be read
 /// and were not asked for again.
@@ -625,21 +628,60 @@ impl Store {
         })
     }
 
-    /// Discards and counts what `ours` wrote that waits under one of `assignments`, whose apps
-    /// are no longer given their owner's texts.
+    /// Takes what `ours` wrote from every app that `is_silent` and, in the same change, saves
+    /// `routes`. Nothing is written when there is nothing to take. Such a copy is owed no longer, is counted, and counts as taken over, so that a
+    /// late acknowledgement of it is answered. Its text is cleared with what no assignment covers,
+    /// as [`Self::withdraw_unrouted`] does. Returns how many copies there were.
     ///
     /// # Errors
-    /// Fails when the data cannot be read or written, leaving some still waiting.
-    pub fn withdraw_own(
+    /// Fails when the data cannot be read or written, having changed nothing.
+    pub fn retire_own(
         &mut self,
         link: LinkNumber,
+        routes: &Routes,
         ours: AccountId,
-        assignments: &[AssignmentId],
+        is_silent: impl Fn(&Name) -> bool,
         now: SystemTime,
     ) -> Result<u64, StoreError> {
-        self.withdraw_where(link, now, |entry| {
-            entry.sender == ours && entry.assignment.is_some_and(|id| assignments.contains(&id))
-        })
+        let retired: Vec<(Entry, &Name)> = self
+            .read(|transaction| index(transaction, link))?
+            .into_iter()
+            .filter(|entry| entry.sender == ours)
+            .filter_map(|entry| {
+                let id = entry.assignment?;
+                let app = &routes.assignments.iter().find(|held| held.id == id)?.app;
+                is_silent(app).then_some((entry, app))
+            })
+            .collect();
+        let how_many = u64::try_from(retired.len()).map_err(damaged)?;
+        if retired.is_empty() {
+            return Ok(0);
+        }
+        // Only index records and counts change, so that all of it fits into one change.
+        self.write(Purpose::Completion, |transaction| {
+            put_routes(transaction, link, routes)?;
+            for (mut entry, app) in retired {
+                entry.assignment = Some(RETIRED);
+                transaction.put_record(INDEX, &entry.key, &entry.record())?;
+                count(
+                    transaction,
+                    DiscardReason::Withdrawn.stored_code(),
+                    &[app],
+                    1,
+                    now,
+                )?;
+                if let Some((binding, event)) = routes.binding(app).zip(entry.event) {
+                    let owner = Owner {
+                        scope: &binding.scope,
+                        assignments: &[],
+                        chat: None,
+                    };
+                    remember(transaction, link, &owner, entry.chat, event, now)?;
+                }
+            }
+            Ok(())
+        })?;
+        Ok(how_many)
     }
 
     /// Discards and counts the events whose assignment is no longer among `routes`. One that never
@@ -671,12 +713,16 @@ impl Store {
             .into_iter()
             .filter(|entry| is_withdrawn(entry))
             .collect();
+        let is_counted = |entry: &&Entry| entry.assignment != Some(RETIRED);
         // An app is told of what it loses in a chat that it still has.
         let routes = self.routes(link)?;
         for chunk in entries.chunks(WITHDRAWN_AT_ONCE) {
             self.write(Purpose::Completion, |transaction| {
                 for entry in chunk {
                     entry.remove(transaction, link)?;
+                    if !is_counted(&entry) {
+                        continue;
+                    }
                     let app = routes
                         .assignments
                         .iter()
@@ -693,7 +739,7 @@ impl Store {
                 Ok(())
             })?;
         }
-        u64::try_from(entries.len()).map_err(damaged)
+        u64::try_from(entries.iter().filter(is_counted).count()).map_err(damaged)
     }
 
     /// Gives each event that was saved before apps existed the assignment of its chat, if the

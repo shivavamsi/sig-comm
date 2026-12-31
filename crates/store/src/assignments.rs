@@ -10,7 +10,7 @@ use sig_comm_core::link::LinkNumber;
 use sig_comm_core::name::Name;
 
 use crate::protocol::Reader;
-use crate::{Purpose, Store, StoreError};
+use crate::{Purpose, Store, StoreError, Transaction};
 
 /// Version 2 keeps when each assignment began.
 const RECORD_VERSION: u8 = 2;
@@ -109,6 +109,14 @@ fn routes_from(value: &[u8]) -> Result<Routes, StoreError> {
     }
 }
 
+pub(crate) fn put_routes(
+    transaction: &mut Transaction<'_>,
+    link: LinkNumber,
+    routes: &Routes,
+) -> Result<(), StoreError> {
+    transaction.put_record(ROUTES, &link.key(&[]), &record(routes)?)
+}
+
 impl Store {
     /// The routes saved for `link`, which are none until some are saved.
     ///
@@ -125,9 +133,8 @@ impl Store {
     /// # Errors
     /// Fails when the data cannot be written.
     pub fn save_routes(&mut self, link: LinkNumber, routes: &Routes) -> Result<(), StoreError> {
-        let value = record(routes)?;
         self.write(Purpose::Completion, |transaction| {
-            transaction.put_record(ROUTES, &link.key(&[]), &value)
+            put_routes(transaction, link, routes)
         })
     }
 }

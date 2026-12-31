@@ -5,8 +5,14 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(target_os = "macos")]
+use std::fs;
+#[cfg(target_os = "macos")]
+use std::io::Read;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
@@ -14,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use sig_comm_contract::control::Request;
 use sig_comm_core::host::Caller;
-use support::apps::{AGENT, Receiving, TERMINAL, TWO_APPS, wait_until};
+use support::apps::{AGENT, Receiving, TERMINAL, TWO_APPS, status_of, wait_until};
 use support::{asks, set};
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -124,6 +130,12 @@ fn reads_what_waits_sends_and_later_shows_the_result() {
     assert!(took < Duration::from_secs(2), "{took:?}");
     let send_id = queued.strip_prefix("queued ").expect("queued").trim_end();
     wait_until("the text to go out", || sam_read(&receiving) == ["Yes"]);
+    // Stopped before the server's answer is saved, the daemon can only call the send uncertain.
+    wait_until("the result to be saved", || {
+        status_of(&receiving.base, &receiving.host, 0)
+            .and_then(|status| status.facts.totals?.queue)
+            .is_some_and(|queue| queue.unfinished_parts == 0)
+    });
     // A result is kept until it is taken over, also across a restart.
     receiving.restart();
     let mut results = String::new();
@@ -263,8 +275,9 @@ fn neither_shows_nor_sends_to_another_apps_chat() {
     assert_eq!(agent.message().text, "for the agent");
 }
 
-/// A command in a terminal of its own, which the system's `script` makes. The terminal's name and
-/// settings are printed before the command, and how it ended and the settings after it.
+/// A command in a terminal of its own, which the system's `script` makes. Its settings are printed
+/// before the command, and how it ended and the settings after it. While it runs, a second part of
+/// the shell tells what is set once the file `$ASKED` is there.
 #[cfg(target_os = "macos")]
 struct InTerminal {
     child: Child,
@@ -272,18 +285,25 @@ struct InTerminal {
     chunks: Receiver<Vec<u8>>,
     shown: Vec<u8>,
     seen: usize,
+    asked: PathBuf,
 }
 
 #[cfg(target_os = "macos")]
 impl InTerminal {
     fn start(receiving: &Receiving, arguments: &[&str]) -> Self {
         let command = program(receiving, TERMINAL, arguments);
-        // An interrupt ends the command and leaves the shell to report it.
-        let around = r#"trap : INT; tty; stty -g; "$0" "$@"; echo "ended $?"; stty -g"#;
+        // An interrupt ends the command and leaves the shell to report it. The terminal is asked
+        // through the descriptor the shell has, as not every computer can open it again by name.
+        let around = r#"exec 3<&0; trap : INT; stty -g
+            { until [ -e "$ASKED" ]; do sleep 0.1; done
+              stty -a <&3 >"$ASKED.told" 2>&1; echo "stty ended $?" >>"$ASKED.told"; } &
+            "$0" "$@"; echo "ended $?"; stty -g; kill $! 2>/dev/null; true"#;
+        let asked = receiving.base.layout().run_folder().join("asked");
         let mut child = Command::new("/usr/bin/script")
             .args(["-q", "/dev/null", "/bin/sh", "-c", around])
             .arg(command.get_program())
             .args(command.get_args())
+            .env("ASKED", &asked)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -305,6 +325,7 @@ impl InTerminal {
             chunks,
             shown: Vec::new(),
             seen: 0,
+            asked,
         }
     }
 
@@ -329,11 +350,20 @@ impl InTerminal {
         self.keyboard.write_all(keys.as_bytes()).expect("typed");
     }
 
-    /// The terminal's name and settings, printed before the command starts.
-    fn before(&mut self) -> (String, String) {
-        let name = self.shows("\r\n").trim_end().to_owned();
-        let settings = self.shows("\r\n").trim_end().to_owned();
-        (name, settings)
+    /// The terminal's settings, printed before the command starts.
+    fn before(&mut self) -> String {
+        self.shows("\r\n").trim_end().to_owned()
+    }
+
+    /// What `stty` says is set while the command runs.
+    fn set_now(&self) -> Vec<String> {
+        fs::write(&self.asked, "").expect("asked");
+        let told = self.asked.with_extension("told");
+        let read = || fs::read_to_string(&told).unwrap_or_default();
+        wait_until("the settings to be told", || read().contains("stty ended "));
+        let all = read();
+        assert!(all.contains("stty ended 0"), "{all}");
+        all.split_whitespace().map(str::to_owned).collect()
     }
 
     /// How the command ended and the settings it left.
@@ -363,24 +393,13 @@ fn without_pending_line(settings: &str) -> String {
     cleared.collect::<Vec<_>>().join(":")
 }
 
-/// What `stty` says is set for the terminal named `terminal`.
-#[cfg(target_os = "macos")]
-fn settings_of(terminal: &str) -> Vec<String> {
-    let told = Command::new("/bin/stty")
-        .args(["-f", terminal, "-a"])
-        .output()
-        .expect("stty runs");
-    let all = text(&told.stdout);
-    all.split_whitespace().map(str::to_owned).collect()
-}
-
 #[cfg(target_os = "macos")]
 #[test]
 fn shows_the_typed_line_again_after_messages_and_sends_all_of_it() {
     let mut receiving = Receiving::start(TWO_APPS);
     receiving.leave_for_terminal("hi");
     let mut chat = InTerminal::start(&receiving, &["chat", "sam"]);
-    let (terminal, before) = chat.before();
+    let before = chat.before();
     chat.shows(" sam: hi");
 
     chat.types("half a li");
@@ -392,7 +411,7 @@ fn shows_the_typed_line_again_after_messages_and_sends_all_of_it() {
     // The request to show the line follows the text.
     thread::sleep(Duration::from_millis(500));
     // Editing lines and showing what is typed stay with the system.
-    let during = settings_of(&terminal);
+    let during = chat.set_now();
     assert!(during.iter().any(|word| word == "icanon"), "{during:?}");
     assert!(during.iter().any(|word| word == "echo"), "{during:?}");
     assert_eq!(sam_read(&receiving), Vec::<String>::new());
@@ -415,7 +434,7 @@ fn leaves_the_terminal_as_it_was_and_sends_nothing_when_interrupted() {
     let mut receiving = Receiving::start(TWO_APPS);
     receiving.leave_for_terminal("hi");
     let mut chat = InTerminal::start(&receiving, &["chat", "sam"]);
-    let (_, before) = chat.before();
+    let before = chat.before();
     chat.shows(" sam: hi");
 
     chat.types("half");

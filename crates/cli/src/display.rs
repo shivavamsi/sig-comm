@@ -15,7 +15,11 @@ pub fn message(notice: &MessageNotice, when: Option<&str>) -> String {
     let sender = if notice.is_own {
         "me"
     } else {
-        notice.sender_alias.as_ref().unwrap_or(&notice.sender_id)
+        match notice.sender_alias.as_deref() {
+            // A contact may be called `me`, and must not read as the owner.
+            Some("me") => "me (contact)",
+            alias => alias.unwrap_or(&notice.sender_id),
+        }
     };
     let delay = if notice.delayed { " (delayed)" } else { "" };
     line(

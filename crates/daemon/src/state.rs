@@ -420,20 +420,18 @@ impl DaemonState {
                     .set_budget(settings.data_budget_bytes())
                     .map_err(budget_refusal)?;
                 // Saved before the settings change, so that a refusal leaves them as they were.
-                if let Some(active) = link
-                    && let Err(refused) =
-                        apps::keep_routes(store, active.number, &planned.plan.routes)
-                {
-                    // The budget that was just in force is taken again.
-                    let _restored = store.set_budget(previous);
-                    return Err(refused);
-                }
-                // Gone before the new setting is in force, so that no later one brings them back.
-                let routes = &planned.plan.routes;
+                let (link, routes) = (link.as_ref(), &planned.plan.routes);
                 let now = self.clock.now();
-                let link = link.as_ref();
                 retired = apps::retire_own_messages(store, link, &settings, routes, now)
+                    .and_then(|taken| {
+                        // Saved already, where a text was taken.
+                        if let Some(active) = link {
+                            apps::keep_routes(store, active.number, routes)?;
+                        }
+                        Ok(taken)
+                    })
                     .inspect_err(|_refused| {
+                        // The budget that was just in force is taken again.
                         let _restored = store.set_budget(previous);
                     })?;
                 *in_force = settings;

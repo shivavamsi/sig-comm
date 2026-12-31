@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -419,6 +420,16 @@ pub fn welcome(line: Option<ServerLine>) -> HelloResult {
 
 /// Connects and introduces itself, also while the daemon has yet to notice that the app's earlier
 /// connection is gone.
+/// Runs one statement on the daemon's database from outside, to make a write of the daemon's fail.
+pub fn alter(layout: &Layout, statement: &str) {
+    let status = Command::new("sqlite3")
+        .arg(layout.data_folder().join("sig-comm.db"))
+        .arg(statement)
+        .status()
+        .expect("sqlite3 runs");
+    assert!(status.success(), "{statement}");
+}
+
 pub fn introduced(
     layout: &Layout,
     host: &FakeHost,

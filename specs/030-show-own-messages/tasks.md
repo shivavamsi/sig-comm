@@ -56,7 +56,7 @@ T002 and T003 can run together. Complete T004 and T005 before the independent US
 Run T012–T015 in order. After US1, T016 and T017 can run together. Complete 030 before 032.
 
 The recommended feature order is **033 → 031 → 030 → 032 → 029**, matching the
-[specification index](../README.md#from-first-use-feedback-drafts). Only 030 → 032 is a new hard
+[specification index](../README.md#from-first-use-feedback). Only 030 → 032 is a new hard
 feature dependency. Keep shared source/contract edits sequential and preserve earlier feature changes.
 
 ## Notes from implementation
@@ -67,6 +67,9 @@ feature dependency. Keep shared source/contract edits sequential and preserve ea
   need no store change.
 - T011: no log event was added, and the log accepts fixed event codes only, so the regression is on `Debug`
   output in `crates/signal/tests/content.rs`.
+
+**Not met on 2026-12-30** T020 has its automated checks and the idle figures. The send latency trial missed its budget in Low Power
+Mode on battery, and the official-app trials are not run.
 
 ## Requirement Coverage
 

@@ -20,12 +20,11 @@ pub struct PendingEntry {
     pub phone_number: Option<String>,
 }
 
-/// A number is not shown by accident.
+/// Nobody's ID or number is shown by accident.
 impl fmt::Debug for PendingEntry {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("PendingEntry")
-            .field("account_id", &self.account_id)
             .field("seconds_since_seen", &self.seconds_since_seen)
             .field("count", &self.count)
             .field("is_this_account", &self.is_this_account)
@@ -146,8 +145,6 @@ impl fmt::Debug for PendingCheck {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("PendingCheck")
-            .field("account_id", &self.account_id)
-            .field("safety_number", &self.safety_number)
             .field("is_this_account", &self.is_this_account)
             .finish_non_exhaustive()
     }

@@ -240,8 +240,8 @@ fn trusted_chats(store: &Store, link: LinkNumber) -> Result<Vec<(Name, ChatId)>,
     Ok(contacts.chain(groups).collect())
 }
 
-/// Takes back the owner's texts that wait for apps that are no longer given them, and returns how
-/// many there were.
+/// Takes back the owner's texts that wait for apps that are no longer given them, saving the
+/// assignments of `link` in the same change, and returns how many there were.
 pub(super) fn retire_own_messages(
     store: &mut Store,
     link: Option<&LinkRecord>,
@@ -252,17 +252,14 @@ pub(super) fn retire_own_messages(
     let Some(link) = link else {
         return Ok(0);
     };
-    let without: Vec<AssignmentId> = routes
-        .assignments
-        .iter()
-        .filter(|assignment| !settings.gives_own_messages(&assignment.app))
-        .map(|assignment| assignment.id)
-        .collect();
-    if without.is_empty() {
-        return Ok(0);
-    }
     store
-        .withdraw_own(link.number, link.credentials.account, &without, now)
+        .retire_own(
+            link.number,
+            routes,
+            link.credentials.account,
+            |app| !settings.gives_own_messages(app),
+            now,
+        )
         .map_err(|_cause| BlockReason::DataUnavailable)
 }
 
@@ -408,6 +405,9 @@ impl DaemonState {
             self.admitted = Vec::new();
         }
         self.account_names = account_names;
+        // Configured apps alone, so that reloads cannot grow this past the limit on apps.
+        self.own_disabled
+            .retain(|name, _| settings.apps().iter().any(|app| app.name() == name));
         for app in settings.apps() {
             if !settings.gives_own_messages(app.name()) {
                 let told = self.own_disabled.entry(app.name().clone()).or_default();

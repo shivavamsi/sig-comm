@@ -41,7 +41,7 @@ behavior passing; extend constructor/fixture callers with any changed types in t
 ## Phase 5: Verification and documentation
 
 - [X] T012 Run the classified stale-command/wording scan in `specs/033-clarify-status-and-lists/quickstart.md`; correct remaining supported usage/contract examples and record any intentionally historical matches in `docs/validation.md`.
-- [ ] T013 Run the quickstart targeted checks and full offline gate from `scripts/check.sh`; record pass/fail/skips in `docs/validation.md` and confirm no persistent-data, wire-format or privilege change. Mark this spec implemented in `specs/README.md` and `spec.md`.
+- [X] T013 Run the quickstart targeted checks and full offline gate from `scripts/check.sh`; record pass/fail/skips in `docs/validation.md` and confirm no persistent-data, wire-format or privilege change. Mark this spec implemented in `specs/README.md` and `spec.md`.
 
 ## Dependencies and Parallel Work
 
@@ -50,7 +50,7 @@ Setup → foundation → US1 → US2 → verification. T003–T005 may run in pa
 US1: T003 (contacts), T004 (groups) and T005 (daemon boundary) are parallel test-writing opportunities. US2: T008 (status test) and T009 (source/document check) edit separate files.
 
 The recommended feature order is **033 → 031 → 030 → 032 → 029**, matching the
-[specification index](../README.md#from-first-use-feedback-drafts). Only 030 → 032 is a new hard
+[specification index](../README.md#from-first-use-feedback). Only 030 → 032 is a new hard
 feature dependency. Keep shared source/contract edits sequential and preserve earlier feature changes.
 
 ## Requirement Coverage

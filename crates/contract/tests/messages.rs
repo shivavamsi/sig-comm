@@ -306,24 +306,27 @@ fn reads_a_pending_answer_without_a_number_as_no_number() {
     assert_eq!(check.phone_number, None);
 }
 
-/// Who reads a log may not learn anyone's number from it.
+/// Who reads a log may learn nobody's ID or number from it (Constitution V).
 #[test]
-fn keeps_numbers_out_of_debug_output() {
+fn keeps_identifiers_and_numbers_out_of_debug_output() {
+    let account = "5b0c9a52-0000-4000-8000-000000000001";
     let entry = PendingEntry {
-        account_id: "an ID".to_owned(),
+        account_id: account.to_owned(),
         seconds_since_seen: 1,
         count: 1,
         is_this_account: false,
         phone_number: Some("+14155550111".to_owned()),
     };
     let check = PendingCheck {
-        account_id: "an ID".to_owned(),
-        safety_number: None,
+        account_id: account.to_owned(),
+        safety_number: Some("123450".repeat(10)),
         is_this_account: false,
         phone_number: Some("+14155550111".to_owned()),
     };
 
     let shown = format!("{entry:?} {check:?}");
 
-    assert!(!shown.contains("4155550111"), "{shown}");
+    for private in [account, "123450", "4155550111"] {
+        assert!(!shown.contains(private), "{shown}");
+    }
 }

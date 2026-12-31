@@ -250,6 +250,7 @@ fn removes_a_link_planted_in_the_data_without_touching_its_target() {
         completed(&mac.install());
         let target = mac.on_disk("theirs");
         fs::write(&target, "theirs").expect("written");
+        mac.forget_owner(&target);
         std::os::unix::fs::symlink(&target, inside(&mac, "data/planted")).expect("linked");
         fs::hard_link(&target, inside(&mac, "data/twin")).expect("linked");
 

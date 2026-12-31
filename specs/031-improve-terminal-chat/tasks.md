@@ -35,7 +35,9 @@ expected reason. Add no library and read no single keys. `[P]` marks tasks that 
 ## Order
 
 T001 to T006 in order, then US2, then verification. The feature order is in the
-[specification index](../README.md#from-first-use-feedback-drafts).
+[specification index](../README.md#from-first-use-feedback).
+
+**Not met on 2026-12-30** T010 has its automated checks. The trials in real terminal apps are not run.
 
 ## Requirement Coverage
 

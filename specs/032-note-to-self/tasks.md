@@ -52,7 +52,7 @@ Implemented 030 → setup → transaction foundation → US1 → US2 → verific
 US1: T004 (contract/CLI) and T005 (daemon) can run together. US2: T009 (delivery/terminal), T010 (send requests) and T011 (interruptions) can run together. Do not parallelize edits to the same state files across features.
 
 The recommended feature order is **033 → 031 → 030 → 032 → 029**, matching the
-[specification index](../README.md#from-first-use-feedback-drafts). Only 030 → 032 is a new hard
+[specification index](../README.md#from-first-use-feedback). Only 030 → 032 is a new hard
 feature dependency. Keep shared source/contract edits sequential and preserve earlier feature changes.
 
 ## Notes from implementation
@@ -62,6 +62,8 @@ feature dependency. Keep shared source/contract edits sequential and preserve ea
 - T005: relink and a stale confirmation use the checks every approval has, and have no case of their own.
 - T009: the terminal program shows own messages as `me` since 030, so `terminal_program.rs` has no new case.
 - T012: 030's receive and delivery paths needed no change for an approved own chat.
+
+**Not met on 2026-12-30** T015 has its automated checks. The official phone and second-device trials are not run.
 
 ## Requirement Coverage
 

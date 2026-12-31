@@ -1,6 +1,6 @@
 # Specification index
 
-M1 through M4 and specs 026 to 028 are implemented. Specs 029 to 033 are drafts.
+M1 through M4 and specs 026 to 033 are implemented.
 Use this index to find requirements, contracts and implementation decisions.
 The [validation guide](../docs/validation.md) records the release checks and any outstanding evidence.
 Task checklists retain their original results.
@@ -79,9 +79,9 @@ section 10 is recorded.
 
 Specs 026 to 028 add contact renaming, pending-sender inspection and release publishing.
 
-## From first-use feedback (drafts)
+## From first-use feedback
 
-Listed in the order to build them.
+Listed in the order they were built.
 
 | Spec | Outcome | Depends on | Covers |
 | --- | --- | --- | --- |

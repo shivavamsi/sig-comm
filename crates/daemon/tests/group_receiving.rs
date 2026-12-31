@@ -4,8 +4,6 @@
 
 mod support;
 
-use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use sig_comm_contract::control::{Answer, Request};
@@ -18,7 +16,7 @@ use sig_comm_core::link::AccountId;
 use sig_comm_core::protocol_records::OurIdentity;
 use sig_comm_core::signal_service::GroupFailure;
 use sig_comm_signal::simulation::messages::{Odd, Written, odd_copy_by_phone, sent_by_phone};
-use support::apps::{ALEX, App, Receiving, SAM, wait_until};
+use support::apps::{ALEX, App, Receiving, SAM, alter, wait_until};
 use support::groups::{BLAKE, Crew, DANA, KEY, WITH_CREW, in_crew, other_member};
 use support::{FIRST_ACCOUNT, asks, decide};
 
@@ -85,31 +83,16 @@ fn keeps_a_group_waiting_until_it_is_trusted() {
     assert!(!groups[0].is_paused && !groups[0].has_left);
 }
 
-/// Runs one statement on the daemon's database from outside, to make a write of the daemon's fail.
-fn alter(database: &Path, statement: &str) {
-    let status = Command::new("sqlite3")
-        .arg(database)
-        .arg(statement)
-        .status()
-        .expect("sqlite3 runs");
-    assert!(status.success(), "{statement}");
-}
-
 #[test]
 fn a_group_whose_waiting_entry_could_not_be_saved_is_noted_when_it_comes_again() {
     let mut crew = Crew::waiting();
     let key = GroupKey::from_bytes([9; 32]);
     let signal = crew.receiving.signal.clone();
     let id = signal.create_group(key, "Other", &[FIRST_ACCOUNT, ALEX]);
-    let database = crew
-        .receiving
-        .base
-        .layout()
-        .data_folder()
-        .join("sig-comm.db");
+    let layout = crew.receiving.base.layout();
     let waiting_list = Collection::PendingSenders.stored_code();
     alter(
-        &database,
+        &layout,
         &format!(
             "CREATE TRIGGER refused BEFORE INSERT ON records WHEN NEW.collection = {waiting_list} \
              BEGIN SELECT RAISE(ABORT, 'injected'); END"
@@ -125,7 +108,7 @@ fn a_group_whose_waiting_entry_could_not_be_saved_is_noted_when_it_comes_again()
     std::thread::sleep(Duration::from_millis(500));
 
     crew.receiving.stop();
-    alter(&database, "DROP TRIGGER refused");
+    alter(&layout, "DROP TRIGGER refused");
     crew.receiving.restart();
 
     wait_until("the group to be noted", || {
@@ -616,6 +599,8 @@ fn learns_of_a_group_from_what_the_accounts_own_phone_wrote_in_it() {
 #[test]
 fn shows_what_the_owner_wrote_in_an_approved_group_as_theirs() {
     let mut crew = Crew::trusted();
+    // Note to Self being approved gives the owner's own messages in a group no name.
+    crew.receiving.approve_notes();
     crew.phone
         .start_session(FIRST_ACCOUNT, OurIdentity::Account);
     let mut agent = crew.agent();

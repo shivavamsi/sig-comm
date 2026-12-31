@@ -12,7 +12,8 @@ add your name under Owner, and describe the result briefly under Evidence. A row
 steps passes after the last one.
 If a step fails, write `Missed`. The check rejects phone numbers, account IDs and keys in this file.
 
-NF-3 and SL-2 have passed and still need your name under Owner.
+SL-2 has passed and still needs your name under Owner. NF-3 missed on 2026-12-30 and needs a new run, see
+[Measured so far](#measured-so-far).
 
 ## What you need
 
@@ -350,7 +351,8 @@ Tasks: 009 T025, 027 T004.
    sudo sig-comm list-contacts
    ```
 
-**Pass:** `pending` shows an ID and a count, no text or name. The numbers match. Approval takes under a
+**Pass:** `pending` shows an ID, a count and the contact's number if they share it, with no text or name.
+The safety numbers match. Approval takes under a
 minute. The contact's phone shows no reply, receipt or typing from the test account.
 
 ### Step 15. Give the chat to two apps
@@ -895,7 +897,7 @@ bash scripts/check-evidence.sh
 | RS-9 | Install and uninstall remove only their own (step 41) | Simulated only | 2026-12-24 | - | `cli/tests/installation.rs`, `cli/tests/install_steps.rs` |
 | NF-1 | Idle memory (step 31) | Simulated only | 2026-12-24 | - | [Measured so far](#measured-so-far) |
 | NF-2 | Idle processor time (step 31) | Simulated only | 2026-12-24 | - | [Measured so far](#measured-so-far) |
-| NF-3 | Send latency, three trials of 1,000 | Passed | 2026-12-24 | - | [Measured so far](#measured-so-far) |
+| NF-3 | Send latency, three trials of 1,000 | Missed | 2026-12-30 | - | [Measured so far](#measured-so-far) |
 | NF-4 | Connect within 30 seconds, stop within 5 (steps 9, 26) | Simulated only | 2026-12-24 | - | `daemon/tests/stopping.rs`, `core/tests/reconnect.rs` |
 | NF-5 | Health (step 26) | Simulated only | 2026-12-24 | - | `daemon/tests/status_format.rs` |
 | NF-6 | Warning for an old pinned release (step 13) | Simulated only | 2026-12-24 | - | `daemon/tests/status_format.rs` |
@@ -937,6 +939,10 @@ bash scripts/check-evidence.sh
 | G-3 | A real join and departure (step 35) | Not run | - | - | - |
 | G-4 | Refusal when the group service is unreachable (step 36) | Not run | - | - | - |
 | G-5 | One reply to a real group, seen once (step 34) | Not run | - | - | - |
+| F-1 | Numbers shared and hidden, in `pending` ([trials](#first-use-feedback-specs-029-to-033)) | Not run | - | - | - |
+| F-2 | Own texts from the phone and a linked device ([trials](#first-use-feedback-specs-029-to-033)) | Not run | - | - | - |
+| F-3 | Note to Self with official apps ([trials](#first-use-feedback-specs-029-to-033)) | Not run | - | - | - |
+| F-4 | Typed line kept in real terminal apps ([trials](#first-use-feedback-specs-029-to-033)) | Not run | - | - | - |
 
 ## Measured so far
 
@@ -948,14 +954,44 @@ trials and the idle figures were measured before group support was added.
 | Send latency, 99th percentile, three trials of 1,000 sends of 1 KiB (NF-3, 2026-12-24) | Below 50 ms | 36.1, 29.5 and 28.9 ms. Passed |
 | Idle memory, daemon code with no app connected | At most 30 MB, target 15 | 8.2 MB |
 | Idle processor time, same run | Below 0.5% of a core | 0.023% |
+| Idle memory and processor time, daemon code, ten minutes (2026-12-30) | 30 MB and 0.5% | 8.3 MB and 0.028%. Passed |
+| Send latency, 99th percentile, one trial of 1,000 sends (NF-3, 2026-12-30) | Below 50 ms | 97.1 ms, median 19.6 ms. Missed |
 | Arrival to a reading app, 99th percentile | 50 ms | 28.2 ms |
 | One durable 2 KiB save, 99th percentile, three runs | Below 15 ms | 16.0, 15.0 and 15.2 ms. Missed twice |
 | Accepting a send, 99th percentile, six runs | Below 15 ms | 15.1 to 20.6 ms. Missed |
 | Receiving a message, 99th percentile | Plan: 30 ms | 27.3 and 35.6 ms |
 | Reading the largest request line | Below 5 ms | 4.2 to 4.4 ms |
 
+The trial of 2026-12-30 ran on battery with Low Power Mode on and a load average near 5.5, so it cannot be
+compared with the earlier ones. The cause of the miss has not been established. Repeat it on mains power
+with Low Power Mode off.
+
 To repeat the latency trials, about 36 minutes each:
 `cargo test --release -p sig-comm-daemon --all-features --test latency -- --ignored --nocapture`
+
+## First-use feedback (specs 029 to 033)
+
+On 2026-12-30, `bash scripts/check.sh --offline --all` passed all ten checks: 1291 tests, none failed, 14
+left for a run by hand. That is against the simulated Signal. `tests/latency.rs` was corrected afterwards,
+because its long trial stopped at a health notice it did not expect.
+
+Stored data: a waiting sender's entry has a new record version that keeps the number. A build from before
+this change cannot read such an entry. Old entries are still read. Specs 030 and 032 add the owner's own
+texts and Note to Self to what is stored. Going back to an older build was not tried.
+
+These trials need you, the official apps and a real terminal. Follow the linked guide, then fill the row in
+[Results](#results). A stable release requires all four.
+
+- F-1: [a number with sharing on, and the fallback with it off](../specs/029-show-sender-number/quickstart.md)
+- F-2: [texts from the phone and a second linked device](../specs/030-show-own-messages/quickstart.md), direct
+  and group, shown as `me` with no echo
+- F-3: [Note to Self both ways](../specs/032-note-to-self/quickstart.md), after a restart and with one app
+  turned off. A missing, repeated or wrongly attributed note from the official phone blocks a release.
+- F-4: [a half-typed line stays whole](../specs/031-improve-terminal-chat/quickstart.md) when a message
+  arrives, in each terminal app you use
+
+Also not run, and not required by the check: `list-contacts`, `list-groups` and the status label on the
+installed service ([033](../specs/033-clarify-status-and-lists/quickstart.md)), and these trials on Linux.
 
 ## Behaviour to confirm
 

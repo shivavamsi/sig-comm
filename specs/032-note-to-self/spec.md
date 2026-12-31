@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: "Unable to message self number": a note sent from the account's number to itself appears nowhere,
 not even in `pending`.

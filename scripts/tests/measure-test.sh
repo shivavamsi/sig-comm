@@ -226,6 +226,7 @@ case $1 in
         while IFS= read -r line; do
             [[ -n $line ]] || continue
             number=${line#test }
+            sleep "${LONG_RUN_STUB_SLOW:-0}"
             if [[ -n ${LONG_RUN_STUB_ANSWER-} && $number == 2 ]]; then
                 echo "$LONG_RUN_STUB_ANSWER" >&2
                 [[ $LONG_RUN_STUB_ANSWER == "Not sent: "* ]] && continue
@@ -234,7 +235,10 @@ case $1 in
             echo "queued s-$number"
             [[ -z ${LONG_RUN_STUB_EMPTY-} ]] || continue
             echo "sent s-$number (1 of 1 parts)"
-            echo "[alex] 2027-01-01 10:00:00 alex: test $number"
+            # What was typed comes back as the owner's own line, which the contact did not send.
+            echo "[alex] 2027-01-01 10:00:00 me: test $number"
+            [[ -z ${LONG_RUN_STUB_ECHO_ONLY-} ]] || continue
+            echo "[alex] 2027-01-01 10:00:00 alex${LONG_RUN_STUB_LATE-}: test $number"
             echo "[alex] 2027-01-01 10:00:00 alex: private words"
         done
         ;;
@@ -255,6 +259,18 @@ for entry in "queued 1 s-1" "result 1 sent" "received 1" "queued 2 s-2"; do
     logged run "$entry"
 done
 ! grep -q "private\|alex" "$temp/run/log" || fail "the log keeps what it must not"
+[ "$(grep -c " received 1$" "$temp/run/log")" = 1 ] || fail "one reply is counted as one"
+# The owner's own line says nothing about what the contact sent.
+LONG_RUN_STUB_ECHO_ONLY=1 ran echoed 5
+! grep -q " received " "$temp/echoed/log" || fail "an own line counts: $(cat "$temp/echoed/log")"
+# A reply that comes after the next number was typed still counts for its own, marked late or not.
+LONG_RUN_STUB_SLOW=1.5 LONG_RUN_STUB_LATE=" (delayed)" ran slow 8
+for entry in "queued 1 s-1" "result 1 sent" "received 1" "queued 2 s-2" "result 2 sent"; do
+    logged slow "$entry"
+done
+LONG_RUN_STUB_SLOW=1.5 LONG_RUN_STUB_ANSWER="Not sent: unknown_method" ran slowly 8
+logged slowly "refused 2 -"
+logged slowly "queued 3 s-3"
 # The end of a run is on record even when nothing was ever shown.
 LONG_RUN_STUB_EMPTY=1 ran quiet 5
 [ "$(tail -n 1 "$temp/quiet/log" | cut -d' ' -f2-)" = "completed -" ] ||
@@ -292,7 +308,7 @@ complete_report() {
     echo "| Case | What | Result | Date | Owner | Evidence |"
     echo "| --- | --- | --- | --- | --- | --- |"
     for id in $requirements $(seq -f 'C-%g' 1 "$cases") $(seq -f 'Q-%g' 1 "$steps") \
-        G-1 G-2 G-3 G-4 G-5; do
+        G-1 G-2 G-3 G-4 G-5 F-1 F-2 F-3 F-4; do
         echo "| $id | something | Passed | 2027-01-05 | the owner | [run](m3.md) |"
     done
     echo
@@ -316,6 +332,11 @@ expect 0 "release: approved" report
 refuses '/^| G-5 /d' "G-5 has no entry"
 refuses 's/^\(| G-5 | something | \)Passed/\1Not run/' "G-5 is not run"
 refuses 's/^\(| G-2 | something | \)Passed/\1Excluded/' "G-2 may not be excluded"
+# And each trial with the official apps and a real terminal.
+for id in F-1 F-2 F-3 F-4; do
+    refuses "/^| $id /d" "$id has no entry"
+    refuses "s/^\(| $id | something | \)Passed/\1Not run/" "$id is not run"
+done
 # Nothing can be left out, the group case included.
 refuses 's/| Passed |/| Excluded |/' "NF-1 may not be excluded"
 for id in PF-2 RS-8 NF-3 SL-2 C-3 C-9 C-11 Q-7; do

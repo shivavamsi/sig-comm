@@ -405,6 +405,18 @@ fn shows_what_the_owner_wrote_on_another_device_as_me() {
 }
 
 #[test]
+fn tells_a_contact_named_me_from_the_owner() {
+    let theirs = changed("hi", |notice| notice.sender_alias = Some("me".to_owned()));
+    let own = changed("hi", |notice| {
+        notice.sender_alias = None;
+        notice.is_own = true;
+    });
+
+    assert_eq!(theirs, "[alex] 09:14:02 me (contact): hi");
+    assert_eq!(own, "[alex] 09:14:02 me: hi");
+}
+
+#[test]
 fn shows_each_result_by_its_send_id_with_what_got_through() {
     assert_eq!(
         shown(&delivery("e-1", "s-91c2", Outcome::Sent, None)),

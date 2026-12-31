@@ -39,7 +39,7 @@ sample() {
     write rss - "${kib//[[:space:]]/}"
 }
 
-# The number typed last. The chat answers one line before it takes the next.
+# The number typed last.
 last_typed() {
     awk '$2 == "typed" { n = $3 } END { print n + 0 }' "$folder/log"
 }
@@ -66,17 +66,24 @@ type_numbers() {
     done
 }
 
-# Writes down what the chat shows: numbers and send IDs, never a text.
+# Writes down what the chat shows: numbers and send IDs, never a text. The chat answers each line
+# in turn, so its answers are counted on from `answered`, the last number typed before it began.
 keep() {
     local line of
     local queued='^queued ([^ ]+)$'
     local result='^(sent|failed|unknown) ([^ ]+) \('
-    local arrived='^\[[^]]*\] .*: test ([0-9]+)$'
+    # The contact's lines alone: what was typed here comes back as `me`.
+    local author=$chat
+    [ "$chat" != me ] || author='me \(contact\)'
+    local when='([0-9-]+ [0-9:]+( UTC)?|time unknown)'
+    local arrived="^\[$chat\] $when $author( \(delayed\))?: test ([0-9]+)\$"
     while IFS= read -r line; do
         if [[ $line =~ $queued ]]; then
-            write queued "$(last_typed)" "${BASH_REMATCH[1]}"
+            answered=$((answered + 1))
+            write queued "$answered" "${BASH_REMATCH[1]}"
         elif [[ $line == "Not sent: "* ]]; then
-            write refused "$(last_typed)" -
+            answered=$((answered + 1))
+            write refused "$answered" -
         elif [[ $line =~ $result ]]; then
             write collected -
             of=$(awk -v id="${BASH_REMATCH[2]}" '$2 == "queued" && $4 == id { print $3 }' \
@@ -84,7 +91,7 @@ keep() {
             [ -z "$of" ] || write result "$of" "${BASH_REMATCH[1]}"
         elif [[ $line =~ $arrived ]]; then
             write collected -
-            write received "${BASH_REMATCH[1]}"
+            write received "${BASH_REMATCH[4]}"
         elif [[ $line == "sig-comm: "* ]]; then
             echo "long-run: $line" >&2
         fi
@@ -92,7 +99,7 @@ keep() {
 }
 
 run() {
-    local started last
+    local started last answered
     mkdir -p "$folder"
     chmod 700 "$folder"
     [ -f "$folder/log" ] || write start -
@@ -103,6 +110,7 @@ run() {
         exit 3
     fi
     while (($(date +%s) - started < length)); do
+        answered=$(last_typed)
         type_numbers | "$program" chat "$chat" 2>&1 | keep
         (($(date +%s) - started < length)) || break
         # The chat ended early, as when the service restarts. Open it again at once.

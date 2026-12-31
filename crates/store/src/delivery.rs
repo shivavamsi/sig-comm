@@ -188,7 +188,7 @@ fn was_taken(
 }
 
 /// Keeps the ID and whose it was, and nothing of what it was.
-fn remember(
+pub(crate) fn remember(
     transaction: &mut Transaction<'_>,
     link: LinkNumber,
     owner: &Owner<'_>,

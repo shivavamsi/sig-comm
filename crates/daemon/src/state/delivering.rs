@@ -75,7 +75,10 @@ fn heard(
         kind: ChatKind::Group,
         chat_id: group.id.to_string(),
         chat: group.name.to_string(),
-        sender_alias: contact.map(|contact| contact.name.to_string()),
+        // Ours has a contact once Note to Self is approved, and still no name.
+        sender_alias: contact
+            .filter(|_| message.sender != ours)
+            .map(|contact| contact.name.to_string()),
     }))
 }
 

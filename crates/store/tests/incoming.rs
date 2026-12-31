@@ -10,15 +10,16 @@ use std::time::{Duration, SystemTime};
 
 use sig_comm_core::account::{Credentials, DeviceId, NewLink};
 use sig_comm_core::admission::DiscardReason;
-use sig_comm_core::assignment::{Assignment, AssignmentId, Routes};
+use sig_comm_core::assignment::{AccountIdentity, AppBinding, Assignment, AssignmentId, Routes};
 use sig_comm_core::chat_timer::ChatTimer;
+use sig_comm_core::client_request::ScopeId;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::limits::{Collection, DEFAULT_DATA_BUDGET_BYTES};
 use sig_comm_core::link::{AccountId, LinkNumber};
 use sig_comm_core::name::Name;
 use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
 use sig_comm_core::trust::{ApprovalId, Contact, Identity};
-use sig_comm_store::{Purpose, Store, StoreError};
+use sig_comm_store::{Owner, Purpose, Store, StoreError};
 use support::{Folder, fill_to_the_last_page};
 
 const OURS: AccountId = AccountId::from_bytes([0xa1; 16]);
@@ -344,19 +345,33 @@ fn sweeps_away_the_owners_texts_of_a_chat_that_is_no_longer_trusted() {
 }
 
 #[test]
-fn discards_the_owners_texts_of_the_named_assignments_alone() {
+fn takes_the_owners_texts_of_the_named_apps_alone_and_clears_them_later() {
     let (_folder, mut store, link, events) = owners_and_theirs("own-disabled");
     let elsewhere = IncomingEvent {
         assignment: Some(AssignmentId::from_bytes([4; 16])),
         ..own_text(4, ALEX)
     };
     save(&mut store, link, std::slice::from_ref(&elsewhere));
+    let mut saved = routes(&[(ALEX, 3), (SAM, 4)]);
+    saved.assignments[1].app = Name::parse("agent").expect("a name");
+    saved.apps = vec![binding("terminal"), binding("agent")];
 
-    let disabled = [AssignmentId::from_bytes([3; 16])];
-    let discarded = store.withdraw_own(link, OURS, &disabled, at(50));
+    let taken = store.retire_own(link, &saved, OURS, |app| app.as_str() == "terminal", at(50));
 
-    assert_eq!(discarded, Ok(2));
-    let [_, _, theirs] = events;
+    assert_eq!(taken, Ok(2));
+    assert_eq!(store.routes(link), Ok(saved.clone()));
+    let [first, _, theirs] = events;
+    let terminal = binding("terminal");
+    let owner = Owner {
+        scope: &terminal.scope,
+        assignments: &[AssignmentId::from_bytes([3; 16])],
+        chat: None,
+    };
+    assert_eq!(store.owed(link, &owner), Ok(vec![theirs.id]));
+    // A late acknowledgement is one of what was taken over.
+    assert_eq!(store.acknowledge(link, &owner, first.id, at(51)), Ok(true));
+    let cleared = store.withdraw_unrouted(link, &saved, at(52));
+    assert_eq!(cleared, Ok(0), "counted once already");
     assert_eq!(store.waiting_events(link), Ok(vec![theirs, elsewhere]));
     assert_eq!(counted(&store), [(DiscardReason::Withdrawn, 2)]);
 }
@@ -406,6 +421,15 @@ fn keeps_nothing_of_a_step_that_panics_and_stays_usable() {
     assert_eq!(store.waiting_events(link), Ok(Vec::new()));
     save(&mut store, link, &[event(2, ALEX, "afterwards")]);
     assert_eq!(store.waiting_events(link).map(|events| events.len()), Ok(1));
+}
+
+fn binding(name: &str) -> AppBinding {
+    AppBinding {
+        name: Name::parse(name).expect("a name"),
+        user_id: 502,
+        identity: AccountIdentity::from_bytes([1; 16]),
+        scope: ScopeId::parse(&format!("scope-{name}")).expect("a scope"),
+    }
 }
 
 fn routes(assigned: &[(AccountId, u8)]) -> Routes {

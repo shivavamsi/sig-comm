@@ -19,6 +19,8 @@ for number in $(seq 1 "$cases"); do requirements+=" C-$number"; done
 for number in $(seq 1 "$steps"); do requirements+=" Q-$number"; done
 # What only a real group can prove.
 requirements+=" G-1 G-2 G-3 G-4 G-5"
+# What only the official apps and a real terminal can prove, of specs 029 to 032.
+requirements+=" F-1 F-2 F-3 F-4"
 
 awk -F '|' -v requirements="$requirements" '
 function trimmed(text) { gsub(/^[ \t]+|[ \t]+$/, "", text); return text }
@@ -31,7 +33,7 @@ BEGIN {
     four = hex hex hex hex
     account = four four "-" four "-" four "-" four "-" four four four
 }
-/^\|/ && trimmed($2) ~ /^(PF|RS|NF|SL|C|Q|G)-[0-9]+$/ {
+/^\|/ && trimmed($2) ~ /^(PF|RS|NF|SL|C|Q|G|F)-[0-9]+$/ {
     id = trimmed($2)
     if (seen[id]++) { problem(id " has more than one entry"); next }
     result = trimmed($4)

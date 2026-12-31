@@ -13,18 +13,20 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use sig_comm_contract::control::{Answer, Request};
+use sig_comm_contract::notification::Outcome;
 use sig_comm_core::admission::DiscardReason;
 use sig_comm_core::assignment::AccountIdentity;
 use sig_comm_core::delivery_identity::ServerId;
 use sig_comm_core::host::{Caller, ROOT_USER};
+use sig_comm_core::limits::Collection;
 use sig_comm_core::text_message::{EventId, IncomingEvent, TextMessage};
 use sig_comm_core::trust::ApprovalId;
 use sig_comm_daemon::app_socket::AppLimits;
 use sig_comm_signal::simulation::messages::Written;
 use sig_comm_store::Store;
 use support::apps::{
-    AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, installed, link_of, refusal_of, status_of,
-    wait_until,
+    AGENT, ALEX, App, Receiving, TERMINAL, TWO_APPS, alter, installed, introduced, link_of,
+    refusal_of, status_of, wait_until,
 };
 use support::{
     Base, FakeHost, RunningDaemon, asks, decide, discarding, removal_of, set, surroundings,
@@ -418,6 +420,112 @@ fn takes_the_owners_waiting_texts_at_start_from_an_app_told_meanwhile() {
     assert_eq!(receiving.discarded().get("withdrawn"), Some(&1));
 }
 
+/// More of the owner's texts wait for both apps than are cleared in one change.
+fn many_of_the_owners_texts_wait(receiving: &mut Receiving) -> Vec<String> {
+    let mut phone = receiving.phone();
+    let agent = receiving.introduced(AGENT, "agent", None);
+    let terminal = receiving.introduced(TERMINAL, "terminal", None);
+    let texts: Vec<String> = (1..=11).map(|number| format!("mine {number}")).collect();
+    for text in &texts {
+        receiving.owner_writes(&mut phone, ALEX, &Written::text(text));
+    }
+    drop((agent, terminal));
+    texts
+}
+
+fn replayed_to(receiving: &Receiving, user_id: u32, app: &str) -> Vec<String> {
+    receiving.introduced(user_id, app, None).replayed()
+}
+
+#[test]
+fn keeps_every_waiting_text_when_the_change_that_takes_them_cannot_be_saved() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let texts = many_of_the_owners_texts_wait(&mut receiving);
+    let layout = receiving.base.layout();
+    let taken = Collection::AcknowledgedIds.stored_code();
+    // Fails partway through the one change.
+    alter(
+        &layout,
+        &format!(
+            "CREATE TRIGGER refused BEFORE INSERT ON records WHEN NEW.collection = {taken} \
+             AND (SELECT count(*) FROM records WHERE collection = {taken}) >= 10 \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END"
+        ),
+    );
+
+    let answer = accepted(&receiving, &without_own_for_agent());
+
+    assert!(matches!(answer, Answer::Refused { .. }), "{answer:?}");
+    receiving.stop();
+    alter(&layout, "DROP TRIGGER refused");
+    receiving.base.write_settings(BOTH_APPS_ON_ALEX);
+    receiving.restart();
+    assert_eq!(replayed_to(&receiving, AGENT, "agent"), texts);
+    assert_eq!(receiving.discarded().get("withdrawn"), None);
+}
+
+#[test]
+fn takes_the_owners_texts_for_good_when_their_clearing_stops_partway() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let texts = many_of_the_owners_texts_wait(&mut receiving);
+    let layout = receiving.base.layout();
+    let records = Collection::IncomingIndex.stored_code();
+    // Each of the 11 has a record for each app: the clearing fails at the eleventh it removes.
+    alter(
+        &layout,
+        &format!(
+            "CREATE TRIGGER refused BEFORE DELETE ON records WHEN OLD.collection = {records} \
+             AND (SELECT count(*) FROM records WHERE collection = {records}) <= 12 \
+             BEGIN SELECT RAISE(ABORT, 'injected'); END"
+        ),
+    );
+
+    let answer = accepted(&receiving, &without_own_for_agent());
+
+    // The change stands, although not all of their text could be cleared.
+    assert_eq!(answer, discarding(11));
+    receiving.stop();
+    alter(&layout, "DROP TRIGGER refused");
+    // Turned on again, and started again: nothing comes back and nothing is counted twice.
+    receiving.base.write_settings(BOTH_APPS_ON_ALEX);
+    receiving.restart();
+    assert_eq!(
+        replayed_to(&receiving, AGENT, "agent"),
+        Vec::<String>::new()
+    );
+    assert_eq!(replayed_to(&receiving, TERMINAL, "terminal"), texts);
+    assert_eq!(receiving.discarded().get("withdrawn"), Some(&11));
+}
+
+#[test]
+fn accepts_the_late_acknowledgement_of_a_text_a_reload_took_back() {
+    let mut receiving = Receiving::start(BOTH_APPS_ON_ALEX);
+    let mut phone = receiving.phone();
+    let layout = receiving.base.layout();
+    let (mut agent, hello) = introduced(&layout, &receiving.host, AGENT, "agent", None);
+    assert_eq!(agent.replayed(), Vec::<String>::new());
+    receiving.alex_writes("hi");
+    let first = agent.message();
+    assert_eq!(agent.ack(&first.event_id), Ok(()));
+    receiving.owner_writes(&mut phone, ALEX, &Written::text("mine"));
+    let own = agent.message();
+
+    assert_eq!(
+        accepted(&receiving, &without_own_for_agent()),
+        discarding(1)
+    );
+
+    assert_eq!(agent.ack(&own.event_id), Ok(()));
+    receiving.alex_writes("theirs");
+    let theirs = agent.message();
+    assert_eq!(theirs.text, "theirs");
+    assert_eq!(agent.ack(&theirs.event_id), Ok(()));
+    agent
+        .send(&hello.scope_id, "c-1", "alex", "reply", "")
+        .expect("accepted");
+    assert_eq!(agent.result().outcome, Outcome::Sent);
+}
+
 /// Writes a text far longer than a socket takes at once, and waits until the agent, which does
 /// not read on, has the start of its line.
 fn owners_long_text_half_written(receiving: &mut Receiving) -> App {
@@ -427,7 +535,8 @@ fn owners_long_text_half_written(receiving: &mut Receiving) -> App {
     let mut phone = receiving.phone();
     let mut agent = receiving.introduced(AGENT, "agent", None);
     assert_eq!(agent.replayed(), Vec::<String>::new());
-    let long = "x".repeat(60_000);
+    // Six bytes each on the line, which is more than a socket holds on Linux too.
+    let long = "\u{1}".repeat(60_000);
     receiving.owner_writes(&mut phone, ALEX, &Written::text(&long));
     agent.receive_some();
     agent

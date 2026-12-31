@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft
+**Status**: Implemented. See [release validation](../../docs/validation.md) for verification results.
 
 **Input**: "Why does status say restarts in 24 hours?", "Should `list` be renamed to something easier to
 understand?" and "Why open Signal on the phone every 30 days? Wouldn't sig-comm keep the account active?"
